@@ -155,6 +155,13 @@ namespace GolfArcade.EditorTools
             if (Environment.GetEnvironmentVariable("BOWL_FILM_STILLS") == "1")
             {
                 yield return null; yield return null;   // the reflection probes render after a frame
+                // map-polish 11-24: fold the opening score sheet to its corner card, so the stills show the venue (BOWL_FILM_SHEET=1 keeps it)
+                if (Environment.GetEnvironmentVariable("BOWL_FILM_SHEET") != "1")
+                {
+                    var hudF = typeof(BowlingGame).GetField("hud", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    (hudF?.GetValue(game) as BowlingHud)?.FoldSheet();
+                    for (int i = 0; i < 45; i++) yield return null;
+                }
                 var cam = Camera.main;
                 var (was, wasRot) = (cam.transform.position, cam.transform.rotation);
                 Directory.CreateDirectory(Path.Combine(output, "stills"));
@@ -211,6 +218,13 @@ namespace GolfArcade.EditorTools
                 var canvases = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None);
                 foreach (var c in canvases) c.enabled = false;
                 Shoot("map", new Vector3(1.6f, 1.75f, -4.2f), new Vector3(-.4f, .45f, 13));
+                // map-polish 11-24: BOWL_FILM_VIEWS="name:px,py,pz:lx,ly,lz;..." extra views without the HUD (review shots)
+                foreach (var spec in (Environment.GetEnvironmentVariable("BOWL_FILM_VIEWS") ?? "").Split(';'))
+                {
+                    var parts = spec.Split(':'); if (parts.Length != 3) continue;
+                    Vector3 P(string s) { var a = s.Split(','); return new Vector3(float.Parse(a[0], Inv), float.Parse(a[1], Inv), float.Parse(a[2], Inv)); }
+                    Shoot(parts[0], P(parts[1]), P(parts[2]));
+                }
                 foreach (var c in canvases) c.enabled = true;
                 // the reaction shot on the bowler standing at the stance (face luma)
                 var bowler = Object.FindObjectsByType<BowlingHero>(FindObjectsSortMode.None);
@@ -284,6 +298,7 @@ namespace GolfArcade.EditorTools
                     F(th.LaunchDeg), F(th.LoftHeight), act.Knocked, BowlingLeave.Numbers(act.StandingAfter), F(act.SettleTime))).Append('\n');
             };
             bool noFrames = Environment.GetEnvironmentVariable("BOWL_FILM_NOFRAMES") == "1";
+            var gripCsv = new StringBuilder("frame,clip,flow,female,rPalmGap,rTouch,rInside,lPalmGap,lTouch,lInside\n");
             var bones = new StringBuilder("frame,player,t,hipsX,hipsY,hipsZ,headX,headY,headZ,rhX,rhY,rhZ,lhX,lhY,lhZ,rfX,rfY,rfZ,lfX,lfY,lfZ,reX,reY,reZ,ballX,ballY,ballZ,flow\n");
             BowlingHero hipsOf = null; Transform hips = null; Vector3 camFocus = Vector3.zero;
             int frame = 0; float idle = 0, start = Time.time; var lastLogged = BowlingGame.Phase.Setup;
@@ -343,6 +358,27 @@ namespace GolfArcade.EditorTools
                 }
                 timeline.Append(string.Join(",", frame, F(Time.time - start), game.Flow, game.Current, game.IsCpu(game.Current) ? 1 : 0, F((float)approachField.GetValue(game)),
                     F(bowler && bowler.Anim ? bowler.Anim.ActionRate : 1), F(bowler ? bowler.ClipTime : 0), bowler && bowler.Anim ? bowler.Anim.Playing : "", swing?.Kind ?? "", F(game.Board), humanShots.Count, F(idle))).Append('\n');
+                // EVERYDAY 11-23 (audit B1-B3): how the held ball sits in the hands: each palm centre's gap to the ball surface (m, + = off it,
+                // - = inside), the fingertips touching it (within 1.5 cm) and inside it (deeper than 1 cm)
+                if (bowler && bowler.Look && bowler.Ball)
+                {
+                    var c = bowler.Ball.position; float r = BowlingLane.BallRadius;
+                    var row = new StringBuilder(); row.Append(frame).Append(',').Append(bowler.Anim ? bowler.Anim.Playing : "").Append(',').Append(game.Flow).Append(',').Append(bowler.Female ? 1 : 0);
+                    foreach (bool left in new[] { false, true })
+                    {
+                        var g = GolfArcade.Tennis.HeroBallGrip.Find(bowler.Look.Bone, left);
+                        if (!GolfArcade.Tennis.HeroBallGrip.Valid(g)) { row.Append(",,,"); continue; }
+                        GolfArcade.Tennis.HeroBallGrip.Palm(g, out var pc, out _, out _, out _);
+                        int touch = 0, inside = 0;
+                        foreach (var f in new[] { g.index, g.middle, g.ring, g.little, g.thumb })
+                        {
+                            if (!f) continue; var tip = f; for (int i = 0; i < 2 && tip.childCount > 0; i++) tip = tip.GetChild(0);
+                            float gap = (tip.position - c).magnitude - r; if (Mathf.Abs(gap) < .015f) touch++; if (gap < -.01f) inside++;
+                        }
+                        row.Append(',').Append(F((pc - c).magnitude - r)).Append(',').Append(touch).Append(',').Append(inside);
+                    }
+                    gripCsv.Append(row).Append('\n');
+                }
                 if (bowler && bowler.Look)
                 {
                     string P(HumanBodyBones b) { var t = bowler.Look.Bone(b); var v = t ? t.position : Vector3.zero; return v.x.ToString("0.0000", Inv) + "," + v.y.ToString("0.0000", Inv) + "," + v.z.ToString("0.0000", Inv); }
@@ -411,6 +447,7 @@ namespace GolfArcade.EditorTools
             File.WriteAllText(Path.Combine(output, "spacing.txt"), $"closest {closest:0.000} m at frame {closestAt}; frames (pairs) under 0.45 m: {touching}\n");
             Debug.Log($"[BowlingFilm] spacing: closest {closest:0.000} m at frame {closestAt}; pair-frames under 0.45 m: {touching}");
             File.WriteAllText(Path.Combine(output, "bones.csv"), bones.ToString());
+            File.WriteAllText(Path.Combine(output, "grip.csv"), gripCsv.ToString());
             var sb = new StringBuilder();
             for (int p = 0; p < game.Players.Count; p++)
             {

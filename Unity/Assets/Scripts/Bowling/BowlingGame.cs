@@ -254,14 +254,14 @@ namespace GolfArcade.Bowling
             // one real hero per player: the bowler at the approach, the others waiting by the ball return
             foreach (var h in heroes) if (h) Destroy(h.gameObject);
             heroes.Clear();
+            var looks = BowlerLooks(Players.Count, PlayerFemale, PlayerLook, net != null ? net.seed : System.Environment.TickCount);
             for (int i = 0; i < Players.Count; i++)
             {
-                bool female = i < PlayerFemale.Count ? PlayerFemale[i] : i % 2 == 1;
+                var (female, look) = looks[i];
                 var at = i == 0 ? StartSpot(boards[i]) : WaitSpot(i);
                 var hero = BowlingHero.Spawn(transform, female, at, i == 0 ? 0 : WaitYaw(i));
-                if (hero && hero.Look && i < PlayerLook.Count)
+                if (hero && hero.Look)
                 {
-                    var look = PlayerLook[i];
                     if (!string.IsNullOrEmpty(look.skin)) hero.Look.SetSkin(GolfArcade.Tennis.HeroKit.Hex(look.skin));
                     hero.Look.SetKit(look.shirt, look.bottom, look.shoes);
                 }
@@ -276,6 +276,48 @@ namespace GolfArcade.Bowling
         }
 
         void OnDestroy() { deck?.Dispose(); }
+
+        // 11-27 (Adnan: "local bowling all characters get generated the same, make them random"). Pass-the-phone friends and
+        // computer bowlers had no look, and friends' phones that never visited the locker all send the same default one, so every
+        // bowler came out as the same hero in the same kit. Now a player with no look, or with the same look as someone before
+        // them, gets a random hero: skin tone, shirt, trousers and shoes (and male/female when the game was not told). A look a
+        // player chose and nobody else has is kept. Seeded from the match seed online, so every phone draws the same bowlers.
+        static readonly string[] RandomShirts = { "E8483F", "F2A81D", "3CB36B", "2F5FE0", "8E5BD8", "F4F7FB", "FFD23A", "F07AA8", "1FB5C9", "2A2A30", "FF7A3D", "7BC043" };
+        static readonly string[] RandomBottoms = { "24365E", "2A2A30", "6E7482", "D8C7A0", "F2F2F2", "3B4A3F", "5B3A29", "1F2A44" };
+        static readonly string[] RandomShoes = { "E8483F", "2F5FE0", "F4F7FB", "2A2A30", "F2A81D", "3CB36B", "8E5BD8" };
+
+        public static List<(bool female, (string skin, string shirt, string bottom, string shoes) look)> BowlerLooks(
+            int count, IList<bool> female, IList<(string skin, string shirt, string bottom, string shoes)> given, int seed)
+        {
+            var rng = new System.Random(seed);
+            var result = new List<(bool, (string, string, string, string))>();
+            var taken = new HashSet<string>();
+            for (int i = 0; i < count; i++)
+            {
+                bool told = i < female.Count;
+                bool isFemale = told ? female[i] : rng.Next(2) == 1;
+                bool has = i < given.Count;
+                var look = has ? given[i] : ("", "", "", "");
+                string key = Key(isFemale, look);
+                if (!has || taken.Contains(key))
+                {
+                    // a fresh draw that nobody has yet (a few tries, then whatever came up)
+                    for (int attempt = 0; attempt < 8; attempt++)
+                    {
+                        if (!told && attempt > 0) isFemale = rng.Next(2) == 1;
+                        look = (GolfArcade.Tennis.HeroKit.SkinHex[rng.Next(GolfArcade.Tennis.HeroKit.SkinHex.Length)],
+                                RandomShirts[rng.Next(RandomShirts.Length)], RandomBottoms[rng.Next(RandomBottoms.Length)], RandomShoes[rng.Next(RandomShoes.Length)]);
+                        key = Key(isFemale, look);
+                        if (!taken.Contains(key)) break;
+                    }
+                }
+                taken.Add(key);
+                result.Add((isFemale, look));
+            }
+            return result;
+            static string Key(bool f, (string skin, string shirt, string bottom, string shoes) l) =>
+                $"{f}|{l.skin?.ToUpperInvariant()}|{l.shirt?.ToUpperInvariant()}|{l.bottom?.ToUpperInvariant()}|{l.shoes?.ToUpperInvariant()}";
+        }
 
         // ------------------------------------------------------------------ controller API
 

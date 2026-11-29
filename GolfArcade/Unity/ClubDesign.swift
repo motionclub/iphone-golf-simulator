@@ -142,6 +142,28 @@ struct IslandAction: View {
     }
 }
 
+struct IslandMenuBar<Content: View>: View {
+    var compact = true
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        HStack(spacing: 12, content: content)
+            .font(IslandUI.font(compact ? 16 : 22, bold: true))
+            .foregroundStyle(IslandUI.ink)
+            .padding(.horizontal, compact ? 18 : 40)
+            .frame(minHeight: compact ? 50 : 60)
+            .background(IslandUI.dark)
+            .overlay(alignment: .bottom) { Rectangle().fill(IslandUI.ink.opacity(0.22)).frame(height: 1) }
+    }
+}
+
+extension View {
+    func islandMenuPanel(padding: CGFloat = 18) -> some View {
+        self.padding(padding)
+            .background(IslandUI.paper.opacity(0.94), in: RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(IslandUI.ink.opacity(0.27), lineWidth: 1.5))
+    }
+}
+
 struct IslandShell<Content: View>: View {
     var title: String
     var compact: Bool

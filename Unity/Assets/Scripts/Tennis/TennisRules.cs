@@ -923,8 +923,66 @@ namespace GolfArcade.Tennis
             float t = Mathf.Clamp01(timing);
             float pace = t < .55f ? Mathf.Lerp(SlowRallyPace, RallyPace, t / .55f)
                 : Mathf.Lerp(RallyPace, FastRallyPace, Mathf.Pow((t - .55f) / .45f, 1.3f));
-            return pace * Mathf.Lerp(.95f, 1.05f, Mathf.Clamp01(power)) * Mathf.Lerp(.92f, 1f, Mathf.Clamp01(stamina));
+            return pace * PowerPace(power) * Mathf.Lerp(.92f, 1f, Mathf.Clamp01(stamina));
         }
+
+        // ---------------------------------------------------------------- 11-28 rally skill gap
+        // Adnan: rallies "felt super repetitive ... only way to score points is if the other person just mistimes extremely bad".
+        // Every rally ball was in, every ball was reached (the Wii dash) and every ball was equally easy to time, so nothing a
+        // player did made the next ball harder. Three rules now let a rally be won:
+        //  1 Pressure: a fast ball, or one the player had to dash for, leaves less room: the same timing error grades worse
+        //    (and past `OutTiming` it is a mistimed lob).
+        //  2 Risk: a hard swing goes faster, deeper and onto the lines, and with poor timing it goes out; a soft swing is safe
+        //    but slower and short.
+        //  3 Sitters: a slow or short ball (a mistimed lob, a soft drop) is an attack ball: easier to time and it comes off
+        //    faster; an overhead is a put-away instead of a capped rally ball.
+        /// How hard a swing is: the pace from soft (power 0) to hard (power 1). Was .95..1.05 all the way.
+        public const float PowerPaceSoft = .95f, PowerPaceHard = 1.12f, TypicalPower = .65f;
+        /// The swing's share of the pace: up to a typical swing (power .65, the controller's default) exactly as before
+        /// (.95..1.05 over 0..1), then faster up to `PowerPaceHard` for a full swing.
+        public static float PowerPace(float power)
+        {
+            float p = Mathf.Clamp01(power), typical = Mathf.Lerp(PowerPaceSoft, 1.05f, TypicalPower);
+            return p <= TypicalPower ? Mathf.Lerp(PowerPaceSoft, 1.05f, p) : Mathf.Lerp(typical, PowerPaceHard, (p - TypicalPower) / (1 - TypicalPower));
+        }
+        public static readonly float PressureMax = Tune("PRESSURE", .9f), DashPressure = Tune("DASH_PRESSURE", .4f);
+        /// A ball the player had to dash for is got back, not hit: its quality is capped (a hard swing from there is a risk,
+        /// a soft one sits up for the other player).
+        public static readonly float DashQualityCap = Tune("DASH_CAP", .62f);
+        /// ...and lands short, no deeper than this far past the service line: it sits up for the other player.
+        public static readonly float DashShort = Tune("DASH_SHORT", 1f);
+        static float Tune(string key, float value) {
+            string s = System.Environment.GetEnvironmentVariable("TENNIS_" + key);
+            return !string.IsNullOrEmpty(s) && float.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : value;
+        }
+        /// How much a timing error counts against this incoming ball: 1 a normal ball, up to 1.8 for the fastest ball the
+        /// player had to dash for, `AttackEase` for an attack ball. Never for a serve return (the serve has its own rules).
+        public static float Pressure(float incomingPace, bool dashed, bool attackBall, bool serveReturn)
+        {
+            if (serveReturn) return 1;
+            if (attackBall) return AttackEase;
+            float fast = Mathf.InverseLerp(TennisFlight.MiddlePace, TennisFlight.FastPace * 1.2f, incomingPace);
+            return 1 + PressureMax * fast + (dashed ? DashPressure : 0);
+        }
+        public const float AttackEase = .75f, AttackPace = 1.15f, SmashPace = 1.2f;
+        /// A ball that sits up: slow off the other racket, or short (inside the service line and a bit) without pace. A clean
+        /// angle also lands short, but fast: that one is the attack, not a sitter.
+        public static bool AttackBall(float incomingPace, float bounceFromNet) =>
+            incomingPace > 0 && (incomingPace <= TennisFlight.SlowPace * 1.02f || bounceFromNet > 0 && bounceFromNet < ServiceLine + 1.2f && incomingPace < TennisFlight.MiddlePace);
+        /// A dashed-for return comes off slower too (the stretched swing's .85).
+        public const float DashPace = .85f;
+        /// A hit graded again on `late` after pressure (the string-bed contact grades itself from the racket's age).
+        public static TennisHit Regraded(TennisHit hit, float late, float power, float stamina)
+        {
+            hit.Timing = Mathf.Max(.01f, TimingScore(late));
+            hit.Quality = ContactQuality(hit.Timing, hit.Center, hit.Positioning);
+            hit.Speed = ShotSpeed(hit.Quality, power, stamina);
+            return hit;
+        }
+        /// How far past the line a hard swing with poor timing lands (0 for a soft swing or a clean hit, GREAT or better).
+        public static readonly float RiskFrom = TypicalPower, RiskQuality = Tune("RISK_Q", .72f), RiskMetres = Tune("RISK_M", 2.6f);
+        public static float Risk(float power) => power < 0 ? 0 : Mathf.InverseLerp(RiskFrom, 1f, power);
+        public static float RiskPush(float power, float quality) => Risk(power) * Mathf.Max(0, RiskQuality - quality) * RiskMetres;
 
         /// Where a rally ball goes. The swing's side is kept whatever the timing (it is never punished twice);
         /// the timing, through `quality`, decides the depth -- a clean hit lands deep, a poor one sits up short --
@@ -950,9 +1008,18 @@ namespace GolfArcade.Tennis
             float full = Mathf.Lerp(TennisFlight.DeepLanding, TennisFlight.SideLanding, Mathf.Abs(side));
             // A soft swing drops it just past the service line (a touch shot; on a side lane, a sharper angle).
             if (power >= 0) full = Mathf.Lerp(ServiceLine + .6f, full, DepthFromSwing(power));
-            float z = Mathf.Lerp(6.2f, full, control) + Mathf.Clamp(rollZ, -1, 1) * spread;
-            return new Vector3(Mathf.Clamp(x, -CourtHalfWidth + .12f, CourtHalfWidth - .12f), BallRadius,
+            // 11-28 risk: a hard swing aims onto the lines (the sideline on a side lane, the baseline down the middle)...
+            float risk = Risk(power);
+            if (side == 0) full = Mathf.Lerp(full, CourtHalfLength - .35f, risk);
+            else width = Mathf.Lerp(width, CourtHalfWidth - .1f, risk * control);
+            x = side * width + Mathf.Clamp(rollX, -1, 1) * spread;
+            float z = Mathf.Lerp(6.2f, full, side == 0 ? Mathf.Lerp(control, 1, risk) : control) + Mathf.Clamp(rollZ, -1, 1) * spread;
+            var landing = new Vector3(Mathf.Clamp(x, -CourtHalfWidth + .12f, CourtHalfWidth - .12f), BallRadius,
                 Mathf.Clamp(z, 2.8f, CourtHalfLength - .3f));
+            // ...and without the timing to hold it, it carries past them: wide on a side lane, long down the middle.
+            float push = RiskPush(power, quality);
+            if (push > 0) { if (side != 0) landing.x += Mathf.Sign(side) * push; else landing.z += push; }
+            return landing;
         }
 
         /// Wii Sports: a swing at the very edge of the window sends the ball out (2026-10-26, Adnan: "badly timed shots

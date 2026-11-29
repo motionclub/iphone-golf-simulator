@@ -92,7 +92,7 @@ namespace GolfArcade.Hub
                 else if (c.name.StartsWith("Emote_")) a.clips[c.name.Replace("_", "")] = c;
                 else if (c.name.StartsWith("Bowl_")) a.clips[c.name.Replace("_", "")] = c;   // BOWLING ANIMATION: authored bowling set (BowlingClips)
             }
-            if (tennisRun && tennisRunClip) { runClip = tennisRunClip; a.runClipSpeed = tennisRunSpeed; }
+            if (tennisRun && tennisRunClip) { runClip = tennisRunClip; a.runClipSpeed = tennisRunSpeed; a.mirrorRunArm = true; }
             a.Build(idleClip, walkClip, runClip);
             return a;
         }
@@ -205,7 +205,9 @@ namespace GolfArcade.Hub
         /// the palm normal from the hand's handedness) rather than from world down / forward / toward the thigh, which no longer matched
         /// the hand once the wrist followed the forearm: the fingers curled partly sideways (the female's cupped hook) and the index
         /// met the thumb (her pinch).
-        void RelaxFingers(bool left) => CurlFingers(left, 1);
+        /// EVERYDAY 11-23 (audit A7): the stand takes the walk's curl (HER HANDS 11-12), so the hand no longer changes shape when the hero
+        /// starts or stops; the old standing table (index nearly straight) stays for the stances that call CurlFingers directly.
+        void RelaxFingers(bool left) => CurlFingers(left, 1, WalkMore, 18f, 30f, 15f);
         /// A fist (`amount` 1 = closed, .6 = loose): each finger's knuckles bent by set angles (a multiple of the relaxed curl never closes a
         /// hand: the index barely bends), the thumb laid across the front of the index and middle fingers.
         void Fist(bool left, float amount)
@@ -222,9 +224,8 @@ namespace GolfArcade.Hub
             {
                 var p = Bn(Fingers[k] + "Proximal"); var i = Bn(Fingers[k] + "Intermediate"); var d = Bn(Fingers[k] + "Distal");
                 if (!p || !i || !d) continue;
-                var start = (axis + across * FingerFan[k] * .5f).normalized;
                 float a1 = (70 + 6 * k) * amount, a2 = a1 + 95 * amount, a3 = a2 + 55 * amount;
-                AimBone(p, i, Dir(start, a1)); AimBone(i, d, Dir(start, a2)); AimTip(d, Dir(start, a3));
+                HeroHands.NaturalFinger(look, left, k, p, i, d, axis, across, palm, FingerFan[k] * .5f, a1, a2, a3);   // NATURAL FINGERS 11-23
             }
             var tp = Bn("ThumbProximal"); var ti = Bn("ThumbIntermediate"); var td = Bn("ThumbDistal");
             if (tp && ti && td)
@@ -237,6 +238,132 @@ namespace GolfArcade.Hub
         /// The relaxed curl at `curl` times its angles (MENU STANCES: 3.2 is a loose fist, Mei's / Soldier: 76's hands).
         /// HER HANDS 2026-11-12: the walking hand curls more evenly than the standing one (whose index stays nearly straight).
         static readonly float[] WalkMore = { .8f, 1f, 1.1f, 1.2f };
+
+        // ---- EVERYDAY 11-23 (audit C3): the empty-handed jog on the tennis RunForward (bowling) kept that clip's racket arm: the right elbow
+        // locked at ~72 degrees with no swing while the knees pumped. The left arm's swing (upper arm, forearm, hand directions in the chest's
+        // frame) is recorded per stride phase, and the right arm takes the mirror image from half a stride earlier, eased in by the run's share.
+        // RUN_MIRROR_ARM=0 (Editor) switches it off.
+        bool mirrorRunArm; const int RunBins = 48;
+
+        // ---- EVERYDAY 11-23 round 3: RUN ARM PUMP. A cartoon sprinter's arms: each arm swings well forward (the hand comes up toward the chin)
+        // and well back behind the hip, elbow bent about a right angle (more in front), loose fists, always against its own side's leg. The
+        // swing is read from the feet every frame (which foot is ahead, against the largest stride seen lately), so it stays in time with any
+        // run clip and any speed. Eased in by the run's share of the legs. RUN_ARM_STYLE=0 off, =mirror the earlier mirrored right arm;
+        // RUN_PUMP_FWD / RUN_PUMP_BACK / RUN_PUMP_ELBOW (degrees) tune it in the Editor.
+        float pumpStride = .2f, pumpX, pumpW; Vector3 pumpRight;
+        static float Tun(string k, float d) => float.TryParse(System.Environment.GetEnvironmentVariable(k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : d;
+        static readonly float PumpFwd = Tun("RUN_PUMP_FWD", 64f), PumpBack = Tun("RUN_PUMP_BACK", 85f), PumpElbow = Tun("RUN_PUMP_ELBOW", 88f);
+        string RunArmStyle
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return System.Environment.GetEnvironmentVariable("RUN_ARM_STYLE") ?? "pump";
+#else
+                return "pump";
+#endif
+            }
+        }
+        void PumpRunArms()
+        {
+            var style = RunArmStyle;
+            if (style == "mirror") { MirrorRunArm(); return; }
+            pumpW = 0;
+            if (style == "0" || runLen <= 0) return;
+            float sum = Mathf.Max(1e-4f, wIdle + wWalk + wRun); float w = Mathf.SmoothStep(0, 1, wRun / sum) * (1 - actionFade) * (1 - SeatWeight) * (1 - stanceWeight);
+            if (w < .01f) return;
+            Transform lu = look.Bone(HumanBodyBones.LeftUpperArm), ll = look.Bone(HumanBodyBones.LeftLowerArm), lh = look.Bone(HumanBodyBones.LeftHand), lm = look.Bone(HumanBodyBones.LeftMiddleProximal);
+            Transform ru = look.Bone(HumanBodyBones.RightUpperArm), rl = look.Bone(HumanBodyBones.RightLowerArm), rh = look.Bone(HumanBodyBones.RightHand), rm = look.Bone(HumanBodyBones.RightMiddleProximal);
+            Transform lf = look.Bone(HumanBodyBones.LeftFoot), rf = look.Bone(HumanBodyBones.RightFoot);
+            if (!lu || !ll || !lh || !lm || !ru || !rl || !rh || !rm || !lf || !rf) return;
+            // the body's facing without each stride's twist: shoulders and hips together, smoothed over about a third of a second (the run clip
+            // turns the shoulders every stride, and an arm aimed by them swung across the face)
+            Vector3 up = Vector3.up; var lt = look.Bone(HumanBodyBones.LeftUpperLeg); var rt = look.Bone(HumanBodyBones.RightUpperLeg);
+            var now = Vector3.ProjectOnPlane(ru.position - lu.position, up).normalized + (lt && rt ? Vector3.ProjectOnPlane(rt.position - lt.position, up).normalized : Vector3.zero);
+            if (now.sqrMagnitude < .25f) return; now.Normalize();
+            pumpRight = pumpRight.sqrMagnitude < .5f || Vector3.Dot(pumpRight, now) < .3f ? now : Vector3.Slerp(pumpRight, now, 1 - Mathf.Exp(-Time.deltaTime / .3f)).normalized;
+            var right = pumpRight;
+            var fwd = Vector3.Cross(right, up);   // the way the hero faces (from the shoulders: the hub root's own forward is not the face's)
+            // which foot is ahead, -1..1 against the stride (the largest gap seen lately)
+            float s = Vector3.Dot(lf.position - rf.position, fwd);
+            pumpStride = Mathf.Max(Mathf.Abs(s), Mathf.Lerp(pumpStride, .12f, Time.deltaTime * .5f));
+            float x = Mathf.Clamp(s / Mathf.Max(.05f, pumpStride), -1, 1);
+            pumpX = x; pumpW = w;
+            void Arm(Transform ua, Transform la, Transform hd, Transform mid, float side, float swing)
+            {
+                // swing > 0 = this arm forward. Upper arm from hanging down, round the shoulder's sideways axis; a little out from the body
+                float th = (swing >= 0 ? swing * PumpFwd : swing * PumpBack) * Mathf.Deg2Rad;
+                var upper = (-up * Mathf.Cos(th) + fwd * Mathf.Sin(th) + right * side * .16f).normalized;
+                // the elbow: about a right angle, closing more as the arm comes forward (the hand rises toward the chin), opening a little behind
+                float el = (PumpElbow - 8f * Mathf.Max(0, swing) - 4f * Mathf.Max(0, -swing)) * Mathf.Deg2Rad;   // (in front the fist stops at the chin, not over the cap)   // (behind: stays bent, the fist trails up and back)
+                var bendDir = Vector3.Cross(upper, right).normalized;   // the forward side of the upper arm (the elbow folds that way)
+                var fore = (upper * Mathf.Cos(el) + bendDir * Mathf.Sin(el) - right * side * .03f).normalized;   // forearm a touch in (no further: the fist crossed in front of the face)
+                var hand = (fore + bendDir * .10f).normalized;
+                Blend(ua, la, upper); Blend(la, hd, fore); Blend(hd, mid, hand);
+            }
+            void Blend(Transform bone, Transform child, Vector3 want)
+            {
+                var have = child.position - bone.position; if (have.sqrMagnitude < 1e-8f) return;
+                var to = Quaternion.FromToRotation(have.normalized, want) * bone.rotation; bone.rotation = Quaternion.Slerp(bone.rotation, to, w);
+            }
+            // the left arm goes back as the left foot goes forward, and the other way round
+            Arm(lu, ll, lh, lm, -1, -x);
+            Arm(ru, rl, rh, rm, 1, x);
+        }
+        /// Loose fists while pumping (after the walk's relaxed curl, so they win by the run's share).
+        void PumpRunFists()
+        {
+            if (pumpW < .01f) return;
+            foreach (bool left in new[] { true, false })
+            {
+                var digits = FingerBones(left); for (int q = 0; q < digits.Count; q++) fingerKeep[q] = digits[q].localRotation;
+                Fist(left, .62f);
+                for (int q = 0; q < digits.Count; q++) digits[q].localRotation = Quaternion.Slerp(fingerKeep[q], digits[q].localRotation, pumpW);
+            }
+        }
+        readonly Vector3[,] runArm = new Vector3[RunBins, 3]; readonly bool[] runArmSet = new bool[RunBins];
+        void MirrorRunArm()
+        {
+            if (!mirrorRunArm || runLen <= 0) return;
+#if UNITY_EDITOR
+            if (System.Environment.GetEnvironmentVariable("RUN_MIRROR_ARM") == "0") return;
+#endif
+            float sum = Mathf.Max(1e-4f, wIdle + wWalk + wRun); float w = wRun / sum * (1 - actionFade) * (1 - SeatWeight);
+            var chest = look.Bone(HumanBodyBones.UpperChest) ?? look.Bone(HumanBodyBones.Chest); if (!chest) return;
+            Transform lu = look.Bone(HumanBodyBones.LeftUpperArm), ll = look.Bone(HumanBodyBones.LeftLowerArm), lh = look.Bone(HumanBodyBones.LeftHand), lm = look.Bone(HumanBodyBones.LeftMiddleProximal);
+            Transform ru = look.Bone(HumanBodyBones.RightUpperArm), rl = look.Bone(HumanBodyBones.RightLowerArm), rh = look.Bone(HumanBodyBones.RightHand), rm = look.Bone(HumanBodyBones.RightMiddleProximal);
+            if (!lu || !ll || !lh || !lm || !ru || !rl || !rh || !rm) return;
+            float phase = (float)(runT / runLen); int bin = Mathf.Clamp((int)(phase * RunBins), 0, RunBins - 1);
+            // record the left arm (chest frame) while the run shows clearly
+            if (w > .5f)
+            {
+                runArm[bin, 0] = chest.InverseTransformDirection(ll.position - lu.position);
+                runArm[bin, 1] = chest.InverseTransformDirection(lh.position - ll.position);
+                runArm[bin, 2] = chest.InverseTransformDirection(lm.position - lh.position);
+                runArmSet[bin] = true;
+            }
+            if (w < .01f) return;
+            int src = (bin + RunBins / 2) % RunBins; if (!runArmSet[src]) return;
+            // mirror across the body's centre plane: the chest's own sideways axis, found from the shoulders
+            var side = chest.InverseTransformDirection((ru.position - lu.position)).normalized;
+            Vector3 Mirror(Vector3 v) => chest.TransformDirection(v - 2 * Vector3.Dot(v, side) * side);
+            void Aim(Transform bone, Transform child, Vector3 want)
+            {
+                var have = child.position - bone.position; if (have.sqrMagnitude < 1e-8f || want.sqrMagnitude < 1e-8f) return;
+                var to = Quaternion.FromToRotation(have.normalized, want.normalized) * bone.rotation; bone.rotation = Quaternion.Slerp(bone.rotation, to, w);
+            }
+            Aim(ru, rl, Mirror(runArm[src, 0])); Aim(rl, rh, Mirror(runArm[src, 1])); Aim(rh, rm, Mirror(runArm[src, 2]));
+        }
+        readonly Quaternion[] fingerKeep = new Quaternion[16];
+        readonly Dictionary<bool, List<Transform>> fingerBones = new Dictionary<bool, List<Transform>>();
+        List<Transform> FingerBones(bool left)
+        {
+            if (fingerBones.TryGetValue(left, out var l)) return l;
+            l = new List<Transform>(); string side = left ? "Left" : "Right";
+            foreach (var f in new[] { "Index", "Middle", "Ring", "Little", "Thumb" }) foreach (var j in new[] { "Proximal", "Intermediate", "Distal" })
+                { var b = look.Bone((HumanBodyBones)System.Enum.Parse(typeof(HumanBodyBones), side + f + j)); if (b) l.Add(b); }
+            return fingerBones[left] = l;
+        }
         void CurlFingers(bool left, float curl, float[] moreBy = null, float mcp = CurlMcp, float pip = CurlPip, float dip = CurlDip)
         {
             string side = left ? "Left" : "Right";
@@ -252,10 +379,10 @@ namespace GolfArcade.Hub
                 var p = Bn(Fingers[k] + "Proximal"); var i = Bn(Fingers[k] + "Intermediate"); var d = Bn(Fingers[k] + "Distal");
                 if (!p || !i || !d) continue;
                 // loosely together: a small fan about the middle finger, then each joint a little more than the one before
-                var start = (axis + across * FingerFan[k]).normalized; float more = (moreBy ?? FingerMore)[k];
+                float more = (moreBy ?? FingerMore)[k];
                 float a1 = mcp * more * curl, a2 = a1 + pip * more * curl, a3 = a2 + dip * more * curl;
-                AimBone(p, i, Dir(start, a1)); AimBone(i, d, Dir(start, a2));
-                AimTip(d, Dir(start, a3));   // the tip has no child bone: its real tip (bind-pose farthest vertex) is aimed, so the rest pose's own fingertip hook does not add to the curl
+                // the tip has no child bone: its real tip (bind-pose farthest vertex) is aimed, so the rest pose's own fingertip hook does not add to the curl
+                HeroHands.NaturalFinger(look, left, k, p, i, d, axis, across, palm, FingerFan[k], a1, a2, a3);   // NATURAL FINGERS 11-23: own ray, converging curl
             }
             var tp = Bn("ThumbProximal"); var ti = Bn("ThumbIntermediate"); var td = Bn("ThumbDistal");
             if (tp && ti && td)
@@ -748,6 +875,7 @@ namespace GolfArcade.Hub
             if (run.IsValid()) { run.SetTime(runT); mixer.SetInputWeight((int)Slot.Run, legs * wRun / sum); }
             if (action.IsValid()) { action.SetTime(actionT); mixer.SetInputWeight((int)Slot.Action, actionFade); }
             graph.Evaluate(0);
+            GolfArcade.Tennis.HeroFingerRig.Apply(look);   // NATURAL FINGERS 11-23: her finger joints (the clips key the old ones)
             relaxTime += dt;
             // a stance change: the old one blends out, then the new one in (a third of a second each way)
             if (stance != stanceShown) { stanceWeight = Mathf.MoveTowards(stanceWeight, 0, dt / .3f); if (stanceWeight <= 0) stanceShown = stance; }
@@ -785,6 +913,7 @@ namespace GolfArcade.Hub
             skipSafety = System.Environment.GetEnvironmentVariable("HUB_SAFETY") == "0";   // A/B: the clips' own arms, no clearance pass
 #endif
             try { if (!skipSafety) safety.Apply(false); } finally { HeroClearanceTracks.Enabled = keepTracks; }
+            PumpRunArms();
             // THE ELBOW 2026-11-12 (Adnan: "there's a clear break where her arm is bending downwards"): the Walk and Run clips carry the
             // arms like a jogger's, the elbow bent about 52 degrees the whole way round (46 to 61). His baked clearance happens to
             // straighten his to about 30; hers stays near 50, and on a slim arm that reads as a break. A free arm's elbow is eased
@@ -792,7 +921,7 @@ namespace GolfArcade.Hub
             // PLAZA_ELBOW=0 (Editor) switches it off.
             if (!bowlClip && System.Environment.GetEnvironmentVariable("PLAZA_ELBOW") != "0")
             {
-                float ease = Mathf.Clamp01(1 - RelaxWeight) * Mathf.Clamp01(1 - actionFade) * (SeatWeight < .001f ? 1 : 0);
+                float ease = Mathf.Clamp01(1 - RelaxWeight) * Mathf.Clamp01(1 - actionFade) * (SeatWeight < .001f ? 1 : 0) * (1 - pumpW);   // (EVERYDAY 11-23: the run's arm pump owns its elbows; this walking range flattened its swing)
                 for (int s = 0; s < 2 && ease > .001f; s++)
                 {
                     var ua = look.Bone(s == 0 ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm); var la = look.Bone(s == 0 ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm);
@@ -816,11 +945,20 @@ namespace GolfArcade.Hub
             }
             // HER HANDS 2026-11-12: walking and running, her empty hands kept the clip's fingers, straight and spread (a rake). They take
             // the same relaxed curl as the standing hand. FEMALE_WALK_CURL=0 (Editor) switches it off, a number sets the amount.
-            if (look.female && actionFade < .01f && SeatWeight < .001f && RelaxWeight < .5f && !bowlClip)
+            // EVERYDAY 11-23 (audit A4/A8): both heroes (his walking fingers kept the clip's frozen racket curl), blended by how much of the
+            // walk / run shows instead of switched at RelaxWeight .5 and actionFade .01 (the fingers popped as the hero started, stopped or emoted)
+            float walkHands = (1 - RelaxWeight) * (1 - actionFade) * (1 - SeatWeight) * (1 - stanceWeight);
+            if (walkHands > .001f && !bowlClip)
             {
                 float curl = float.TryParse(System.Environment.GetEnvironmentVariable("FEMALE_WALK_CURL"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fc) ? fc : 1f;
-                if (curl > 0) { CurlFingers(true, curl, WalkMore, 18f, 30f, 15f); CurlFingers(false, curl, WalkMore, 18f, 30f, 15f); }
+                if (curl > 0) foreach (bool lf in new[] { true, false })
+                {
+                    var digits = FingerBones(lf); for (int q = 0; q < digits.Count; q++) fingerKeep[q] = digits[q].localRotation;
+                    CurlFingers(lf, curl, WalkMore, 18f, 30f, 15f);
+                    if (walkHands < .999f) for (int q = 0; q < digits.Count; q++) digits[q].localRotation = Quaternion.Slerp(fingerKeep[q], digits[q].localRotation, walkHands);
+                }
             }
+            PumpRunFists();
             if (stanceShown == PalmsOnHipsStance && stanceWeight > .99f) PalmsOnRealHips();
             else { palmFrames = 0; palmMeasured = false; }
             if (LogStances && stanceShown >= 0 && Time.frameCount % 60 == 0)

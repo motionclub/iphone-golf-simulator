@@ -27,6 +27,9 @@ struct Player: Codable, Identifiable, Equatable, Sendable {
     /// MENU HERO: what the hero carries on the back in the menus and the plaza (the locker's "On your back" pick). Optional like the fields above.
     var backCarryValue: String?
     var backCarry: BackCarry { get { backCarryValue.flatMap(BackCarry.init(rawValue:)) ?? .bag } set { backCarryValue = newValue.rawValue } }
+    /// 11-25 LOCKER: the hat (the kit's own cap, a chosen cap, or none). Optional like the fields above.
+    var hatValue: String?
+    var hat: HatChoice { get { hatValue.flatMap(HatChoice.init(rawValue:)) ?? .sport } set { hatValue = newValue.rawValue } }
     /// Three controller slots. Optional storage keeps players.v1 saves compatible.
     var emoteIDs: [String]?
     var equippedEmotes: [String] { EmoteCatalog.normalized(emoteIDs) }
@@ -66,9 +69,21 @@ struct Player: Codable, Identifiable, Equatable, Sendable {
 /// The back item: the golf carry bag (the plaza's default since the accessories pass) or the tennis racket slung on the back.
 enum BackCarry: String, CaseIterable, Codable, Sendable {
     case bag, racket
-    /// The HeroAccessories item id on the Unity side.
-    var accessoryID: String { self == .bag ? "golf_bag" : "racket_back" }
-    var title: String { self == .bag ? "Golf bag" : "Racket" }
+    /// 11-25 (Adnan: "add an option for no back bling"): nothing on the back.
+    case nothing = "none"
+    /// The HeroAccessories item id on the Unity side ("none": nothing carried).
+    var accessoryID: String { switch self { case .bag: "golf_bag"; case .racket: "racket_back"; case .nothing: "none" } }
+    var title: String { switch self { case .bag: "Golf bag"; case .racket: "Racket"; case .nothing: "None" } }
+}
+
+/// 11-25 (Adnan: "need to be able to customize hat as well, or remove the hat"): the kit's own cap (tennis cap with tennis and bowling
+/// kit, golf cap with golf), either cap whatever the kit, or bare-headed.
+enum HatChoice: String, CaseIterable, Codable, Sendable {
+    case sport, tennis, golf
+    case bare = "none"
+    /// The HeroAccessories item id on the Unity side ("" = the kit's own, "none" = no hat).
+    var accessoryID: String { switch self { case .sport: ""; case .tennis: "tennis_cap"; case .golf: "golf_cap"; case .bare: "none" } }
+    var title: String { switch self { case .sport: "Sport cap"; case .tennis: "Tennis cap"; case .golf: "Golf cap"; case .bare: "No hat" } }
 }
 
 enum EmoteCatalog {

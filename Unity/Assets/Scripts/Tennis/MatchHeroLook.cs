@@ -106,12 +106,18 @@ namespace GolfArcade.Tennis
                         footVert[v] = f >= .85f;
                     }
                 }
+                // CLOTHES REAL (map-polish 11-24): neck skin is never hidden under a collar. Hidden neck triangles opened a saw-tooth hole when the
+                // head tilts back (serve), through which the inside of the collar showed. KitTuck still sinks that skin a few mm inside the collar.
+                bool[] neckVert = ClothesReal.NeckSkin(body, src);
                 for (int sub = 0; sub < src.subMeshCount; sub++)
                 {
                     var t = src.GetTriangles(sub); var keep = new System.Collections.Generic.List<int>(t.Length);
                     for (int i = 0; i < t.Length; i += 3)
                         if (footVert != null && footVert[t[i]] && footVert[t[i + 1]] && footVert[t[i + 2]]) continue;
-                        else if (!hide.Contains(CoverKey(t[i], t[i + 1], t[i + 2]))) { keep.Add(t[i]); keep.Add(t[i + 1]); keep.Add(t[i + 2]); }
+                        else if (neckVert != null && neckVert[t[i]] && neckVert[t[i + 1]] && neckVert[t[i + 2]]) { keep.Add(t[i]); keep.Add(t[i + 1]); keep.Add(t[i + 2]); }
+                        else if (!hide.Contains(CoverKey(t[i], t[i + 1], t[i + 2])) &&
+                                 // EVERYDAY 11-23: a triangle of her subdivided fingers is hidden with the authored triangle it came from
+                                 !(HeroHandShape.ParentKey(src.vertexCount, t[i], t[i + 1], t[i + 2], CoverKey, out var parent) && hide.Contains(parent))) { keep.Add(t[i]); keep.Add(t[i + 1]); keep.Add(t[i + 2]); }
                     mesh.SetTriangles(keep, sub, false);
                 }
                 // KIT TUCK (cloth-rip-1120): skin near the garments' openings sits a few mm inside the cloth, so it cannot poke through in a swing
@@ -682,6 +688,8 @@ namespace GolfArcade.Tennis
             PoloCloth.Attach(this, owned);
             KitDetail.Apply(this);
             WrinkleBlend.Attach(this);
+            HeroPalmSolve.Attach(this);   // EVERYDAY 11-23: the palm turns through the forearm within its range (empty hands)
+            ClothesReal.Attach(this);   // map-polish clothes 11-24: real thread scale + fabric finish, last word on garment materials
         }
 
         /// This hero's own copies of the shared skin and frame materials, so a tint never reaches the prefab asset or another hero.
@@ -712,6 +720,9 @@ namespace GolfArcade.Tennis
                 // the soft skin normal needs the bind-pose position in mesh channel 1 (the body has no UVs): a shared copy of the body mesh carries it
                 body.sharedMesh=HeroHandWeights.Prepare(body,female);
                 body.sharedMesh=HeroHandShape.Prepare(body,female);   // 10-19: fuller female fingers and pads (hand reference sheets)
+                body.sharedMesh=HeroFingerRig.Prepare(body,female);       // NATURAL FINGERS 11-23: her knuckles spread, fingers shortened, right thumb = left
+                body.sharedMesh=HeroArmTransplant.Prepare(body,female);   // EVERYDAY 11-23: her forearm + hand rebuilt from his structure (HANDS_DIAGNOSIS.md)
+                body.sharedMesh=HeroHandRemake.Prepare(body,female);      // 11-23: both heroes' hands = the hand-remake reference sculpts (HeroHand_*.json)
                 body.sharedMesh=female ? HeroShoulderWeights.Prepare(body) : HeroGarmentAxillaWeights.Prepare(body,false);
                 body.sharedMesh=HeroBuild.Prepare(this,body,body.sharedMesh,false);
                 if (!referenceAnatomy) {
@@ -755,6 +766,7 @@ namespace GolfArcade.Tennis
                 // the same volume-preserving elbow/wrist skinning as the other heroes.
                 if(!golfKit || female || System.Environment.GetEnvironmentVariable("GOLF_ARM_VOLUME")!="0")
                     HeroArmSkinning.Build(body, limbOnly:golfKit);
+                HeroFingerRig.Attach(this);
                 BindKitV2();
                 HeroShoulderDeformation.Attach(this);
                 MaleFaceFinish.Attach(this);   // male face pass 2026-10-18: eye depth + painted form (no-op for the female)

@@ -77,7 +77,7 @@ namespace GolfArcade.Hub.Menu
             plates = BrandUi.Fill(canvasRT, "Name plates"); SubCanvas(plates, 1);
             chrome = BrandUi.Fill(canvasRT, "Chrome");
             fx = BrandUi.Fill(canvasRT, "FX"); SubCanvas(fx, 3);
-            BuildChrome();
+            BuildChrome(); BuildHeroEmotes();
             BuildScreen(Home, BuildHome); BuildScreen(Sport, BuildSport); BuildScreen(TennisModes, r => BuildModes(r, "tennis"));
             BuildScreen(GolfModes, r => BuildModes(r, "golf")); BuildScreen(BowlingModes, r => BuildModes(r, "bowling")); BuildScreen(Locker, BuildLocker); BuildScreen(Clubhouse, BuildClubhouse);
             BuildScreen(Loading, BuildLoading); BuildScreen(Setup, BuildSetup); BuildScreen(Players, BuildPlayers);
@@ -206,11 +206,12 @@ namespace GolfArcade.Hub.Menu
         // one gold button bottom left ("we still need the play button on the left"), lit when Home opens, so one press of Select goes to the
         // sports; inviting is the + on each empty spot in the squad. Home has no hover hint: PLAY sits where it was.
         const float HomePlayY = 924, HomePlayH = 104;
-        RectTransform homePlay;
+        RectTransform homePlay; Text homePlayLabel; float? homePlayPad;
         void BuildHome(RectTransform r)
         {
             homePlay = BrandUi.Box(r, "Play", Left, HomePlayY, 300, HomePlayH);
-            var (face, _) = BrandUi.GoButton(homePlay, "PLAY");
+            var (face, label) = BrandUi.GoButton(homePlay, "PLAY");
+            homePlayLabel = label;
             var play = Item(homePlay, face, "play", "Play", () => Go(Sport), 0);
             play.glow = k => face.anchoredPosition = new Vector2(Nudge * .6f * k, 0);
         }
@@ -228,7 +229,9 @@ namespace GolfArcade.Hub.Menu
                                                             ("sport-bowling", "BOWLING", "Ten frames, one perfect 300", BowlingModes) })
             {
                 string go = screen;
-                y += WordItem(r, id, word, Title(word), sub, Left, y, PlaySize, () => Go(go), group) + 2;
+                // (11-25, Adnan: "remove the subtext under the sport options in play except the daily challenges one")
+                // (11-25: "still space out the sport selections a bit like before": the room the subtext took stays as the gap)
+                y += WordItem(r, id, word, Title(word), "", Left, y, PlaySize, () => Go(go), group) + 2 + SubSize * 1.5f + 4;
             }
             y += TrainingEntry(r, y, group);   // TRAINING (MenuHud.Tutorial.cs): the tutorial and the coach
             BuildPreview(r, "tennis");
@@ -392,6 +395,8 @@ namespace GolfArcade.Hub.Menu
         void UpdatePlates()
         {
             bool show = (Screen == Home || Screen == TennisModes || Screen == GolfModes || Screen == BowlingModes || Screen == Clubhouse || (Screen == Loading && !bannerUp)) && !phoneOpen && world && world.Camera;
+            // (upright with no TV the hero stands just under the tabs off Home: no tag over his face, POLISH 11-24)
+            if (HubWorld.PhoneOnly && fitted.upright && Screen != Home) show = false;
             var remotes = world ? HubRemotes.For(world) : null;
             float w = canvasRT.rect.width, h = canvasRT.rect.height;
             for (int i = 0; i < plateViews.Count; i++)
@@ -470,7 +475,7 @@ namespace GolfArcade.Hub.Menu
             if (modes) { StyleModes(); PreviewFor(screen == GolfModes ? "golf" : screen == BowlingModes ? "bowling" : "tennis", null); }
             if (screen == Sport) PreviewSport("tennis");
             ShowPreview(modes || screen == Setup || screen == Sport || screen == Training, screen == Setup);
-            if (screen == Locker) OpenLocker();
+            if (screen == Locker) OpenLocker(); else if (world) world.ShowKit("tennis");   // (the locker's kit is for editing: back in tennis whites off it)
             if (screen == Training) PreviewSport("tutorial");
             if (screen == Sport) Send("menuDailyLoad", "");   // (today's done / not done, for the Daily Challenges entry)
             if (screen == Feedback) ResetFeedback();
@@ -786,6 +791,7 @@ namespace GolfArcade.Hub.Menu
             // hover: the face grows 4 %, a white + glow ring settles round it; pressed: scales to 0.94 (Brand Guide button press)
             PlaceFocus(now);
             UpdatePlates();
+            UpdateHeroEmotes();
             // the leader's screen + cursor for the party's TVs (≤15 Hz)
             if (Leader && now >= nextState && (live || hovered != null))
             {

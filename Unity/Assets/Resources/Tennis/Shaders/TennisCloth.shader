@@ -52,6 +52,14 @@ Shader "GolfArcade/TennisCloth"
         _StyleFill ("Style garment fill (court)", Range(0,1)) = 0
         _StyleDewarm ("Style counter to the warm grade", Range(0,1)) = 0
         // CLOTH JIGGLE (2026-10-30 pilot): looseness map (R hem, G left sleeve, B right sleeve, A collar) x spring offsets (ClothJiggle.cs)
+        // CLOTHES REAL (map-polish clothes 11-24, ClothesReal.cs): physically scaled heather / slub / fibre micro-normal + fabric sheen.
+        // KIT DETAIL saturation cut (11-19). Was a non-CBUFFER uniform, so the SRP Batcher applied it only on some draws (map-polish 11-24).
+        _KitSatCut ("Saturated pick value cut", Range(0,1)) = 0
+        _RealCloth ("Real cloth finish", Float) = 0
+        _RealKind ("Real cloth kind: 0 knit 1 woven 2 rib 3 leather 4 canvas", Float) = 0
+        _RealHeather ("Real heather / slub strength", Range(0,0.3)) = 0.07
+        _RealFuzz ("Real fibre micro normal", Range(0,1)) = 0.35
+        _RealSheen ("Real fabric sheen", Range(0,1)) = 0.3
         [NoScaleOffset] _JiggleMap ("Jiggle looseness", 2D) = "black" {}
         _JigOn ("Jiggle on", Float) = 0
         [HideInInspector] _JigHem ("", Vector) = (0,0,0,0)
@@ -73,6 +81,8 @@ Shader "GolfArcade/TennisCloth"
                 half _MaterialMatte;
                 half _StylePass, _StyleSmooth, _StyleSpec, _StyleEnv, _StyleAOFloor, _StyleRamp, _StyleSheen, _StyleValueCap, _StyleSat, _StyleCool, _StyleFill, _StyleDewarm;
                 float4 _JigHem, _JigSleeveL, _JigSleeveR, _JigCollar; half _JigOn;
+                half _RealCloth, _RealKind, _RealHeather, _RealFuzz, _RealSheen, _KitSatCut;
+                float4 _NeckA, _NeckB;
             CBUFFER_END
             TEXTURE2D(_JiggleMap); SAMPLER(sampler_JiggleMap);
             float _ClothAuditMode;               // ClothAudit (editor films): 1 = flat ID colour, inside faces darker
@@ -88,7 +98,6 @@ Shader "GolfArcade/TennisCloth"
             }
             // LIVE POLO (PoloCloth.cs): world offsets of up to 256 cloth particles, 4 per vertex (UV5 ids, UV6 weights).
             float4 _Cage[256]; float _CageOn;
-            float _KitSatCut;
             // POSE-DRIVEN WRINKLES (WrinkleBlend.cs): up to 6 baked wrinkle maps, two per texture (xy, xy), weighted per frame
             TEXTURE2D(_Wr0); SAMPLER(sampler_Wr0); TEXTURE2D(_Wr1); TEXTURE2D(_Wr2);
             float4 _WrW0, _WrW1; float _WrOn, _WrGain;
@@ -97,6 +106,21 @@ Shader "GolfArcade/TennisCloth"
             {
                 if (_CageOn < .5 || _ClothJiggleGlobal < .5) return pWS;
                 return pWS + w.x * _Cage[(uint)id.x].xyz + w.y * _Cage[(uint)id.y].xyz + w.z * _Cage[(uint)id.z].xyz + w.w * _Cage[(uint)id.w].xyz;
+            }
+            // CLOTHES REAL neck collider (ClothesReal.cs): the collar / neckline never sinks into the neck when the head tilts.
+            // _NeckA.xyz / _NeckB.xyz = neck bone -> head bone (world), _NeckA.w = skin radius + clearance (0 = off), _NeckB.w = feather.
+            float3 NeckPush(float3 p) { return p; }   // (11-24 capsule push: no effect on the real failure, kept as a no-op hook)
+            // Collar layering: near the neck (within _NeckB.w of the neck bone, feather 3 cm) the top is pulled _NeckA.w metres toward the
+            // camera in DEPTH ONLY (same screen position), so neck skin that slides a few mm through the collar never draws over it.
+            float4 CollarBias(float3 p, float4 cs)
+            {
+                if (_NeckA.w <= 0) return cs;
+                float d = distance(p, _NeckA.xyz); float w = saturate(1 - (d - _NeckB.w) / .03);
+                if (w <= 0) return cs;
+                float3 toCam = normalize(_WorldSpaceCameraPos - p);
+                float4 c2 = TransformWorldToHClip(p + toCam * _NeckA.w * w);
+                cs.z = c2.z / c2.w * cs.w;
+                return cs;
             }
             TEXTURE2D(_NormalMap); SAMPLER(sampler_NormalMap);
             TEXTURE2D(_MaskMap); SAMPLER(sampler_MaskMap);
@@ -137,8 +161,8 @@ Shader "GolfArcade/TennisCloth"
             {
                 Varyings o;
                 VertexNormalInputs nrm = GetVertexNormalInputs(i.normalOS, i.tangentOS);
-                o.positionWS = PoloCage(ClothJiggle(TransformObjectToWorld(i.positionOS.xyz), nrm.normalWS, i.uv), i.cageId, i.cageW);
-                o.positionCS = TransformWorldToHClip(o.positionWS);
+                o.positionWS = NeckPush(PoloCage(ClothJiggle(TransformObjectToWorld(i.positionOS.xyz), nrm.normalWS, i.uv), i.cageId, i.cageW));
+                o.positionCS = CollarBias(o.positionWS, TransformWorldToHClip(o.positionWS));
                 o.normalWS = nrm.normalWS;
                 o.tangentWS = float4(nrm.tangentWS, i.tangentOS.w * GetOddNegativeScale());
                 o.uv = i.uv; o.edge = i.edge; o.construction = i.construction;
@@ -225,6 +249,16 @@ Shader "GolfArcade/TennisCloth"
                 return lerp(lerp(ClothHash(cell),ClothHash(cell+float2(1,0)),f.x),lerp(ClothHash(cell+float2(0,1)),ClothHash(cell+1),f.x),f.y);
             }
 
+            // CLOTHES REAL helpers: value noise with an analytic gradient (for the fibre micro-normal), faded by its screen footprint.
+            float RealHash(float2 p) { float3 h = frac(float3(p.xyx) * .1031); h += dot(h, h.yzx + 33.33); return frac((h.x + h.y) * h.z); }
+            float3 RealNoise(float2 p)   // value, d/dx, d/dy
+            {
+                float2 c = floor(p), f = frac(p), u = f * f * (3 - 2 * f), du = 6 * f * (1 - f);
+                float a = RealHash(c), b = RealHash(c + float2(1, 0)), cc = RealHash(c + float2(0, 1)), d = RealHash(c + 1);
+                return float3(a + (b - a) * u.x + (cc - a) * u.y + (a - b - cc + d) * u.x * u.y,
+                              du.x * ((b - a) + (a - b - cc + d) * u.y), du.y * ((cc - a) + (a - b - cc + d) * u.x));
+            }
+            half RealFade(float2 p, float lo, float hi) { return 1 - smoothstep(lo, hi, max(length(ddx(p)), length(ddy(p)))); }
             half4 frag (Varyings i, FRONT_FACE_TYPE facing : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 if (_ClothAuditMode > .5) return IS_FRONT_VFACE(facing, true, false) ? half4(_ClothAuditColor.rgb, 1) : half4(_ClothAuditColor.rgb * .5h, 1);
@@ -287,6 +321,22 @@ Shader "GolfArcade/TennisCloth"
                 if (!v3 && id > 2.5h && id < 4.5h) slope = 0;
                 // Rotate slopes back from the grain coordinate system (the previous male 41-degree correction).
                 slope = half2(cs * slope.x + sn * slope.y, -sn * slope.x + cs * slope.y);
+                half realHeather = 1;
+                if (_RealCloth > .5h) {
+                    // fibre micro-normal + heather at REAL size (wuv: one unit = one atlas tile = 8 wales / threads, ClothesReal sets the scale).
+                    // knit / rib: round slubs; woven: streaks along the weft; leather: pebble grain; canvas: coarse slub.
+                    float2 an = _RealKind > 2.5h && _RealKind < 3.5h ? float2(1, 1) : _RealKind > .5h && _RealKind < 1.5h ? float2(.35, 2.2) : float2(1, .7);
+                    float2 p1 = wuv * an * 1.15, p2 = wuv * an * 3.7, p3 = wuv * .23;
+                    float3 n1 = RealNoise(p1), n2 = RealNoise(p2 + 17.3), n3 = RealNoise(p3 + 5.1);
+                    half f1 = RealFade(p1, .35, .9), f2 = RealFade(p2, .35, .9), f3 = RealFade(p3, .5, 1.2);
+                    half leather = _RealKind > 2.5h && _RealKind < 3.5h ? 1 : 0;
+                    half2 micro = (n1.yz * f1 * .55h + n2.yz * f2 * .45h) * _RealFuzz * lerp(.10h, .22h, leather) * fibreCoverage;
+                    slope += micro;
+                    // heather: fine yarn shade (survives to ~2 px) + a broad mélange drift (cm scale, survives to gameplay distance)
+                    half fine = ((half)n1.x - .5h) * f1 + ((half)n2.x - .5h) * .6h * f2;
+                    half broad = ((half)n3.x - .5h) * f3;
+                    realHeather = 1 + _RealHeather * (fine * lerp(1.0h, .55h, leather) + broad * .7h) * fibreCoverage;
+                }
                 half3 ts = normalize(half3(garment.xy + slope, garment.z));
                 float3 tw = i.tangentWS.xyz;
                 half3 grain = dot(tw, tw) > 1e-8 ? (half3)normalize(tw) : half3(1, 0, 0);
@@ -309,6 +359,7 @@ Shader "GolfArcade/TennisCloth"
                 }
                 if (_StylePass > .5h && _KnitShow < .5h) { threadBreak = lerp(1, threadBreak, .25h); mottle = lerp(1, mottle, .3h); }   // smooth performance poly: little thread speckle
                 half3 albedo = lerp(_BaseColor.rgb, _TrimColor.rgb, mask.b) * threadBreak * mottle;
+                albedo *= realHeather;
                 if (_MaterialMatte > .5 && v3) {
                     // Bundles of knit loops and woven ribs remain readable in a close
                     // gameplay view. Derivative filtering leaves the atlas average
@@ -417,6 +468,19 @@ Shader "GolfArcade/TennisCloth"
                     colour += albedo * _StyleFill * (.45h + .55h * ndv) * ao * half3(.95h, .98h, 1.05h);
                     colour *= lerp(half3(1, 1, 1), half3(.95h, .98h, 1.05h), _StyleDewarm);
                 }
+                if (_RealCloth > .5h) {
+                    // fabric sheen: textiles brighten toward grazing view where the key reaches them (fibre forward scatter), tinted by the
+                    // yarn; woven performance poly adds a soft streak along the grain (anisotropic), leather a tight clear highlight.
+                    half nl2 = saturate(dot(n, main.direction));
+                    half3 hv2 = SafeNormalize(main.direction + v);
+                    half graze = pow(1 - ndv, 3) * (.35h + .65h * nl2);
+                    half3 tint = lerp(albedo, sqrt(max(albedo, 0)), .5h);
+                    half woven = _RealKind > .5h && _RealKind < 1.5h ? 1 : 0, leather2 = _RealKind > 2.5h && _RealKind < 3.5h ? 1 : 0;
+                    half th = dot(grain, hv2), kk = pow(saturate(sqrt(max(1 - th * th, 0))), 48) * nl2;
+                    half lth = pow(saturate(dot(n, hv2)), 90) * nl2;
+                    colour += (tint * graze * _RealSheen * lerp(1, .55h, leather2) + half3(1, 1, 1) * (kk * .05h * woven + lth * .18h * leather2) * _RealSheen * 2)
+                              * main.color * main.shadowAttenuation * ao;
+                }
                 half rim = pow(1 - ndv, _RimPower) * _RimStrength * (_HeroProfile > .5h ? _HeroRim : 1);
                 colour += albedo * knit * pow(1 - ndv, 5) * .045h * saturate(dot(n, main.direction)) * main.shadowAttenuation * main.color;
                 half3 rimLight = _RimColor.rgb * rim * saturate(dot(n,main.direction)*.7h+.3h) * (0.35 + 0.65 * albedo) * main.color;
@@ -459,7 +523,7 @@ Shader "GolfArcade/TennisCloth"
             struct ShadowInput { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 cageId : TEXCOORD5; float4 cageW : TEXCOORD6; };
             float4 shadowVert(ShadowInput i) : SV_POSITION {
                 float3 p = TransformObjectToWorld(i.positionOS.xyz), n = TransformObjectToWorldNormal(i.normalOS);
-                p = PoloCage(ClothJiggle(p, n, i.uv), i.cageId, i.cageW);
+                p = NeckPush(PoloCage(ClothJiggle(p, n, i.uv), i.cageId, i.cageW));
                 float4 clip = TransformWorldToHClip(ApplyShadowBias(p,n,_LightDirection));
                 #if UNITY_REVERSED_Z
                 clip.z = min(clip.z, UNITY_NEAR_CLIP_VALUE * clip.w);
@@ -479,7 +543,7 @@ Shader "GolfArcade/TennisCloth"
             HLSLPROGRAM
             #pragma vertex depthVert
             #pragma fragment depthFrag
-            float4 depthVert(float4 p : POSITION, float3 nOS : NORMAL, float2 uv : TEXCOORD0, float4 cageId : TEXCOORD5, float4 cageW : TEXCOORD6) : SV_POSITION { return TransformWorldToHClip(PoloCage(ClothJiggle(TransformObjectToWorld(p.xyz), TransformObjectToWorldNormal(nOS), uv), cageId, cageW)); }
+            float4 depthVert(float4 p : POSITION, float3 nOS : NORMAL, float2 uv : TEXCOORD0, float4 cageId : TEXCOORD5, float4 cageW : TEXCOORD6) : SV_POSITION { return TransformWorldToHClip(NeckPush(PoloCage(ClothJiggle(TransformObjectToWorld(p.xyz), TransformObjectToWorldNormal(nOS), uv), cageId, cageW))); }
             half4 depthFrag() : SV_Target { return 0; }
             ENDHLSL
         }
@@ -495,7 +559,7 @@ Shader "GolfArcade/TennisCloth"
             struct NOutput { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float4 tangentWS : TEXCOORD1; float2 uv : TEXCOORD2; };
             NOutput normalVert(NInput i) {
                 NOutput o; VertexNormalInputs n=GetVertexNormalInputs(i.normalOS,i.tangentOS);o.normalWS=n.normalWS;
-                o.positionCS=TransformWorldToHClip(PoloCage(ClothJiggle(TransformObjectToWorld(i.positionOS.xyz),n.normalWS,i.uv),i.cageId,i.cageW));
+                o.positionCS=TransformWorldToHClip(NeckPush(PoloCage(ClothJiggle(TransformObjectToWorld(i.positionOS.xyz),n.normalWS,i.uv),i.cageId,i.cageW)));
                 o.tangentWS=float4(n.tangentWS,i.tangentOS.w*GetOddNegativeScale());o.uv=i.uv;return o;
             }
             half4 normalFrag(NOutput i, FRONT_FACE_TYPE facing : FRONT_FACE_SEMANTIC) : SV_Target {

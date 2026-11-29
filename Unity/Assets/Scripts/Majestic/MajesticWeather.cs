@@ -338,7 +338,8 @@ namespace GolfArcade.Majestic
             Shader.SetGlobalVector(WetId, new Vector4(wet, puddles, Now.Precip * (Now.Fall == WeatherFall.Rain ? 1 : 0), dryEdge));
             Shader.SetGlobalVector(CoverId, new Vector4(Now.CoverColor.r, Now.CoverColor.g, Now.CoverColor.b, cover));
             // the line of play stays clear of ash; snow may dust it (as the refs show), lightly
-            Shader.SetGlobalVector(CoverFxId, new Vector4(Now.Frost, tennis ? 0 : Family == Sky.Snow ? .7f : 1, Now.Embers, Family == Sky.Ash ? .03f : .65f));
+            Shader.SetGlobalVector(CoverFxId, new Vector4(Now.Frost, tennis ? 0 : Family == Sky.Snow ? (WeatherRealism.V2 ? .3f : .7f) : 1, Now.Embers,
+                Family == Sky.Ash ? .03f : WeatherRealism.V2 && Family == Sky.Snow ? 1f : .65f));   // map-polish weather: snow lies on the grass too
             Corridor();
             Shader.SetGlobalVector(CorridorId, new Vector4(CorridorA.x, CorridorA.z, CorridorB.x, CorridorB.z));
             if (golf && golf.CurrentHole != null) { var pin = HoleView.ToWorld(golf.CurrentHole.Pin); Shader.SetGlobalVector(ClearId, new Vector4(pin.x, pin.y, pin.z, 16)); }
@@ -424,6 +425,7 @@ namespace GolfArcade.Majestic
                 sun.intensity *= 1 - Now.SunDim;
                 sun.color = Color.Lerp(sun.color, sun.color * Now.SunTint, .85f);
                 sun.shadowStrength *= 1 - .6f * Mathf.Clamp01((Now.Cloud - .25f) / .6f);
+                if (WeatherRealism.V2 && golf) sun.shadowStrength *= 1 - .85f * Mathf.Clamp01(Now.SunDim);   // overcast: the shadows all but go
                 if (f > 0)
                 {
                     var fc = flashEruption ? new Color(1f, .55f, .25f) : new Color(.86f, .88f, 1f);

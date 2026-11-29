@@ -22,8 +22,10 @@ Shader "GolfArcade/GolfWater"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_fog
+            #pragma multi_compile_fragment _ MAJESTIC_WEATHER_ON // map-polish weather 11-24: the water takes the weather (grey under cloud, rain rings)
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Assets/Resources/Majestic/MajesticWeather.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 half4 _Shallow, _Deep, _Sky; float _DeepDistance, _WaveScale, _Sparkle;
             CBUFFER_END
@@ -52,7 +54,7 @@ Shader "GolfArcade/GolfWater"
                 float ribbons = sin(dot(p,float2(.48,.88))*2.2 + sin(p.x*.6) + _Time.y*.8);
                 half ripple = smoothstep(.93,1,ribbons) * .035;
                 half3 colour = lerp(lit, _Sky.rgb, fresnel * .24) + sun.color * sparkle + ripple;
-                return half4(MixFog(colour, i.fog), 1);
+                return half4(MajesticWeatherMixFog(MajesticWeatherWater(colour), i.fog, i.positionWS), 1);
             }
             ENDHLSL
         }

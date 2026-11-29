@@ -10,6 +10,11 @@ namespace GolfArcade.Game
         public int Frames, Late, Heavy, DrawRate;
         public bool TimingKnown;
         public float Seconds;
+        /// 11-26: the frames' own work on average (ms, the larger of the main thread less its present wait and the GPU), and of the heavy
+        /// frames how many the GPU held back and how many the CPU (the ladder skips the GPU-only steps for a CPU-bound phone).
+        public float WorkMs;
+        public int HeavyGpu, HeavyCpu;
+        public bool CpuBound => HeavyCpu > HeavyGpu;
     }
 
     /// Counts drawn frames over `Seconds`. Late: the gap since the last drawn frame overran its slot by a quarter. Heavy: the frame's own work
@@ -21,12 +26,12 @@ namespace GolfArcade.Game
         public const float Seconds = 2f, LateFactor = 1.25f;
         /// Seconds of drawn frames still to pass before counting (loading, and after a change, when frame times are not representative).
         public float Settle;
-        float sinceDrawn, elapsed; int frames, late, heavy; ulong lastStamp; bool timingSeen;
+        float sinceDrawn, elapsed; int frames, late, heavy, heavyGpu, heavyCpu, worked; double workSum; ulong lastStamp; bool timingSeen;
         readonly FrameTiming[] timing = new FrameTiming[1];
 
         public FrameWindow(float settle) { Settle = settle; }
 
-        public void Reset() { sinceDrawn = elapsed = 0; frames = late = heavy = 0; }
+        public void Reset() { sinceDrawn = elapsed = 0; frames = late = heavy = heavyGpu = heavyCpu = worked = 0; workSum = 0; }
 
         /// A pause (timeScale 0) or a loop-rate change: the window starts again, after `settle` seconds of grace.
         public void Restart(float settle) { Reset(); Settle = Mathf.Max(Settle, settle); }
@@ -45,7 +50,8 @@ namespace GolfArcade.Game
             if (isHeavy) heavy++;
             elapsed += dt;
             if (elapsed < Seconds) return false;
-            result = new FrameWindowResult { Frames = frames, Late = late, Heavy = heavy, DrawRate = drawRate, TimingKnown = timingSeen, Seconds = elapsed };
+            result = new FrameWindowResult { Frames = frames, Late = late, Heavy = heavy, DrawRate = drawRate, TimingKnown = timingSeen, Seconds = elapsed,
+                WorkMs = worked > 0 ? (float)(workSum / worked) : 0, HeavyGpu = heavyGpu, HeavyCpu = heavyCpu };
             Reset();
             return true;
         }
@@ -59,8 +65,12 @@ namespace GolfArcade.Game
             var t = timing[0];
             if (t.frameStartTimestamp == lastStamp || t.cpuMainThreadFrameTime <= 0) return false;
             lastStamp = t.frameStartTimestamp; timingSeen = true;
-            double work = System.Math.Max(t.cpuMainThreadFrameTime - t.cpuMainThreadPresentWaitTime, t.gpuFrameTime);
-            return work > slotMs;
+            double cpu = t.cpuMainThreadFrameTime - t.cpuMainThreadPresentWaitTime, gpu = t.gpuFrameTime;
+            double work = System.Math.Max(cpu, gpu);
+            if (Settle <= 0) { workSum += work; worked++; }
+            if (work <= slotMs) return false;
+            if (Settle <= 0) { if (gpu >= cpu) heavyGpu++; else heavyCpu++; }
+            return true;
         }
     }
 
@@ -104,14 +114,49 @@ namespace GolfArcade.Game
     {
         static Object owner;
         static float lastStallLog = -100;
+        /// 11-26: the try back up from 30 fps: after `thirtyUpAfter` calm seconds whose frames took under `ThirtyHeadroomMs`.
+        public const float ThirtyHeadroomMs = 12f, BaseThirtyUpAfter = 20f, MaxThirtyUpAfter = 160f, ThirtyProbe = 10f;
+        static float atThirtyCalm, thirtyUpAfter = BaseThirtyUpAfter, leftThirtyAt = -100;
+        static bool floorReported;
+        /// A phone that cannot hold 30 fps even at 720 lines with every effect off (NativeSportsSession sends it to the app's log).
+        public static System.Action<string> OnFloor;
+        /// Each ladder step and each try back up (the app's diagnostics log).
+        public static System.Action<string> OnStep;
+
+        /// A governor that is not judging lets go, so another one can (the menu's lives on through every match).
+        public static void Release(Object self) { if (owner == self) owner = null; }
+
+        /// A new match or menu: the frame-rate ladder's tries and its floor report start again.
+        public static void NewSession() { atThirtyCalm = 0; thirtyUpAfter = BaseThirtyUpAfter; leftThirtyAt = -100; floorReported = false; }
+
+        public static string Describe()
+        {
+            int panel = Mathf.Min(Screen.width, Screen.height);
+            string lines = NativeSportsSession.OnTV && TVLink.Attached ? $"TV {TVLink.DrawnLines} lines" : $"{TennisQuality.PhoneDrawnLines(panel)} lines";
+            return $"{lines}, {Application.targetFrameRate} fps, effects -{TennisQuality.Reductions}, resolution -{TennisQuality.ResolutionSteps}{(TennisQuality.Thirty ? ", 30 fps floor" : "")}";
+        }
+
+        /// The ladder changed the frame rate or the TV's drawing size: apply it (TV: the TV link; phone: 30, or back to 60).
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void Hook() { TennisQuality.Changed -= ApplyLadder; TennisQuality.Changed += ApplyLadder; }
+        static void ApplyLadder()
+        {
+            if (TennisQuality.Thirty) InputRate.Stop();
+            if (NativeSportsSession.OnTV && TVLink.Attached) { TVLink.Refresh(); return; }
+            if (TennisQuality.Thirty) Application.targetFrameRate = PhoneClass.MinFps;
+            else if (Application.targetFrameRate < 60) Application.targetFrameRate = 60;
+        }
 
         /// Every Update of a governor. `calm` counts seconds without a bad window (a minute marks the level as one this phone holds).
-        public static void Govern(Object self, FrameWindow window, PacePolicy policy, ref float calm, ref int generation, string who)
+        public static void Govern(Object self, FrameWindow window, PacePolicy policy, ref float calm, ref int generation, string who, bool menu = false)
         {
+            // (a match's governor judges the match, the menu's the menu: golf's scene also sits behind the menu at boot, and a loading stall
+            // is not the phone's level. One that is not judging lets go, so the other can.)
+            bool judging = menu ? NativeSportsSession.MenuUp : !NativeSportsSession.Embedded || NativeSportsSession.InMatch;
+            if (!judging) { Release(self); window.Restart(1); policy.Reset(); return; }
             if (owner && owner != self) return;
             owner = self;
-            // (only a match is judged: golf's scene also sits behind the menu at boot, and a loading stall is not the phone's level)
-            if (Time.timeScale == 0 || (NativeSportsSession.Embedded && !NativeSportsSession.InMatch)) { window.Restart(1); policy.Reset(); return; }
+            if (Time.timeScale == 0) { window.Restart(1); policy.Reset(); return; }
             if (generation != InputRate.Generation) { generation = InputRate.Generation; window.Restart(1); policy.Reset(); }
             int drawRate = Mathf.Max(1, Application.targetFrameRate / Mathf.Max(1, OnDemandRendering.renderFrameInterval));
             if (!window.Tick(Time.unscaledDeltaTime, drawRate, out var w)) return;
@@ -126,13 +171,38 @@ namespace GolfArcade.Game
                     Debug.Log($"[FramePace] {who}: {w.Late}/{w.Frames} late, {w.Heavy} heavy at {w.DrawRate} fps: 60 fps from now on");
                     return;
                 case PacePolicy.Decision.StepDown:
-                    if (TennisQuality.StepDown())
+                    bool wasThirty = TennisQuality.Thirty;
+                    if (TennisQuality.StepDown(w.CpuBound))
                     {
-                        window.Restart(4); calm = 0;
-                        Debug.Log($"[FramePace] {who}: {w.Late}/{w.Frames} late, {w.Heavy} heavy: rendering stepped down (reduction {TennisQuality.Reductions})");
+                        window.Restart(4); calm = 0; atThirtyCalm = 0;
+                        // back to 30 soon after a try at 60: the next try waits twice as long
+                        if (!wasThirty && TennisQuality.Thirty && Time.realtimeSinceStartup - leftThirtyAt < ThirtyProbe) thirtyUpAfter = Mathf.Min(MaxThirtyUpAfter, thirtyUpAfter * 2);
+                        string stepped = $"{who}: {w.Late}/{w.Frames} late, {w.Heavy} heavy ({(w.CpuBound ? "CPU" : "GPU")}-bound, {w.WorkMs:0.0} ms of work): stepped down ({Describe()})";
+                        Debug.Log("[FramePace] " + stepped);
+                        OnStep?.Invoke(stepped);
+                    }
+                    else if (!floorReported)
+                    {
+                        floorReported = true;
+                        string line = $"{PhoneClass.Model} ({PhoneClass.Current}) cannot hold {PhoneClass.MinFps} fps at the lowest picture in {who}: {w.Late}/{w.Frames} late, {w.WorkMs:0.0} ms of work, {(w.CpuBound ? "CPU" : "GPU")}-bound ({Describe()})";
+                        Debug.Log("[FramePace] floor: " + line);
+                        OnFloor?.Invoke(line);
                     }
                     return;
             }
+            // at 30, a phone whose frames now take well under a 60 fps slot tries 60 again (after a while, longer after each failed try)
+            if (TennisQuality.Thirty && w.TimingKnown && w.WorkMs > 0 && w.WorkMs < ThirtyHeadroomMs && !PacePolicy.Bad(w, tv))
+            {
+                if ((atThirtyCalm += w.Seconds) >= thirtyUpAfter && TennisQuality.LeaveThirty())
+                {
+                    atThirtyCalm = 0; leftThirtyAt = Time.realtimeSinceStartup; window.Restart(4); calm = 0;
+                    string up = $"{who}: {w.WorkMs:0.0} ms of work at 30: trying 60 ({Describe()})";
+                    Debug.Log("[FramePace] " + up);
+                    OnStep?.Invoke(up);
+                    return;
+                }
+            }
+            else atThirtyCalm = 0;
             if (policy.Stalls > stalls && Time.realtimeSinceStartup - lastStallLog > 10)
             {
                 lastStallLog = Time.realtimeSinceStartup;
@@ -167,5 +237,34 @@ namespace GolfArcade.Game
         {
             if (!Application.isEditor && !string.IsNullOrEmpty(sport)) PlayerPrefs.SetInt(Key + sport, Penalty);
         }
+    }
+
+    /// The menu's governor (11-26: the menu has to hold 30 at 720 lines on a slow phone too). It judges only while the menu is up and lets
+    /// a match's governor act during matches (FramePace.Govern's `menu`).
+    public sealed class MenuFrameGovernor : MonoBehaviour
+    {
+        readonly FrameWindow window = new FrameWindow(4);
+        readonly PacePolicy policy = new PacePolicy();
+        float calm; int generation = -1;
+        void Update() { if (!Application.isEditor) FramePace.Govern(this, window, policy, ref calm, ref generation, "menu", menu: true); }
+    }
+
+    /// Test flags for the ladder on a fast phone (11-26): `-sportsLoadMs 25` spends that long on the main thread every frame (a slow CPU);
+    /// `-sportsGpuLoad 1.8` draws the 3D at that many times its size (a slow GPU; the logged lines stay the ladder's own).
+    public sealed class LoadTest : MonoBehaviour
+    {
+        public static float GpuScale { get; private set; } = 1f;
+        static float burnMs;
+        public static void Install(GameObject host)
+        {
+            if (float.TryParse(PhoneClass.Flag("sportsLoadMs"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ms) && ms > 0)
+                burnMs = Mathf.Min(ms, 80);
+            if (float.TryParse(PhoneClass.Flag("sportsGpuLoad"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float gpu) && gpu > 1)
+                GpuScale = Mathf.Min(gpu, 2f);
+            if (burnMs > 0 && !host.GetComponent<LoadTest>()) host.AddComponent<LoadTest>();
+            if (burnMs > 0 || GpuScale > 1) Debug.Log($"[LoadTest] {burnMs:0} ms main-thread load, GPU x{GpuScale:0.0}");
+        }
+        readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
+        void Update() { clock.Restart(); while (clock.Elapsed.TotalMilliseconds < burnMs) { } }
     }
 }

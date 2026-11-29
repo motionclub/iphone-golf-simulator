@@ -13,6 +13,8 @@ namespace GolfArcade.Majestic
     ///                                       lifted shadows (target p10 L 18 vs today 11)
     public static class MajesticCourses
     {
+        /// map-polish 11-23 realism pass on (GOLF_REALISM != 0): natural sea colours.
+        static bool Real => System.Environment.GetEnvironmentVariable("GOLF_REALISM") != "0";
         public enum Kind { Cliffside, WildIsles, Magma, None }
 
         public static Kind CourseOf(int hole) => hole switch
@@ -31,7 +33,27 @@ namespace GolfArcade.Majestic
             _ => new MajesticLook { Active = false },
         };
 
-        public static MajesticLook Cliffside() => new()
+        /// Golden hour (map-polish 11-23): the same right-front sun, low and warm, so the palms and pines lay long
+        /// shadows across the fairways and the sea flares. GOLF_CLIFFSIDE_MORNING=1 = the old fresh-morning light.
+        public static MajesticLook Cliffside() =>
+            System.Environment.GetEnvironmentVariable("GOLF_CLIFFSIDE_MORNING") == "1" ? CliffsideMorning() : new()
+        {
+            ToSun = MajesticLook.Dir(82, 19),   // side-right and golden: long shadows run across the hole, never over the green
+            SunColor = new Color(1f, .86f, .69f), SunIntensity = 2.45f, ShadowStrength = .72f,
+            AmbientSky = new Color(.56f, .63f, .88f), AmbientEquator = new Color(.80f, .76f, .68f), AmbientGround = new Color(.40f, .35f, .27f),
+            FogColor = new Color(.78f, .84f, .90f), FogStart = 140, FogEnd = 3400,   // realism: real air hazes the far islands
+            SkySunset = .55f, SkyDay = 1,
+            WindXZ = new Vector2(.04f, .025f), Gust = .5f,
+            Exposure = .24f, Contrast = 12, Saturation = 6, Temperature = -2, Tint = 0,
+            Filter = new Color(1f, .99f, .97f),
+            Shadows = new Vector4(.96f, .99f, 1.10f, .02f), Midtones = new Vector4(1.01f, 1f, .99f, 0), Highlights = new Vector4(1.05f, 1f, .93f, 0),
+            BloomThreshold = .9f, BloomIntensity = .6f, BloomScatter = .72f, BloomTint = new Color(1f, .86f, .66f),
+            Vignette = .16f,
+            SeaShallow = new Color(.10f, .46f, .48f), SeaDeep = new Color(.015f, .09f, .17f), SeaSky = new Color(.56f, .63f, .72f),   // realism: deep navy-teal ocean that mirrors the sky, not royal blue
+            SeaSparkle = 2.6f, SeaSheen = 1.9f,
+        };
+
+        static MajesticLook CliffsideMorning() => new()
         {
             ToSun = MajesticLook.Dir(48, 34),
             SunColor = new Color(1f, .94f, .82f), SunIntensity = 2.15f, ShadowStrength = .68f,
@@ -55,7 +77,7 @@ namespace GolfArcade.Majestic
             ToSun = MajesticLook.Dir(-25, 8),   // round 12: RenderedSky colours the sky from the real sun: low and just inside the tee view's left edge, as the targets
             SunColor = new Color(1f, .83f, .58f), SunIntensity = 2.35f, ShadowStrength = .75f,   // round 9: golder key (targets sky b* +20)
             AmbientSky = new Color(.55f, .65f, .86f), AmbientEquator = new Color(.76f, .70f, .60f), AmbientGround = new Color(.38f, .34f, .26f),
-            FogColor = new Color(.92f, .86f, .74f), FogStart = 0, FogEnd = 0,
+            FogColor = Real ? new Color(.78f, .82f, .86f) : new Color(.92f, .86f, .74f), FogStart = Real ? 70 : 0, FogEnd = Real ? 1500 : 0,   // realism: golden haze gives the far tree lines depth
             SkySunset = hole == 17 ? .25f : .5f, SkyDay = 1,
             WindXZ = new Vector2(.045f, .02f), Gust = .55f,
             Exposure = .22f, Contrast = 16, Saturation = 8, Temperature = 5, Tint = 1,
@@ -63,8 +85,9 @@ namespace GolfArcade.Majestic
             Shadows = new Vector4(.97f, .99f, 1.08f, .02f), Midtones = new Vector4(1.01f, 1f, .99f, 0), Highlights = new Vector4(1.04f, 1f, .94f, 0),
             BloomThreshold = .9f, BloomIntensity = .55f, BloomScatter = .72f, BloomTint = new Color(1f, .86f, .64f),
             Vignette = .14f,
-            SeaShallow = new Color(.10f, .74f, .80f), SeaDeep = new Color(.03f, .24f, .56f), SeaSky = new Color(.28f, .52f, .80f),
-            SeaSparkle = 3.2f, SeaSheen = 1.2f,
+            SeaShallow = Real ? new Color(.11f, .46f, .47f) : new Color(.10f, .74f, .80f), SeaDeep = Real ? new Color(.015f, .10f, .17f) : new Color(.03f, .24f, .56f),
+            SeaSky = Real ? new Color(.62f, .62f, .66f) : new Color(.28f, .52f, .80f),   // realism: a deep sea that mirrors the gold-grey evening sky
+            SeaSparkle = Real ? 2.8f : 3.2f, SeaSheen = Real ? 2.0f : 1.2f,
         };
 
         public static MajesticLook Magma(int hole) => new()
@@ -74,7 +97,7 @@ namespace GolfArcade.Majestic
             ToSun = MajesticLook.Dir(32, 9),
             SunColor = new Color(1f, .90f, .80f), SunIntensity = 1.85f, ShadowStrength = .62f,
             AmbientSky = new Color(.52f, .52f, .68f), AmbientEquator = new Color(.58f, .52f, .52f), AmbientGround = new Color(.40f, .30f, .22f),
-            FogColor = new Color(.30f, .16f, .24f), FogStart = 1500, FogEnd = 12000,   // FogEnd 0 (round 6) left the scene's short fog; round 12: keep the caldera ring (~550 yd) and the volcano clear
+            FogColor = Real ? new Color(.40f, .34f, .43f) : new Color(.30f, .16f, .24f), FogStart = Real ? 260 : 1500, FogEnd = Real ? 5200 : 12000,   // realism: volcanic haze the dusk sky's horizon colour   // FogEnd 0 (round 6) left the scene's short fog; round 12: keep the caldera ring (~550 yd) and the volcano clear
             SkySunset = .9f, SkyDay = .5f, Night = .08f,   // round 13: .3 read as a starry night; the targets are a bright dusk
             WindXZ = new Vector2(.03f, .025f), Gust = .6f,
             // round 9: the turf measured hue 65-70 with blue crushed (targets 88): cooler and greener white balance; the

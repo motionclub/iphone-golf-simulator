@@ -180,9 +180,9 @@ namespace GolfArcade.Game
             var sky = Weathers.SkyOf(hole);
             string word = w switch
             {
-                Weather.Clear => was == Weather.Fog ? (sky == Sky.Ash ? "Smoke clears" : "Fog lifts") : "Skies clear",
+                Weather.Clear => was == Weather.Fog && !GolfArcade.Majestic.WeatherRealism.NoFog ? (sky == Sky.Ash ? "Smoke clears" : "Fog lifts") : "Skies clear",
                 Weather.Gusty => "Wind's up",
-                Weather.Fog => sky == Sky.Ash ? "Smoke rolls in" : "Fog rolls in",
+                Weather.Fog => GolfArcade.Majestic.WeatherRealism.NoFog ? "Clouds close in" : sky == Sky.Ash ? "Smoke rolls in" : "Fog rolls in",
                 Weather.Rain => sky == Sky.Snow ? "Snow's falling" : sky == Sky.Ash ? "Ash is falling" : "Rain rolls in",
                 _ => sky == Sky.Snow ? "Blizzard!" : sky == Sky.Ash ? "Eruption!" : "Storm!",
             };

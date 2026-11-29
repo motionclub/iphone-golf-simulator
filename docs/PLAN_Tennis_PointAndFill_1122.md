@@ -2,19 +2,21 @@
 
 Adnan wanted something friendlier than the flashing TV, and the swing timing drill gone ("too much friction"). With two phones on one TV, both must point at the TV at the same time. Mock: https://claude.ai/artifact/6JUqPwq2YVuf81GC5AJ9Q8
 
-**Status:** built, Swift only, uncommitted. Unit tests pass in the simulator. Not run on a phone or a real TV yet.
+**Status:** built, Swift only. 11-23: changed to hold to fill (below), uncommitted. Unit tests pass in the simulator. Not run on a phone or a real TV yet.
 
-## The flow now
+## The flow now (hold to fill, 11-23)
 
-1. The court loads. The TV shows the card "Point at the TV" (or "Point at the TV together") with a circle.
-2. Behind the card, the picture slowly dims and brightens. That's a black veil following `SportsGlow.wave`, set for every TV frame from the TV screen's own display link.
-3. Each phone's rear camera reads its last 2 s:
-   - the patch that follows the wave is the TV, which gives the direction through it;
-   - how far it trails the wave is the TV's delay.
-4. The circle fills in about 2.6 s while every phone sharing the TV sees it. It drains if one points away. Readings that wander fill it slowly.
-5. When it's full, the phone with the TV keeps the delay and sends it to Unity as the lag prior. Every phone locks its direction, and the match starts. There's no flash step, no timing drill and no Ready tap. TennisLagLearner (Unity, unchanged) fine-tunes the timing from the first swings.
+Adnan, 11-23: "someone holds their camera to the tv, and then the person holds a button on the phone then it fills up as it goes", and it must be easy, without needing "the most precise holding".
 
-**Fallback:** after 8 s without seeing the TV, or with the camera off, the phone offers "Use where I'm pointing". That's the existing `useCurrentDirection`, and it uses the TV's saved timing.
+1. The court loads. The TV shows the card "Point at the TV" (or "Point at the TV together") with a circle and "Hold the button on your phone".
+2. The phone shows the camera view with corners and a big **HOLD** button with the circle round it.
+3. **The circle fills only while the button is held.** Letting go pauses it; it never drains. "Hold the button again to finish."
+4. Behind the TV card the picture slowly dims and brightens (`SportsGlow.wave`). While the button is held, the camera reads it whenever it has the TV in view: the TV's direction and its delay.
+5. **Forgiving:** with the TV in view (or lost for under 1.5 s) the circle fills in about 2.6 s. Out of view it still fills, at 55 % speed (about 4.7 s). So a drifting hand or a dim room only slows it.
+6. When it's full: with 3+ camera readings, the TV's delay is measured and kept, as before. With fewer (camera off, or it never caught the TV), the TV's saved timing is used and TennisLagLearner fine-tunes from the first swings. The direction comes from the camera when it saw the TV, else from where the phone points. The match starts: no flashes, no drill, no Ready tap.
+7. Two phones on one TV: the circle fills while **both** hold. Lobby steps `glow:on` / `glow:off` now mean holding / not holding.
+
+The circle is stepped ten times a second by a timer (`SportsSession.tickGlow`), so it fills with the camera off too. There is no "Use where I'm pointing" button any more, because holding always finishes. VoiceOver's action on the HOLD button still does that.
 
 ## Where
 
@@ -39,8 +41,7 @@ Adnan wanted something friendlier than the flashing TV, and the swing timing dri
 | `SportsGlow.dimmest` / `lightest` | 0.46 / 0.04 | The glow is too faint to read on some TVs (auto brightness or dynamic contrast), or too obvious |
 | `SportsGlow.gameFrameLead` | 1/60 s | The glow is timed at frame presentation, while the old flash was timed at Unity's frame stamp. Compare one TV both ways. |
 | `SportsGlowReader.minimumMatch` / `cellMatch` | 0.8 / 0.6 | False "TV found" from a lamp or window, or a TV that's never found |
-| `SportsGlowFill.seconds` | 2.6 s | How long holding feels |
-| `SportsSession.glowHelpAfter` | 8 s | When the fallback button appears |
+| `SportsGlowFill.seconds` / `unseen` / `grace` | 2.6 s / 0.55 / 1.5 s | How long holding feels; how much slower off the TV; how long the TV may drop out of view |
 
 `SportsDiagnostics` logs these lines:
 - `glow begin …`
@@ -54,13 +55,13 @@ Adnan wanted something friendlier than the flashing TV, and the swing timing dri
    - the circle fills in about 3 s;
    - `glow done delay` is within ~30 ms of the old flash reading for the same TV;
    - the first serves feel on time.
-2. Point away halfway: the circle drains. Point back: it refills.
+2. Let go halfway: the circle waits. Hold again: it finishes. Point roughly at the TV (part of it out of the frame): it still fills.
 3. A bright room with a lamp in view: it doesn't fill until the TV is in the corners.
 4. Two phones, one TV:
-   - the circle stays at 0 % until both point at the TV;
-   - it drains when either one points away;
+   - the circle stays at 0 % until both hold;
+   - it pauses when either one lets go;
    - both phones go to the match together.
-5. Camera permission off: the fallback button shows, and the match starts with the saved timing.
+5. Camera permission off: holding still fills (slower), and the match starts with the saved timing.
 6. Rematch on the same TV: no circle (the direction is still held). Settings → TV timing check: the circle runs again.
 
 ## Trade-offs

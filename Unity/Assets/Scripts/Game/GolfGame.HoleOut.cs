@@ -76,6 +76,7 @@ namespace GolfArcade.Game
         void ShowHoleOut(CourseShot shot)
         {
             if (!holeOutCard) holeOutCard = HoleOutCard.Create(transform, rig.Camera);
+            holeOutCard.Skin = hud.Skin;
             shotResultPanel?.gameObject.SetActive(false);
             holeOutShown = true;
             var data = HoleOutData(shot);

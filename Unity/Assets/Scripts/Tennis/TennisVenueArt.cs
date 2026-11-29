@@ -316,6 +316,7 @@ namespace GolfArcade.Tennis
             }
             public void Add(string name,Vector3 p,float radius,float height,float yaw)
             {
+                if(TennisRealism.TakePlant(name,p,radius,height,yaw))return;   // map-polish 11-24: real palms are built by TennisRealism
                 bool tree=name=="PALM"||name=="PINE"||name=="CANOPY";
                 bool foliage=!tree&&prototypes.ContainsKey(name+"_FAR");
                 Append(name,p,radius,height,yaw,tree?treesNear:foliage?foliageNear:cells,tree?20:foliage?24:40);
@@ -354,6 +355,7 @@ namespace GolfArcade.Tennis
                 var data=Data(name,proto.filter);var vertices=data.vertices;var normals=data.normals;var leafPivots=data.leafPivots;var sourceColours=data.colours;
                 var placement=Matrix4x4.TRS(p,Quaternion.Euler(0,yaw,0),new Vector3(radius,height,radius));
                 var matrix=placement*proto.matrix;var normalMatrix=matrix.inverse.transpose;
+                if(!name.EndsWith("_FAR"))TennisRealism.Planted(name,proto.filter.sharedMesh,matrix,new Vector3(radius,height,radius));   // map-polish 11-24: photo leaf cards
                 var leafNormalMatrix=Matrix4x4.Rotate(Quaternion.Euler(0,yaw,0))*proto.matrix.inverse.transpose;
                 int start=cell.vertices.Count;
                 foreach(int index in data.triangles)cell.triangles.Add(start+index);

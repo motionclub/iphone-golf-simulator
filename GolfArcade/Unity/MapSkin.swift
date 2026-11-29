@@ -363,6 +363,35 @@ extension View {
     func mapPanel(_ skin: MapSkin, radius: CGFloat = 22) -> some View { modifier(MapPanel(skin: skin, radius: radius)) }
 }
 
+/// Match notices share the controller's raised surface, with an icon reserved for the state.
+struct MapStatusCard<Icon: View>: View {
+    let skin: MapSkin
+    let title: String
+    var detail: String? = nil
+    @ViewBuilder var icon: () -> Icon
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            icon()
+                .foregroundStyle(skin.ink).tint(skin.ink)
+                .frame(width: 30, height: 30)
+                .background(skin.accent, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(MapFont.bold(16)).foregroundStyle(skin.cream)
+                if let detail, !detail.isEmpty {
+                    Text(detail).font(MapFont.semi(13)).foregroundStyle(skin.cream)
+                }
+            }.fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(11)
+        .frame(maxWidth: 410, alignment: .leading)
+        .mapPanel(skin, radius: 16)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// The round cream pause button the boards put top right.
 struct MapPauseFace: View {
     let skin: MapSkin

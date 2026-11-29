@@ -291,6 +291,17 @@ struct LessonPhoneHUD: View {
             Spacer()
         }
         .allowsHitTesting(false)
+        // 11-25 (Adnan: "make sure tutorial is skippable"): a lesson can be skipped from the phone at any point
+        .overlay(alignment: .top) {
+            if live, OnboardingFlow.shared.lessonSport != nil {
+                Button { OnboardingFlow.shared.skipRunningLesson() } label: {
+                    Label("Skip lesson", systemImage: "forward.end.fill").font(Onb.font(14, 800)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).frame(minHeight: 36).background(Onb.ink.opacity(0.78), in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.5), lineWidth: 1.5))
+                }
+                .buttonStyle(.plain).padding(.top, 12).accessibilityIdentifier("lesson-skip-all")
+            }
+        }
         .animation(.spring(response: 0.38, dampingFraction: 0.84), value: center.attempt)
         .animation(.easeInOut(duration: 0.35), value: center.explaining)
         .animation(.easeInOut(duration: 0.3), value: center.station.index)

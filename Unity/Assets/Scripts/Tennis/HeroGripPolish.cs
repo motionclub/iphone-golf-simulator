@@ -149,6 +149,9 @@ namespace GolfArcade.Tennis
             // The handle's own centre is measured on the Grip mesh, so a re-seated racket (HeroRacketSeat) is followed.
             var handle=Handle(hero);float scale=Mathf.Abs(grip.lossyScale.x);
             var axis=grip.up.normalized;var origin=grip.TransformPoint(new Vector3(handle.centre.x,0,handle.centre.y));
+            // GRIP PASS 11-24: the wrap starts from the remade hand's own relaxed shape, not the clips' finger keys (authored on the old hands:
+            // his index stayed straight along the handle, already touching it, so the wrap could not curl it round)
+            if(GolfGripV2){var rest=Rest(hero);foreach(var f in WrapDigitNames)foreach(var j in WrapJoints)if(rest.TryGetValue("Right"+f+j,out var rj)&&rj.bone)rj.bone.localRotation=rj.local;}
             WrapDigits(hero,false,origin,axis,handle.radius*scale,handle.start*scale,handle.end*scale);
         }
         /// Baked supporting fingers for the reference two-handed backhand.
@@ -174,7 +177,7 @@ namespace GolfArcade.Tennis
         static readonly System.Collections.Generic.Dictionary<MatchHeroLook,GolfGripData> golfData=new();
         sealed class RestJoint { public Transform bone;public Quaternion local;public Vector3 hinge,tip,palmTarget,palmNormal;public Vector3[] skin;public int[] skinBin; }
         static readonly System.Collections.Generic.Dictionary<MatchHeroLook,System.Collections.Generic.Dictionary<string,RestJoint>> restData=new();
-        void OnDestroy(){if(look){curlSign.Remove((look,true));curlSign.Remove((look,false));golfData.Remove(look);restData.Remove(look);wrapMemory.Remove(look);handles.Remove(look);}}
+        void OnDestroy(){if(look){curlSign.Remove((look,true));curlSign.Remove((look,false));flexSign.Remove((look,true));flexSign.Remove((look,false));golfData.Remove(look);restData.Remove(look);wrapMemory.Remove((look,false));wrapMemory.Remove((look,true));golfShaft.Remove(look);handles.Remove(look);}}
         static System.Collections.Generic.Dictionary<string,RestJoint> Rest(MatchHeroLook hero,float palmHeight=.68f)
         {
             if(restData.TryGetValue(hero,out var found))return found;
@@ -428,16 +431,145 @@ namespace GolfArcade.Tennis
                 RelaxGolfElbow(hero, data, false, scale);
                 RelaxGolfElbow(hero, data, true, scale);
             }
+            if(GolfGripV2)GolfHandsOnGrip(hero,data,active,along,scale);
             data.solvedPose ??= new Matrix4x4[data.solvedBones.Length];
             for(int bone=0;bone<data.solvedBones.Length;bone++)if(data.solvedBones[bone])data.solvedPose[bone]=data.solvedBones[bone].localToWorldMatrix;
         }
+        // ---- GOLF GRIP V2 (11-24) --------------------------------------------------------------------------------------------------
+        // Adnan: "they arent holding the golf club ... properly, search up how they should properly be holding them" (GRIP_REFERENCE.md,
+        // work/everyday-audit-1123/grip-1124: the overlapping / Vardon grip). Measured in play (golfer/grip.csv): at address both hands lay
+        // almost along the shaft (12-26 deg between the hand's long axis and the shaft, a pencil hold), the trail hand's little finger sat
+        // ~4 cm below the lead hand's index knuckle (no overlap), and the remade hands' fingers kept the old clip's curl, open on the shaft.
+        //   1. each hand turns about its own palm normal, round the point where the shaft crosses it, until the shaft runs diagonally across
+        //      the fingers (GolfShaftAngle; only ever opened toward it, at most GolfTurnLimit), and the arm follows (two-bone, elbow plane kept);
+        //   2. the trail (right) hand slides along the shaft until its little-finger knuckle sits just past the lead index knuckle (overlap);
+        //   3. both hands' fingers and thumbs close on the shaft (WrapDigits, flexing toward the real palm: FlexSign).
+        // The club, its path and the ball are untouched. GOLF_GRIP_V2=0 (Editor) switches it off.
+        public static float GolfShaftAngle=50,GolfTurnLimit=30,GolfOverlap=.012f;
+        public static bool GolfGripV2
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return System.Environment.GetEnvironmentVariable("GOLF_GRIP_V2")!="0";
+#else
+                return true;
+#endif
+            }
+        }
+        static readonly System.Collections.Generic.Dictionary<MatchHeroLook,(float radius,float top,float bottom)> golfShaft=new();
+        /// The club's grip as a cylinder round the shaft axis, measured once on the club mesh near the hands: radius (90th percentile of the
+        /// skin points 0-25 cm from the club bone along the shaft) and the grip's top end, in model metres.
+        static (float radius,float top,float bottom) GolfShaft(MatchHeroLook hero,GolfGripData data,int active,Vector3 localAxis)
+        {
+            if(golfShaft.TryGetValue(hero,out var found))return found;
+            var r=data.clubs[active];int b=System.Array.FindIndex(r.bones,t=>t==data.grip);var result=(radius:.0125f,top:-.02f,bottom:.27f);
+            if(b>=0&&r.sharedMesh&&r.sharedMesh.isReadable){
+                var sizes=new System.Collections.Generic.List<float>();float lo=float.MaxValue;
+                foreach(var v in r.sharedMesh.vertices){var p=r.sharedMesh.bindposes[b].MultiplyPoint3x4(v);float a=Vector3.Dot(p,localAxis);lo=Mathf.Min(lo,a);if(a>-.05f&&a<.25f)sizes.Add((p-localAxis*a).magnitude);}
+                if(sizes.Count>8){sizes.Sort();result=(sizes[(int)(sizes.Count*.9f)],lo,.27f);}
+            }
+            golfShaft[hero]=result;Debug.Log($"[HeroGripPolish] {(hero.female?"female":"male")} golf grip: radius {result.radius*1000:0.0} mm, top {result.top*1000:0} mm");return result;
+        }
+        /// The palm normal in the hand bone's space (pointing out of the palm), read from the bound relaxed finger curl (see FlexSign).
+        static readonly System.Collections.Generic.Dictionary<(MatchHeroLook,bool),Vector3> palmLocal=new();
+        static Vector3 PalmLocal(MatchHeroLook hero,bool left)
+        {
+            if(palmLocal.TryGetValue((hero,left),out var n0))return n0;
+            string s=left?"Left":"Right";var n=Vector3.forward;var body=hero.body;var mesh=body?body.sharedMesh:null;var hand=hero.Bone(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);
+            if(mesh&&hand){
+                var bones=body.bones;var bind=mesh.bindposes;int Ix(string x)=>System.Array.FindIndex(bones,t=>t&&t.name==x);
+                int ih=System.Array.IndexOf(bones,hand),im=Ix(s+"MiddleProximal"),ii=Ix(s+"IndexProximal"),il=Ix(s+"LittleProximal");
+                if(ih>=0&&im>=0&&ii>=0&&il>=0&&ih<bind.Length){
+                    Vector3 J(int k)=>bind[ih].MultiplyPoint3x4(bind[k].inverse.GetColumn(3));
+                    var axis=(J(im)-J(ih)).normalized;n=Vector3.Cross(axis,Vector3.ProjectOnPlane(J(ii)-J(il),axis).normalized).normalized;
+                    float side=0;foreach(var f in new[]{"IndexDistal","MiddleDistal","RingDistal"}){int k=Ix(s+f);if(k>=0&&k<bind.Length)side+=Vector3.Dot(J(k)-J(im),n);}
+                    if(side<0)n=-n;
+                }
+            }
+            palmLocal[(hero,left)]=n;return n;
+        }
+        /// Moves the hand (wrist position + rotation) and swings the forearm and upper arm to it, keeping the elbow on its side.
+        static void ArmTo(MatchHeroLook hero,bool left,Vector3 wrist,Quaternion rotation)
+        {
+            var upper=hero.Bone(left?HumanBodyBones.LeftUpperArm:HumanBodyBones.RightUpperArm);var lower=hero.Bone(left?HumanBodyBones.LeftLowerArm:HumanBodyBones.RightLowerArm);var hand=hero.Bone(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);
+            if(!upper||!lower||!hand)return;
+            var shoulder=upper.position;var elbow=lower.position;float a=Vector3.Distance(shoulder,elbow),b=Vector3.Distance(elbow,hand.position);
+            var dir=wrist-shoulder;float d=Mathf.Clamp(dir.magnitude,Mathf.Abs(a-b)+1e-4f,a+b-1e-4f);dir.Normalize();
+            var pole=Vector3.ProjectOnPlane(elbow-shoulder,dir);if(pole.sqrMagnitude<1e-10f)pole=Vector3.ProjectOnPlane(upper.forward,dir);pole.Normalize();
+            float run=(a*a-b*b+d*d)/(2*d);var target=shoulder+dir*run+pole*Mathf.Sqrt(Mathf.Max(0,a*a-run*run));
+            upper.rotation=Quaternion.FromToRotation(elbow-shoulder,target-shoulder)*upper.rotation;
+            lower.rotation=Quaternion.FromToRotation(hand.position-lower.position,(shoulder+dir*d)-lower.position)*lower.rotation;
+            hand.rotation=rotation;
+        }
+        static void GolfHandsOnGrip(MatchHeroLook hero,GolfGripData data,int active,Vector3 along,float scale)
+        {
+            var end=data.ends[active];
+            Vector3 localAxis=Mathf.Abs(end.x)>Mathf.Abs(end.y)&&Mathf.Abs(end.x)>Mathf.Abs(end.z) ? Vector3.right*Mathf.Sign(end.x) : Mathf.Abs(end.y)>Mathf.Abs(end.z) ? Vector3.up*Mathf.Sign(end.y):Vector3.forward*Mathf.Sign(end.z);
+            var shaft=GolfShaft(hero,data,active,localAxis);var axis=along.normalized;var origin=data.grip.position;
+            var clubPosition=data.grip.position;var clubRotation=data.grip.rotation;
+            // 1. the shaft diagonally across each hand
+            foreach(bool left in new[]{true,false}){
+                var hand=hero.Bone(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);var mid=Bone(hero,left,"Middle","Proximal");if(!hand||!mid)continue;
+                var n=hand.TransformDirection(PalmLocal(hero,left)).normalized;var u=Vector3.ProjectOnPlane(mid.position-hand.position,n).normalized;
+                var a=Vector3.ProjectOnPlane(axis,n);if(a.sqrMagnitude<.04f||u.sqrMagnitude<.5f)continue;a.Normalize();if(Vector3.Dot(a,u)<0)a=-a;
+                float phi=Vector3.SignedAngle(a,u,n);float want=Mathf.Clamp(GolfShaftAngle-Mathf.Abs(phi),0,GolfTurnLimit);if(want<.1f)continue;
+                var centre=(hand.position+mid.position)*.5f;var c=origin+axis*Vector3.Dot(centre-origin,axis);
+                var turn=Quaternion.AngleAxis((phi>=0?1:-1)*want,n);
+                ArmTo(hero,left,c+turn*(hand.position-c),turn*hand.rotation);
+            }
+            // 2. the trail hand's little finger just past the lead index knuckle (overlap)
+            {
+                var leadIndex=Bone(hero,true,"Index","Proximal");var trailLittle=Bone(hero,false,"Little","Proximal");var trail=hero.Bone(HumanBodyBones.RightHand);
+                if(leadIndex&&trailLittle&&trail){
+                    float s=Vector3.Dot(leadIndex.position-origin,axis)+GolfOverlap*scale-Vector3.Dot(trailLittle.position-origin,axis);
+                    s=Mathf.Clamp(s,-.08f*scale,.08f*scale);
+                    if(Mathf.Abs(s)>.001f*scale)ArmTo(hero,false,trail.position+axis*s,trail.rotation);
+                }
+            }
+            // 2b. each hand lifted clear of the shaft: where the finger roots (proximal phalanges) or the palm already sink into the grip the
+            //     wrap can only open the fingers (it never passes through), which left the trail hand flat under the shaft
+            {
+                var rest=Rest(hero);float rad=shaft.radius*scale;
+                foreach(bool left in new[]{true,false}){
+                    var hand=hero.Bone(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);var mid=Bone(hero,left,"Middle","Proximal");if(!hand||!mid)continue;
+                    float worst=0;string prefix=left?"Left":"Right";
+                    void Check(Vector3 p){var v=p-origin;float t=Vector3.Dot(v,axis);if(t<(shaft.top-.01f)*scale||t>shaft.bottom*scale)return;worst=Mathf.Max(worst,rad-(v-axis*t).magnitude);}
+                    foreach(var f in new[]{"Index","Middle","Ring","Little"})if(rest.TryGetValue(prefix+f+"Proximal",out var rj)&&rj.skin!=null){var m=rj.bone.localToWorldMatrix;foreach(var q in rj.skin)Check(m.MultiplyPoint3x4(q));}
+                    if(worst<=0)continue;
+                    var centre=(hand.position+mid.position)*.5f;var out0=Vector3.ProjectOnPlane(centre-origin,axis);if(out0.sqrMagnitude<1e-8f)continue;
+                    ArmTo(hero,left,hand.position+out0.normalized*(worst+.0015f*scale),hand.rotation);
+                }
+            }
+            data.grip.SetPositionAndRotation(clubPosition,clubRotation);
+            // 2c. the wrap starts from the hand's own relaxed shape (the remade hands' bound pose), not from the golf clip's finger keys: those
+            //     were authored for the old hands and left his trail fingers lying along the shaft, touching it everywhere, so nothing could close
+            {
+                var rest=Rest(hero);
+                foreach(var side in new[]{"Left","Right"})foreach(var f in WrapDigitNames)foreach(var j in WrapJoints)if(rest.TryGetValue(side+f+j,out var rj)&&rj.bone)rj.bone.localRotation=rj.local;
+            }
+            // 3. fingers and thumbs closed on the shaft
+            WrapDigits(hero,true,origin,axis,shaft.radius*scale,(shaft.top-.01f)*scale,shaft.bottom*scale);
+            WrapDigits(hero,false,origin,axis,shaft.radius*scale,(shaft.top-.01f)*scale,shaft.bottom*scale);
+            data.grip.SetPositionAndRotation(clubPosition,clubRotation);
+#if UNITY_EDITOR
+            if(System.Environment.GetEnvironmentVariable("GRIP_DEBUG")=="1"&&Time.frameCount%20==0)foreach(bool left in new[]{true,false})if(wrapMemory.TryGetValue((hero,left),out var mem)){
+                var sb=new System.Text.StringBuilder($"[GripDebug] f{Time.frameCount} {(left?"L":"R")} flex{FlexSign(hero,left):+0;-0}");
+                for(int f=0;f<WrapDigitNames.Length;f++){sb.Append($" {WrapDigitNames[f]}:{mem[1+f*3]:0}/{mem[2+f*3]:0}/{mem[3+f*3]:0}");}
+                var hb=hero.Bone(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);var mp=Bone(hero,left,"Middle","Proximal");var cc=(hb.position+mp.position)*.5f-origin;float tt=Vector3.Dot(cc,axis);
+                sb.Append($" palmCentreRadius {(cc-axis*tt).magnitude*1000:0} mm at {tt*1000:0} mm, scale {scale:0.000}");
+                Debug.Log(sb.ToString());
+            }
+#endif
+        }
+
         // ---- finger wrap (bald-base pass 2026-10-12) ---------------------------------------------------------------------------
         // Each finger's (and the thumb's) three flexion hinges, the anatomical axes measured in Rest, close on the handle like a grasp
         // (WrapDigits): no skin sample inside the handle, inside anatomical limits, checked on the finger's own skin samples with
         // closed-form hinge rotations (no transform writes until the answer is applied). A function of the pose alone (every solve
         // closes from the clip's own curl, never from a previous answer), so the game, the turnaround and the locker export get the
         // same grip for the same frame; in play the answer is reused on alternate frames.
-        static readonly System.Collections.Generic.Dictionary<MatchHeroLook,float[]> wrapMemory=new();
+        static readonly System.Collections.Generic.Dictionary<(MatchHeroLook,bool),float[]> wrapMemory=new();   // (11-24: per hand, golf wraps both)
         struct HandleShape { public float radius,start,end; public Vector2 centre; }
         static readonly System.Collections.Generic.Dictionary<MatchHeroLook,HandleShape> handles=new();
         static readonly string[] WrapDigitNames={"Index","Middle","Ring","Little","Thumb"};
@@ -530,14 +662,48 @@ namespace GolfArcade.Tennis
             }
             curlSign[(hero,false)]=sign;return sign;
         }
+        /// GRIP PASS 11-24 (Adnan: "they arent holding the golf club or tennis racket properly"): the direction that FLEXES a finger, for the
+        /// grip wrap only. CurlSign judges it by Rest's palm target, and Rest's palm normal is a cross product whose handedness puts that
+        /// target on the BACK of the remade hands: the wrap bent the racket fingers backward (a claw) and never met the handle in the palm.
+        /// Here the palm side is read from the hand itself (fingers only bend toward the palm, so the bound, relaxed end joints of the
+        /// index/middle/ring fingers lie on the palm side of the knuckles), and the sign is the one that carries the index fingertip toward
+        /// it. Rest, CurlSign and everything else that uses them (fists, the free hand) are unchanged. HERO_GRIP_FLEX=old (Editor) = CurlSign.
+        static readonly System.Collections.Generic.Dictionary<(MatchHeroLook,bool),float> flexSign=new();
+        public static float FlexSign(MatchHeroLook hero,bool left)
+        {
+#if UNITY_EDITOR
+            if(System.Environment.GetEnvironmentVariable("HERO_GRIP_FLEX")=="old")return CurlSign(hero,left);
+#endif
+            if(flexSign.TryGetValue((hero,left),out var known))return known;
+            string s=left?"Left":"Right";var rest=Rest(hero);float sign=CurlSign(hero,left);
+            var body=hero.body;var mesh=body?body.sharedMesh:null;var hand=hero.Bone(left?HumanBodyBones.LeftHand:HumanBodyBones.RightHand);
+            if(mesh&&hand&&rest.TryGetValue(s+"IndexProximal",out var a)&&rest.TryGetValue(s+"IndexIntermediate",out var b)&&rest.TryGetValue(s+"IndexDistal",out var c)){
+                var bones=body.bones;var bind=mesh.bindposes;int Ix(string n)=>System.Array.FindIndex(bones,t=>t&&t.name==n);
+                int ih=System.Array.IndexOf(bones,hand),im=Ix(s+"MiddleProximal"),ii=Ix(s+"IndexProximal"),il=Ix(s+"LittleProximal");
+                if(ih>=0&&im>=0&&ii>=0&&il>=0&&ih<bind.Length){
+                    Vector3 J(int k)=>bind[ih].MultiplyPoint3x4(bind[k].inverse.GetColumn(3));
+                    var axis=(J(im)-J(ih)).normalized;var across=Vector3.ProjectOnPlane(J(ii)-J(il),axis).normalized;var n=Vector3.Cross(axis,across).normalized;
+                    float side=0;foreach(var f in new[]{"IndexDistal","MiddleDistal","RingDistal"}){int k=Ix(s+f);if(k>=0&&k<bind.Length)side+=Vector3.Dot(J(k)-J(im),n);}
+                    if(side<0)n=-n;
+                    var saved=new[]{a.bone.localRotation,b.bone.localRotation,c.bone.localRotation};
+                    a.bone.localRotation=a.local;b.bone.localRotation=b.local;c.bone.localRotation=c.local;
+                    float P()=>Vector3.Dot(hand.InverseTransformPoint(c.bone.TransformPoint(c.tip))-J(ii),n);
+                    a.bone.localRotation=a.local*Quaternion.AngleAxis(25,a.hinge);float dp=P();a.bone.localRotation=a.local*Quaternion.AngleAxis(-25,a.hinge);float dn=P();
+                    a.bone.localRotation=saved[0];b.bone.localRotation=saved[1];c.bone.localRotation=saved[2];
+                    if(Mathf.Abs(dp-dn)>1e-4f)sign=dp>dn?1:-1;
+                    Debug.Log($"[HeroGripPolish] {(hero.female?"female":"male")} {s}: grip flex sign {sign:+0;-0} (CurlSign {CurlSign(hero,left):+0;-0}, palm side {side*1000:0} mm)");
+                }
+            }
+            flexSign[(hero,left)]=sign;return sign;
+        }
         static void WrapDigits(MatchHeroLook hero,bool left,Vector3 origin,Vector3 axis,float radius,float start,float end)
         {
             var rest=Rest(hero);string prefix=left?"Left":"Right";
-            if(!wrapMemory.TryGetValue(hero,out var memory))wrapMemory[hero]=memory=new float[1+WrapDigitNames.Length*3];
+            if(!wrapMemory.TryGetValue((hero,left),out var memory))wrapMemory[(hero,left)]=memory=new float[1+WrapDigitNames.Length*3];
             bool solved=memory[0]>.5f;
             // Rest's hinges come from a mirrored palm normal: +angle curls a LEFT finger and opens a RIGHT one (see ApplyFist).
             // The solver works in flexion (positive = curl toward the palm) and turns it into hinge angles here.
-            float flex=CurlSign(hero,left);   // chat 4: measured per hero and hand (the male right hand curled the wrong way: fingers peeled off the handle)
+            float flex=FlexSign(hero,left);   // (11-24: FlexSign, the palm read from the hand) chat 4: measured per hero and hand (the male right hand curled the wrong way: fingers peeled off the handle)
             // In play the fingers move smoothly: every other frame reuses the previous answer (sampling tools always solve).
             if(solved&&Application.isPlaying&&((Time.frameCount+hero.GetInstanceID())&1)==1){
                 for(int f=0;f<WrapDigitNames.Length;f++)for(int j=0;j<3;j++)

@@ -87,18 +87,22 @@ namespace GolfArcade.Course
 
     public static class Weathers
     {
+        /// map-polish weather 11-24: a film/review override of the weather family (Editor/WeatherFilm: no golf hole draws snow today).
+        public static Sky? ForcedSky;
         public static Sky SkyOf(Hole hole) =>
-            hole == null ? Sky.Rain
+            ForcedSky ?? (hole == null ? Sky.Rain
             // MAJESTIC_WEATHER_HOOK: Adnan 10-17 (majestic-all-maps PLAN 4.5 #1): the Magma Open's holes 10 and 16 draw the ash family.
             : hole.Theme == "magma" || hole.Number == 10 || hole.Number == 16 ? Sky.Ash
             : Array.Exists(hole.Hazards ?? Array.Empty<CourseHazard>(), h => h.Kind == HazardKind.Ice) ? Sky.Snow
-            : Sky.Rain;
+            : Sky.Rain);
 
         public static string Title(this Weather w, Sky sky) => w switch
         {
             Weather.Gusty => "Gusty",
             Weather.Rain => sky switch { Sky.Snow => "Snow", Sky.Ash => "Ashfall", _ => "Rain" },
             Weather.Storm => sky switch { Sky.Snow => "Blizzard", Sky.Ash => "Eruption", _ => "Thunderstorm" },
+            // map-polish weather 11-24: no fog in the game (GOLF_FOG=1 restores it): the still, grey weather is an overcast
+            Weather.Fog when GolfArcade.Majestic.WeatherRealism.NoFog => sky switch { Sky.Snow => "Snow Clouds", Sky.Ash => "Ash Cloud", _ => "Overcast" },
             Weather.Fog => sky switch { Sky.Snow => "Freezing Fog", Sky.Ash => "Volcanic Smoke", _ => "Sea Fog" },
             _ => sky == Sky.Ash ? "Clear" : "Sunshine",
         };
@@ -108,6 +112,7 @@ namespace GolfArcade.Course
             Weather.Gusty => "Wind changes between equivalent turns",
             Weather.Rain => sky switch { Sky.Snow => "Soft snow: less roll, slower greens", Sky.Ash => "Ash on the turf: less roll, slower greens", _ => "Wet turf: less roll, slower greens" },
             Weather.Storm => sky switch { Sky.Snow => "Whiteout gusts and soft snow", Sky.Ash => "The volcano rumbles: ash and wild wind", _ => "Lightning, wild wind, soaked turf" },
+            Weather.Fog when GolfArcade.Majestic.WeatherRealism.NoFog => "Still air under a low grey sky",
             Weather.Fog => "Dense fog: play local ground; follow the compass bearing",
             _ => "Fair conditions",
         };
@@ -126,7 +131,7 @@ namespace GolfArcade.Course
             Weather.Gusty => "wind",
             Weather.Rain => sky switch { Sky.Snow => "snowflake", Sky.Ash => "cloud", _ => "rain" },
             Weather.Storm => sky == Sky.Ash ? "flame" : sky == Sky.Snow ? "snowflake" : "bolt",
-            Weather.Fog => "fog",
+            Weather.Fog => GolfArcade.Majestic.WeatherRealism.NoFog ? "cloud" : "fog",
             _ => "sun",
         };
 

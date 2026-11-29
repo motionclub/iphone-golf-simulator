@@ -57,6 +57,7 @@ struct BowlingPhoneController: View {
             if phase != "Setup" && phase != "Hold" && phase != "Approach" { holding = false }
         }
         .onDisappear { if holding { release() } }
+        .overlay(alignment: .top) { PartyHoldBanner(session: session) }
         .sheet(isPresented: $session.menuPauseVisible) { GamePauseMenu(session: session) }
     }
 

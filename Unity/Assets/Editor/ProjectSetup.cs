@@ -48,7 +48,7 @@ namespace GolfArcade.EditorTools
         /// Every material in the game is made at runtime with Shader.Find, and a player build
         /// strips any shader no asset references — so without this the course, ball and golfer
         /// come out invisible on the phone while the UI (always-included shaders) still draws.
-        static readonly string[] RuntimeShaders = { "Standard", "Unlit/Color", "Unlit/Transparent", "Universal Render Pipeline/Lit", "Universal Render Pipeline/Unlit", "Universal Render Pipeline/Simple Lit", "Universal Render Pipeline/Particles/Unlit", "GolfArcade/VertexColorUnlit", "GolfArcade/ParticleSoft", "GolfArcade/HoleMask", "GolfArcade/HoleInside", "GolfArcade/Turf", "GolfArcade/SkyGradient", "GolfArcade/GolferClay", "GolfArcade/HeroKit", "GolfArcade/HeroHairCard", "GolfArcade/GolfBall", "GolfArcade/ClubBackdrop", "GolfArcade/ClubDisc", "GolfArcade/LavaLake", "GolfArcade/CraterRock", "GolfArcade/SkyMagma", "GolfArcade/ParticleAdd", "GolfArcade/GolfBotanical", "GolfArcade/GolfCoastalTurf", "GolfArcade/GolfDistantLand", "GolfArcade/GolfIce", "GolfArcade/GolfGround", "GolfArcade/GolfLava", "GolfArcade/GolfOcean", "GolfArcade/GolfPlants", "GolfArcade/GolfResortSky", "GolfArcade/GolfRock", "GolfArcade/GolfSurf", "GolfArcade/GolfWater", "GolfArcade/TennisCharacter", "GolfArcade/TennisCloth", "GolfArcade/TennisFace", "GolfArcade/TennisFxAdditive", "GolfArcade/TennisFxAlpha", "GolfArcade/TennisShadowBlob", "GolfArcade/TennisSky", "GolfArcade/TennisWater", "GolfArcade/TennisWorldSurface", "GolfArcade/TennisCoastalSky", "GolfArcade/TennisCloudAtmosphere", "GolfArcade/TennisBotanical", "GolfArcade/TennisRooftopSky", "GolfArcade/TennisSpectator", "GolfArcade/TennisLava", "GolfArcade/TennisTowerAtmosphere" };
+        static readonly string[] RuntimeShaders = { "Standard", "Unlit/Color", "Unlit/Transparent", "Universal Render Pipeline/Lit", "Universal Render Pipeline/Unlit", "Universal Render Pipeline/Simple Lit", "Universal Render Pipeline/Particles/Unlit", "GolfArcade/VertexColorUnlit", "GolfArcade/ParticleSoft", "GolfArcade/HoleMask", "GolfArcade/HoleInside", "GolfArcade/Turf", "GolfArcade/SkyGradient", "GolfArcade/GolferClay", "GolfArcade/HeroKit", "GolfArcade/HeroHairCard", "GolfArcade/GolfBall", "GolfArcade/ClubBackdrop", "GolfArcade/ClubDisc", "GolfArcade/LavaLake", "GolfArcade/CraterRock", "GolfArcade/SkyMagma", "GolfArcade/ParticleAdd", "GolfArcade/GolfBotanical", "GolfArcade/GolfCoastalTurf", "GolfArcade/GolfDistantLand", "GolfArcade/GolfIce", "GolfArcade/GolfGround", "GolfArcade/GolfLava", "GolfArcade/GolfOcean", "GolfArcade/GolfPlants", "GolfArcade/GolfResortSky", "GolfArcade/GolfRock", "GolfArcade/GolfSurf", "GolfArcade/GolfWater", "GolfArcade/TennisCharacter", "GolfArcade/TennisCloth", "GolfArcade/TennisFace", "GolfArcade/TennisFxAdditive", "GolfArcade/TennisFxAlpha", "GolfArcade/TennisShadowBlob", "GolfArcade/TennisSky", "GolfArcade/TennisWater", "GolfArcade/TennisWorldSurface", "GolfArcade/TennisCoastalSky", "GolfArcade/TennisCloudAtmosphere", "GolfArcade/TennisBotanical", "GolfArcade/TennisRooftopSky", "GolfArcade/TennisSpectator", "GolfArcade/TennisLava", "GolfArcade/TennisTowerAtmosphere", "Skybox/Panoramic" };   // map-polish 11-24: the photographed skies (golf, bowling)
 
         public static void EnsureShadersShip()
         {
@@ -73,11 +73,13 @@ namespace GolfArcade.EditorTools
             PlayerSettings.companyName = "aloniewski";
             PlayerSettings.productName = "Golf Arcade";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, "com.aloniewski.golfarcade.unity");
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+            // 11-25 (first-launch crash: the app turned the menu sideways while Unity's view still allowed only upright): Unity's view
+            // turns any way but upside down and the app's window decides (SportsAppDelegate)
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
             PlayerSettings.allowedAutorotateToPortrait = true;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
-            PlayerSettings.allowedAutorotateToLandscapeLeft = false;
-            PlayerSettings.allowedAutorotateToLandscapeRight = false;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
             PlayerSettings.iOS.targetOSVersionString = "17.0";
             PlayerSettings.iOS.appleEnableAutomaticSigning = true;
             PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneOnly;

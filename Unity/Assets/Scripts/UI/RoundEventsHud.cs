@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MotionSports.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -121,6 +122,7 @@ namespace GolfArcade.UI
     public sealed class TwistReveal : MonoBehaviour
     {
         public Action Ratchet, Stamp;
+        public MapSkin Skin { get; set; } = MapSkin.Golf(null);
         RectTransform root, header;
         readonly List<Card> cards = new();
         EventFace[] dealt, pool;
@@ -132,7 +134,7 @@ namespace GolfArcade.UI
         sealed class Card
         {
             public RectTransform Root;
-            public Image Fill, Disc, Icon;
+            public Image Disc, Icon;
             public Text Title, Line;
             public float SpinFrom, LandAt, NextFlip;
             public int Face = -1; public bool Landed;
@@ -161,24 +163,27 @@ namespace GolfArcade.UI
             if (dealt.Length == 0) { gameObject.SetActive(false); return; }
             gameObject.SetActive(true);
             transform.SetAsLastSibling();
-            header = UiKit.Pill(root, "Header", UiKit.ArcadeBlueDeep, new Vector2(0.5f, 1f), new Vector2(0, -30), new Vector2(420, 64), out var headerFill, 4f);
-            var word = UiKit.Chunky(headerFill.transform, "Word", 34, UiKit.ArcadeYellow, UiKit.ArcadeInk, 3f);
-            word.text = "ROUND TWISTS";
-            float width = 400, gap = 36, x0 = -(dealt.Length - 1) * (width + gap) / 2;
+            var center = new Vector2(.5f, .5f);
+            header = Club.Box(root, "Header", center, center, center, new Vector2(0, 155), new Vector2(380, 68));
+            Skin.CardSurface(header, "Header surface", 34);
+            Club.Words(header, "Word", "ROUND TWISTS", BrandUi.ExtraBoldItalic, 37, Skin.Cream, TextAnchor.MiddleCenter);
+            float available = ((RectTransform)root.parent).rect.width;
+            float gap = 24, width = Mathf.Clamp((available - 60 - (dealt.Length - 1) * gap) / dealt.Length, 210, 388);
+            float x0 = -(dealt.Length - 1) * (width + gap) / 2;
             for (int i = 0; i < dealt.Length; i++)
             {
                 var c = new Card();
-                c.Root = UiKit.Pill(root, "Card " + i, Color.white, new Vector2(0.5f, 0.5f), new Vector2(x0 + i * (width + gap), -40), new Vector2(width, 250), out c.Fill, 7f, false);
-                foreach (var img in c.Root.GetComponentsInChildren<Image>()) img.sprite = UiKit.RoundedLarge;
-                c.Disc = UiKit.Panel(c.Fill.transform, "Disc", Color.white, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -22), new Vector2(92, 92), false);
-                c.Disc.sprite = UiKit.Circle; c.Disc.rectTransform.pivot = new Vector2(0.5f, 1f); c.Disc.raycastTarget = false;
-                c.Icon = Icons.Place(c.Disc.transform, "star", Color.white, new Vector2(0.5f, 0.5f), Vector2.zero, 62);
-                c.Title = UiKit.Chunky(c.Fill.transform, "Title", 44, Color.white, UiKit.ArcadeInk, 3.5f);
-                c.Title.rectTransform.offsetMin = new Vector2(16, 70); c.Title.rectTransform.offsetMax = new Vector2(-16, -120);
-                Icons.Fit(c.Title, 26, 44);
-                c.Line = UiKit.Label(c.Fill.transform, "Line", 22, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(1, 0), new Vector2(0, 14), new Vector2(0, 60), UiKit.Strong, false);
-                c.Line.rectTransform.pivot = new Vector2(0.5f, 0); c.Line.rectTransform.offsetMin = new Vector2(22, 12); c.Line.rectTransform.offsetMax = new Vector2(-22, 70);
-                Icons.Fit(c.Line, 15, 22);
+                c.Root = Club.Box(root, "Card " + i, center, center, center, new Vector2(x0 + i * (width + gap), -18), new Vector2(width, 236));
+                Skin.CardSurface(c.Root, "Twist surface", 34, true);
+                var disc = BrandUi.Box(c.Root, "Icon", (width - 78) / 2, 18, 78, 78);
+                c.Disc = Club.Paint(disc, "Fill", Skin.Accent, 39);
+                c.Icon = Icons.Place(disc, "star", Skin.Ink, center, Vector2.zero, 48);
+                c.Title = Club.Words(BrandUi.Box(c.Root, "Title slot", 12, 102, width - 24, 54),
+                    "Title", "", BrandUi.ExtraBoldItalic, 42, Skin.Ink, TextAnchor.MiddleCenter);
+                c.Line = Club.Words(BrandUi.Box(c.Root, "Detail slot", 16, 158, width - 32, 62),
+                    "Detail", "", BrandUi.Medium, 26, Skin.Ink, TextAnchor.MiddleCenter);
+                Icons.Fit(c.Title, 18, 42);
+                Icons.Fit(c.Line, 16, 26);
                 c.SpinFrom = 0.25f + 0.12f * i; c.LandAt = 1.25f + 0.6f * i;
                 cards.Add(c);
             }
@@ -226,12 +231,10 @@ namespace GolfArcade.UI
 
         static void Dress(Card c, EventFace f)
         {
-            c.Fill.color = f.Colour;
-            c.Icon.sprite = Icons.Get(f.Icon); c.Icon.color = f.Colour;
+            c.Disc.color = Color.Lerp(f.Colour, Color.white, .38f);
+            c.Icon.sprite = Icons.Get(f.Icon);
             c.Title.text = f.Title.ToUpperInvariant();
             c.Line.text = f.Line;
-            bool light = f.Colour.grayscale > 0.62f;
-            c.Line.color = light ? UiKit.ArcadeInk : Color.white;
         }
 
         /// An arcade pop: from small past full size and back, as `t` runs 0 → 1.
@@ -248,7 +251,7 @@ namespace GolfArcade.UI
     /// off a balloon, BEEP BEEP! off a cart — and floats up and away.
     public sealed class Callout : MonoBehaviour
     {
-        Text word; RectTransform rt; float shown = 99f;
+        Text word; RectTransform rt; Image face, marker; CanvasGroup fade; float shown = 99f;
 
         public static Callout Create(Transform parent)
         {
@@ -257,16 +260,25 @@ namespace GolfArcade.UI
             var c = go.AddComponent<Callout>();
             c.rt = (RectTransform)go.transform;
             c.rt.anchorMin = c.rt.anchorMax = c.rt.pivot = new Vector2(0.5f, 0.72f);
-            c.rt.sizeDelta = new Vector2(900, 140);
-            c.word = UiKit.Chunky(go.transform, "Word", 86, Color.white, GlassKit.Ink, 5f);
-            c.word.raycastTarget = false;
+            c.rt.sizeDelta = new Vector2(490, 92);
+            c.fade = go.AddComponent<CanvasGroup>();
+            c.fade.blocksRaycasts = false;
+            var map = MapSkin.Golf(null);
+            c.face = map.CardSurface(c.rt, "Event surface", 38);
+            c.marker = Club.Paint(BrandUi.Box(c.rt, "Event color", 20, 22, 10, 48), "Fill", map.Accent, 5);
+            c.word = Club.Words(BrandUi.Box(c.rt, "Word slot", 48, 5, 420, 82),
+                "Word", "", BrandUi.ExtraBoldItalic, 49, map.Cream, TextAnchor.MiddleLeft);
+            Icons.Fit(c.word, 18, 49);
             go.SetActive(false);
             return c;
         }
 
-        public void Show(string text, Color colour)
+        public void Show(string text, Color colour, MapSkin skin)
         {
-            word.text = text.ToUpperInvariant(); word.color = colour;
+            skin.DressCard(face);
+            word.text = text.ToUpperInvariant();
+            word.color = skin.Cream;
+            marker.color = colour;
             shown = 0;
             gameObject.SetActive(true); transform.SetAsLastSibling();
             Pose();
@@ -282,7 +294,7 @@ namespace GolfArcade.UI
             rt.localScale = Vector3.one * s;
             rt.anchoredPosition = new Vector2(0, t * 40f);
             rt.localRotation = Quaternion.Euler(0, 0, -5f + 2f * Mathf.Sin(t * 9f));
-            word.canvasRenderer.SetAlpha(Mathf.Clamp01((1.6f - t) / 0.35f));
+            fade.alpha = Mathf.Clamp01((1.6f - t) / .35f);
         }
     }
 }

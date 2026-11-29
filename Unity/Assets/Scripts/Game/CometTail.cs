@@ -19,6 +19,8 @@ namespace GolfArcade.Game
         BallLook look;
         Color color = Color.green;
         bool live;
+        /// map-polish 11-23: a very slight trail (GOLF_SLIGHT_TRAIL=1): a third of the width and opacity, half the length.
+        public static bool Slight => System.Environment.GetEnvironmentVariable("GOLF_SLIGHT_TRAIL") != "0";   // 11-24 merge: on in the game
         float fadeFrom = -1f;
 
         public static CometTail Create(Transform parent, BallLook look)
@@ -55,6 +57,9 @@ namespace GolfArcade.Game
 
         void LateUpdate()
         {
+            // 11-25 (Adnan: "theres some flashing thing on golf ... as if theres like clouds moving at lightspeed"): with the chase camera
+            // riding right behind the ball, its tail filled the view as white streaks whipping past. The camera follows the ball, so no tail.
+            if (CameraRig.ChaseCamera) { line.positionCount = 0; return; }
             if (!live || look == null) return;
             var r = ShotEffects.TrailRecipe();
             float now = Time.time;
@@ -62,17 +67,18 @@ namespace GolfArcade.Game
             if (fade <= 0f) { Clear(); return; }
             points.Add(look.Centre); times.Add(now);
             // keep the last `lengthSeconds` of the path, and one point older to reach back to it
-            while (times.Count > 2 && times[1] < now - r.lengthSeconds) { points.RemoveAt(0); times.RemoveAt(0); }
+            float lengthSeconds = r.lengthSeconds * (Slight ? .5f : 1f), k = Slight ? .35f : 1f;
+            while (times.Count > 2 && times[1] < now - lengthSeconds) { points.RemoveAt(0); times.RemoveAt(0); }
             if (points.Count < 2) { line.positionCount = 0; return; }
             line.positionCount = points.Count;
             line.SetPositions(points.ToArray());
             float d = look.DrawnDiameter;
             line.widthMultiplier = 1f;
-            line.widthCurve = new AnimationCurve(new Keyframe(0f, r.tailRadiusBalls * d * fade), new Keyframe(1f, r.headRadiusBalls * d * fade));
+            line.widthCurve = new AnimationCurve(new Keyframe(0f, r.tailRadiusBalls * d * fade * k), new Keyframe(1f, r.headRadiusBalls * d * fade * k));
             var body = Color.Lerp(color, Color.white, 0.25f);
             var g = new Gradient();
             g.SetKeys(new[] { new GradientColorKey(color, 0f), new GradientColorKey(body, 1f) },
-                      new[] { new GradientAlphaKey(r.tailAlpha * fade, 0f), new GradientAlphaKey(r.headAlpha * fade, 1f) });
+                      new[] { new GradientAlphaKey(r.tailAlpha * fade * k, 0f), new GradientAlphaKey(r.headAlpha * fade * k, 1f) });
             line.colorGradient = g;
         }
     }

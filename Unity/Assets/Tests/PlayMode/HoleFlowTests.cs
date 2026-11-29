@@ -27,25 +27,18 @@ namespace GolfArcade.PlayTests
             }
         }
 
-        /// The hole played quickly: the tee shot where the hole says, then the ball a few yards from the pin and
-        /// putted out; returns with the result on screen.
+        /// Start on the green so wind and the tee-shot presentation cannot delay the hole-out assertion.
         static IEnumerator PlayOutToTheResult(GolfGame game)
         {
             var hole = game.CurrentHole;
-            yield return new WaitForSecondsRealtime(0.4f);
-            game.StrikeToward(hole.RecommendedTarget(hole.Tee));
-            yield return WaitFor(() => game.Current is GolfGame.State.Aim or GolfGame.State.Result or GolfGame.State.HoleDone, 40, "the tee shot to finish");
-            if (game.Current == GolfGame.State.Result) yield return WaitFor(() => game.Current is GolfGame.State.Aim or GolfGame.State.HoleDone, 20, "the result to pass");
-            if (game.Current == GolfGame.State.Aim)
+            var pin = hole.Pin;
+            double distance = pin.DistanceTo(hole.Tee);
+            game.DropBall(new GolfArcade.Course.CoursePoint(pin.X + (hole.Tee.X - pin.X) * 4 / distance, pin.D + (hole.Tee.D - pin.D) * 4 / distance));
+            for (int putt = 0; putt < 4 && game.Current == GolfGame.State.Aim; putt++)
             {
-                var pin = hole.Pin; double d = pin.DistanceTo(hole.Tee);
-                game.DropBall(new GolfArcade.Course.CoursePoint(pin.X + (hole.Tee.X - pin.X) * 4 / d, pin.D + (hole.Tee.D - pin.D) * 4 / d));
-                for (int putt = 0; putt < 4 && game.Current == GolfGame.State.Aim; putt++)
-                {
-                    yield return new WaitForSecondsRealtime(0.4f);
-                    game.StrikeHolingPutt();
-                    yield return WaitFor(() => game.Current is GolfGame.State.Aim or GolfGame.State.Result, 30, "the putt to be played");
-                }
+                yield return new WaitForSecondsRealtime(0.4f);
+                game.StrikeHolingPutt();
+                yield return WaitFor(() => game.Current is GolfGame.State.Aim or GolfGame.State.Result, 30, "the putt to be played");
             }
             yield return WaitFor(() => game.Current == GolfGame.State.Result, 10, "the hole's result");
             yield return new WaitForSecondsRealtime(0.5f);
@@ -85,11 +78,11 @@ namespace GolfArcade.PlayTests
                 var card = GameObject.Find("Hole out card");
                 Assert.IsTrue(card && card.activeInHierarchy);
                 var words = System.Array.ConvertAll(card.GetComponentsInChildren<Text>(true), t => t.text);
-                Assert.IsTrue(System.Array.Exists(words, w => w.StartsWith("HOLE 1 OF 5")), "it says which hole of the round: " + string.Join(" | ", words));
-                // the score and, under it, the hole against par (BIRDIE and -1): no scoreboard until the round's end
+                Assert.IsTrue(System.Array.Exists(words, w => w.StartsWith($"HOLE 1 OF {game.Card.Course.Holes.Length}")), "it says which hole of the round: " + string.Join(" | ", words));
+                // The hole result and its score against par share the card.
                 Assert.IsTrue(System.Array.Exists(words, w => w == game.HoleOut.ScoreWord), "the score: " + string.Join(" | ", words));
                 Assert.IsTrue(System.Array.Exists(words, w => w == game.HoleOut.ToParText) && System.Text.RegularExpressions.Regex.IsMatch(game.HoleOut.ToParText, @"^(E|[+-]\d+)$"),
-                    "the hole against par under it: " + string.Join(" | ", words));
+                    "the hole against par: " + string.Join(" | ", words));
                 foreach (var label in new[] { "YOU", "TOTAL" })
                     Assert.IsFalse(System.Array.Exists(words, w => w == label), $"no scoreboard {label} after a hole: " + string.Join(" | ", words));
                 Assert.IsNotNull(game.ResultEmote, "the golfer is reacting to the score, in the clear of the card");
@@ -167,7 +160,7 @@ namespace GolfArcade.PlayTests
                 Assert.IsTrue(game.HoleOutShowing);
                 var words = System.Array.ConvertAll(GameObject.Find("Hole out card").GetComponentsInChildren<Text>(true), t => t.text);
                 Assert.IsTrue(System.Array.Exists(words, w => w.StartsWith("SCORECARD")), "the way on is the scorecard: " + string.Join(" | ", words));
-                Assert.IsTrue(System.Array.Exists(words, w => w.StartsWith("HOLE 5 OF 5")), "the round's last hole");
+                Assert.IsTrue(System.Array.Exists(words, w => w.StartsWith($"HOLE {holesOfRound.Length} OF {holesOfRound.Length}")), "the round's last hole");
                 yield return new WaitForSecondsRealtime(1.3f);
                 Shot(cam, "holeout-last", false, game);
                 game.ContinueShotResult();

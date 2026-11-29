@@ -740,7 +740,7 @@ struct CalibrationWaitPanel: View {
     let session: SportsSession
     private var skin: MapSkin { .current }
     private var line: String {
-        if let first = session.playersStillPointing.first, session.ownsTV { return "Waiting for \(first.name) to point at the TV." }
+        if let first = session.playersStillPointing.first, session.ownsTV { return "Waiting for \(MultiplayerService.shared.lobby?.displayName(of: first) ?? first.name) to point at the TV." }
         return "The TV is calibrating. Keep your phone pointed at it."
     }
     var body: some View {
@@ -941,61 +941,78 @@ struct PointHoldPanel: View {
 
 // MARK: - Point and fill (11-22)
 
-/// The whole tennis setup (SportsGlow): point the back of the phone at the TV, see it inside the corners, and hold it there while the
-/// circle fills. With friends on one TV the circle is shared and fills only while every phone is on the TV.
+/// The whole tennis setup (SportsGlow): point the back of the phone at the TV and hold the button while its circle fills (11-23, Adnan:
+/// hold the camera to the TV, then hold a button, "it fills up as it goes"). Letting go pauses it; roughly at the TV is enough, the
+/// camera only times the TV. With friends on one TV the circle is shared and fills while every phone holds.
 struct GlowRingPanel: View {
     @Bindable var session: SportsSession
     private var skin: MapSkin { .current }
     var body: some View {
-        // twice a second, so the help line and the fallback appear after a while without the TV
-        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            MapSetupCard(skin: skin, name: MapSkin.playerName(session), title: session.sharesTV ? "Point at the TV together" : "Point at the TV", showsMap: false) {
-                ZStack(alignment: .bottom) {
-                    SportsCameraPreview(motion: session.motion)
-                    GlowCorners(color: session.glowSeeing ? skin.accent : .white.opacity(0.75)).padding(.horizontal, 30).padding(.vertical, 22)
-                    if session.glowSeeing {
-                        Text("TV found").font(MapFont.bold(13)).foregroundStyle(skin.accentInk)
-                            .padding(.horizontal, 10).padding(.vertical, 3).background(skin.accent, in: Capsule()).padding(.bottom, 8)
-                    }
-                }
-                .frame(height: 150).frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .accessibilityHidden(true)
-                GlowRing(progress: session.glowProgress, skin: skin).frame(width: 96, height: 96)
-                Text(session.glowMessage).font(MapFont.bold(18)).multilineTextAlignment(.center)
-                    .frame(minHeight: 46).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("glow-message")
-                if session.glowNeedsHelp {
-                    MapQuietButton(skin: skin, title: "Use where I'm pointing") { session.useCurrentDirection() }
-                        .accessibilityIdentifier("glow-use-pointing")
-                }
-                if !session.setupProblem.isEmpty {
-                    Text(session.setupProblem).font(MapFont.semi(14)).multilineTextAlignment(.center).opacity(0.8)
+        MapSetupCard(skin: skin, name: MapSkin.playerName(session), title: session.sharesTV ? "Point at the TV together" : "Point at the TV", showsMap: false) {
+            ZStack(alignment: .bottom) {
+                SportsCameraPreview(motion: session.motion)
+                GlowCorners(color: session.glowSeeing ? skin.accent : .white.opacity(0.75)).padding(.horizontal, 30).padding(.vertical, 18)
+                if session.glowSeeing {
+                    Text("TV found").font(MapFont.bold(13)).foregroundStyle(skin.accentInk)
+                        .padding(.horizontal, 10).padding(.vertical, 3).background(skin.accent, in: Capsule()).padding(.bottom, 8)
                 }
             }
+            .frame(height: 118).frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityHidden(true)
+            GlowHoldButton(session: session, skin: skin)
+            Text(session.glowMessage).font(MapFont.bold(18)).multilineTextAlignment(.center)
+                .frame(minHeight: 46).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("glow-message")
+            if !session.setupProblem.isEmpty {
+                Text(session.setupProblem).font(MapFont.semi(14)).multilineTextAlignment(.center).opacity(0.8)
+            }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Use where I'm pointing") { session.pointNow() }
         .accessibilityIdentifier("glow-ring-panel")
     }
 }
 
-/// The circle on the phone, the same one the TV shows.
-struct GlowRing: View {
-    let progress: Double
+/// The circle you hold: down fills it, up pauses it. Big, so a thumb finds it without looking away from the TV.
+struct GlowHoldButton: View {
+    @Bindable var session: SportsSession
     let skin: MapSkin
+    var size: CGFloat = 168
+    /// Down while a finger is on the button. A gesture state resets itself when the touch is taken away (a scroll, a system gesture),
+    /// so a hold can never stay down without a finger.
+    @GestureState private var pressed = false
     var body: some View {
+        let progress = max(0, min(1, session.glowProgress)), done = !session.glowActive && progress >= 1
         ZStack {
-            Circle().stroke(skin.ink.opacity(0.12), lineWidth: 12)
-            Circle().trim(from: 0, to: max(0, min(1, progress)))
-                .stroke(skin.accentDeep, style: StrokeStyle(lineWidth: 12, lineCap: .round)).rotationEffect(.degrees(-90))
+            Circle().fill(skin.ink.opacity(0.12))
+            Circle().trim(from: 0, to: progress)
+                .stroke(skin.accent, style: StrokeStyle(lineWidth: 16, lineCap: .round)).rotationEffect(.degrees(-90))
                 .opacity(progress > 0.005 ? 1 : 0)
                 .animation(.linear(duration: 0.12), value: progress)
-            Text("\(Int((progress * 100).rounded()))%").font(MapFont.bold(24)).monospacedDigit().foregroundStyle(skin.ink)
+            Circle().fill(done || session.glowHolding ? skin.accent : skin.accentDeep).padding(22)
+                .overlay {
+                    if done {
+                        Image(systemName: "checkmark").font(.system(size: 50, weight: .heavy)).foregroundStyle(skin.accentInk)
+                    } else {
+                        VStack(spacing: 0) {
+                            Text("HOLD").font(MapFont.bold(32))
+                            if progress > 0.005 { Text("\(Int((progress * 100).rounded()))%").font(MapFont.bold(17)).monospacedDigit() }
+                        }.foregroundStyle(skin.accentInk)
+                    }
+                }
+                .scaleEffect(pressed ? 0.94 : 1).animation(.easeOut(duration: 0.12), value: pressed)
         }
+        .frame(width: size, height: size)
+        .contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, down, _ in down = true })
+        .onChange(of: pressed) { _, down in if down { session.pressGlow() } else { session.releaseGlow() } }
+        .onDisappear { session.releaseGlow() }
         .accessibilityElement()
-        .accessibilityLabel("Calibration")
+        .accessibilityLabel("Hold while pointing at the TV")
         .accessibilityValue("\(Int((progress * 100).rounded())) percent")
+        .accessibilityAddTraits(.isButton)
+        // (VoiceOver cannot hold: it takes the direction the phone points now and this TV's saved timing)
+        .accessibilityAction { session.pointNow() }
+        .accessibilityIdentifier("glow-hold")
     }
 }
 
@@ -1025,7 +1042,7 @@ struct CalibrationExplainPanel: View {
         MapSetupCard(skin: skin, name: MapSkin.playerName(session), title: Self.title, showsMap: false) {
             PointAtTVMark(skin: skin).frame(height: 70)
             Text(Self.message).font(MapFont.bold(18)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Text("Point your phone at the TV and hold it there while the circle fills.")
+            Text("Point your phone at the TV and hold the button while the circle fills.")
                 .font(MapFont.semi(15)).multilineTextAlignment(.center).opacity(0.85).fixedSize(horizontal: false, vertical: true)
             ControllerButton(title: "Continue", icon: "arrow.right") { session.continueCalibrationExplain() }
                 .accessibilityIdentifier("calibration-explain-continue")
@@ -1130,18 +1147,10 @@ struct CastScreenOverlay: View {
 /// Phone casting, on a player's phone: the screen phone is away. The game waits for it (up to the away limit) and goes on when it is back.
 struct CastScreenAwayBanner: View {
     var body: some View {
-        HStack(spacing: 10) {
-            ProgressView().tint(IslandUI.lime)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Waiting for the screen phone").font(IslandUI.font(16, bold: true))
-                Text("The game goes on as soon as it's back. Keep the screen phone in the app.").font(IslandUI.font(13)).foregroundStyle(.white.opacity(0.75))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+        MapStatusCard(skin: .current, title: "Waiting for the screen phone",
+                      detail: "The game resumes when the screen phone returns to the app.") {
+            ProgressView().controlSize(.small)
         }
-        .foregroundStyle(.white).padding(14)
-        .background(IslandUI.dark.opacity(0.96), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(IslandUI.lime.opacity(0.7), lineWidth: 2))
-        .accessibilityElement(children: .combine).accessibilityIdentifier("cast-screen-away")
+        .accessibilityIdentifier("cast-screen-away")
     }
 }

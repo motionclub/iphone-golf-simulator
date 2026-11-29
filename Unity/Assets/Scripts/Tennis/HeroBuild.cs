@@ -13,6 +13,8 @@ namespace GolfArcade.Tennis
     public static class HeroBuild
     {
         public static bool On => System.Environment.GetEnvironmentVariable("HERO_BUILD") != "0";
+        /// The share of the arm build the FOREARM takes (11-24: the full build made the forearms fat next to the remade, realistic hands).
+        public static float ForearmGain => Env("HERO_FOREARM_GAIN", .35f);
         /// The men's arm: the even thickening of 11-11 ("fat, not defined": the forearm grew as much as the upper arm) is on its way
         /// out for the muscle model of work/final-plan-1111/phase2 (PLAN_FinalLook_Gameplay Phase 2). Until that is approved and
         /// installed this stays false, and HERO_BUILD_ARM=0 in the Editor gives the build without its arm term for comparison.
@@ -121,6 +123,7 @@ namespace GolfArcade.Tennis
                             float g = female
                                 ? (upper ? .05f + .09f * Bump(tu, .32f, .30f) - .03f * Bump(tu, .90f, .10f) : .04f + .13f * Bump(tl, .22f, .26f) - .07f * Smooth(.55f, 1f, tl) - .10f * Smooth(.92f, 1f, tl))
                                 : (upper ? .065f + .115f * Bump(tu, .36f, .30f) - .02f * Bump(tu, .92f, .10f) : .07f + .12f * Bump(tl, .24f, .26f) - .07f * Smooth(.60f, 1f, tl));
+                            if (!upper) g *= ForearmGain;   // 11-24 (Adnan: "forearms look way too fat" beside the remade hands): the forearm keeps a third of the build
                             d += (p - c) * (Mathf.Max(g, 0) * armGain * arm);
                         }
                     }

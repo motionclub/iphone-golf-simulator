@@ -345,6 +345,8 @@ namespace GolfArcade.Course
             if (hole.Number == 12) GolfArcade.EnvironmentArt.LuminousCoastPilot.Build(model.transform, true);
             GolfSurfaceBatching.Apply(model);
             GolfPlantInstances.Apply(model);
+            GolfHoleRealism.Apply(model, hole);   // map-polish 11-23 (GOLF_REALISM=0 = off)
+            GolfTeeMound.Apply(model, hole);      // map-polish 11-23 raised tee mound (GOLF_TEE_MOUND=1)
         }
 
         public void DressProcedural(GameObject root)
@@ -357,6 +359,8 @@ namespace GolfArcade.Course
                 if (role.HasValue) r.sharedMaterial = Get(role.Value);
             }
             GolfResortDress.Apply(root,hole);
+            // map-polish meadow 11-24: the procedural Meadow / lesson holes (1-3) get the realism pass and a tee too
+            if (hole.Number is >= 1 and <= 3) { GolfHoleRealism.Apply(root, hole); GolfTeeMound.Apply(root, hole); }
         }
 
         void OnDestroy()

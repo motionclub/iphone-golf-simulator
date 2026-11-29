@@ -60,11 +60,17 @@ final class PlaySafeGate {
         return true
     }
     func needsCard(_ sport: Sport) -> Bool { !isAccepted(sport) }
+    /// The tennis calibration guide (PlaySafeSheet) shows until a tennis match has been accepted once.
+    static var tennisGuideSeen: Bool {
+        get { UserDefaults.standard.bool(forKey: "playsafe.tennisGuide.v1") }
+        set { UserDefaults.standard.set(newValue, forKey: "playsafe.tennisGuide.v1") }
+    }
     func accept() {
         guard let r = request else { return }
         // the whole Tutorial's card covers all three sports' safety; a gate's covers its own
-        for s in (r.kind == .tutorial ? OnboardingFlow.lessons : [r.sport]) { defaults.set(Date().timeIntervalSince1970, forKey: Self.acceptedKey(s)) }
+        for s in (r.kind == .tutorial ? OnboardingFlow.required : [r.sport]) { defaults.set(Date().timeIntervalSince1970, forKey: Self.acceptedKey(s)) }
         request = nil
+        if r.kind == .game && r.sport == .tennis { Self.tennisGuideSeen = true }
         Analytics.track("playsafe_accept", ["sport": r.sport.rawValue])
         r.onAccept()
         HubSession.shared.evaluate()
@@ -116,10 +122,29 @@ final class PlaySafeGate {
     /// The whole Tutorial's three lessons (its card).
     static let tutorialRows: [(sport: Sport, what: String, time: String)] = [
         (.golf, "Drive, approach and putting", "About 2 min"),
-        (.tennis, "Calibrate, serve, forehand and backhand", "About 2 min"),
         (.bowling, "Roll, release and knock them down", "About 1 min"),
     ]
-    static func minutes(_ sport: Sport) -> String { tutorialRows.first { $0.sport == sport }?.time.lowercased() ?? "about 1 min" }
+    static func minutes(_ sport: Sport) -> String { sport == .tennis ? "about 2 min" : tutorialRows.first { $0.sport == sport }?.time.lowercased() ?? "about 1 min" }
+    /// 11-24: a first tennis match (no lesson needed): how the phone finds the TV and learns its timing, in three steps.
+    static let tennisCalibration: [String] = [
+        "Face the TV, about 2 m (6 ft) back.",
+        "Point the phone at the TV and hold the button until the circle fills.",
+        "Then just play: your first few swings fine-tune the timing.",
+    ]
+    /// The card's lines (11-25: three or four, a few words each): where to stand, how to swing (or, the first tennis match, how the
+    /// phone finds the TV), hold on.
+    static func lines(for r: Request, tv: Bool, tennisGuide: Bool) -> [(icon: String, text: String)] {
+        let stand: (icon: String, text: String) = tv || r.sport == .tennis ? ("tv", "Stand 2 m (6 ft) from the TV") : ("circle.dashed", "Clear some space around you")
+        let hold: (icon: String, text: String) = ("hand.raised.fill", "Hold the phone tight")
+        if r.kind == .tutorial { return [stand, ("iphone.gen3", "Your phone is the club, ball or racket"), hold] }
+        switch r.sport {
+        case .golf: return [stand, ("figure.golf", "Tap SWING, then swing like a club"), hold]
+        case .bowling: return [stand, ("figure.bowling", "Hold the button, swing, let go"), hold]
+        case .tennis where tennisGuide: return [stand, ("scope", "Point at the TV, hold the button"), ("tennis.racket", "Hold until the circle fills, then play"), hold]
+        case .tennis: return [stand, ("tennis.racket", "Swing as the rings close"), hold]
+        default: return [stand, hold]
+        }
+    }
     static let safety: [(icon: String, text: String)] = [
         ("hand.raised.fill", "Hold on tight. A wrist strap helps."),
         ("circle.dashed", "Clear 2 m (6 ft) around you."),
@@ -127,110 +152,153 @@ final class PlaySafeGate {
     ]
 }
 
-/// The card itself, over everything on the phone.
+/// The card itself, over everything on the phone. 11-25 (Adnan: "make those less text intensive and make them more concise, say stay
+/// further from tv, calibrate this or swing like this, then anything else necessary then let them click ready"): a title, three or
+/// four big icon lines of a few words, then Ready.
 struct PlaySafeSheet: View {
     let request: PlaySafeGate.Request
     @State private var session = SportsSession.shared
+    /// Tests: the insets of a phone held a given way.
+    static var insetsOverride: EdgeInsets?
+    /// The phone's safe insets: the view's own, or the window's when an edge-to-edge root left the view none (the clock, the island).
+    static func insets(_ g: GeometryProxy) -> EdgeInsets {
+        if let o = insetsOverride { return o }
+        let w = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.session.role == .windowApplication }?.windows.first(where: \.isKeyWindow)?.safeAreaInsets ?? .zero
+        let s = g.safeAreaInsets
+        return EdgeInsets(top: max(s.top, w.top), leading: max(s.leading, w.left), bottom: max(s.bottom, w.bottom), trailing: max(s.trailing, w.right))
+    }
     var body: some View {
-        let sport = request.sport
-        let lessonNeedsTV = sport == .tennis && !session.displayConnected
-        let needsTV = (request.kind == .lesson || request.kind == .gate) && lessonNeedsTV
-        let name = sport.rawValue.capitalized
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let note = request.note {
-                    Label(note, systemImage: "checkmark.circle.fill").font(MotionBrand.font(.semiBold, 16)).foregroundStyle(MotionBrand.gold)
-                        .accessibilityIdentifier("playsafe-note")
-                }
-                Text(title(name)).font(MotionBrand.font(.extraBoldItalic, 38)).lineLimit(1).minimumScaleFactor(0.6)
-                if request.kind == .gate {
-                    Text("\(name) starts with a short lesson, \(PlaySafeGate.minutes(sport)). Play it now, or skip it and go straight to the games.")
-                        .font(MotionBrand.font(.medium, 17)).fixedSize(horizontal: false, vertical: true)
-                }
-                if request.kind == .tutorial {
-                    Text("Learn all three sports in about 5 minutes. You can skip any lesson.")
-                        .font(MotionBrand.font(.medium, 17)).fixedSize(horizontal: false, vertical: true)
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(Array(PlaySafeGate.tutorialRows.enumerated()), id: \.offset) { i, row in
-                            HStack(alignment: .top, spacing: 12) {
-                                Text("\(i + 1)").font(MotionBrand.font(.extraBold, 15)).foregroundStyle(MotionBrand.navyInk)
-                                    .frame(width: 28, height: 28).background(MotionBrand.gold, in: Circle())
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(row.sport.rawValue.capitalized) · \(row.time.lowercased())").font(MotionBrand.font(.semiBold, 17))
-                                    Text(row.what).font(MotionBrand.font(.medium, 15)).foregroundStyle(MotionBrand.n300).fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
+        GeometryReader { g in
+            let safe = Self.insets(g)
+            // 11-26 (Adnan: "when you click to skip the tutorial vertically, the skip button is cut off a bit"): the card's text and its
+            // buttons were one fixed stack, so on a shorter phone (SE, mini) or with larger text the last button ran off the bottom.
+            // Now the buttons are pinned inside the safe area and the text above them scrolls when it does not fit.
+            if g.size.width > g.size.height {
+                HStack(alignment: .center, spacing: 36) {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 16) { heading; lines }.frame(maxWidth: .infinity, alignment: .leading)
                     }
-                }
-                // a still diagram (the animation is shown in game, in the lesson): you, 2 m / 6 ft, the TV
-                DistanceDiagram()
-                if request.kind == .lesson || request.kind == .gate {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(Array(PlaySafeGate.steps(sport, tvConnected: session.displayConnected).enumerated()), id: \.offset) { i, line in
-                            HStack(alignment: .top, spacing: 12) {
-                                Text("\(i + 1)").font(MotionBrand.font(.extraBold, 15)).foregroundStyle(MotionBrand.navyInk)
-                                    .frame(width: 28, height: 28).background(MotionBrand.gold, in: Circle())
-                                Text(line).font(MotionBrand.font(.medium, 17)).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
+                    .scrollBounceBehavior(.basedOnSize)
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 10) { buttons }.background(ButtonsFrame())
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(width: min(330, g.size.width * 0.38))
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(PlaySafeGate.safety, id: \.icon) { row in
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: row.icon).font(.system(size: 18, weight: .bold)).foregroundStyle(MotionBrand.gold).frame(width: 28)
-                            Text(row.text).font(MotionBrand.font(.medium, 16)).fixedSize(horizontal: false, vertical: true)
-                        }
+                .frame(maxWidth: 820).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.leading, safe.leading + 20).padding(.trailing, safe.trailing + 20)
+                .padding(.top, safe.top + 10).padding(.bottom, safe.bottom + 8)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 22) { heading; lines }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, safe.top + 28).padding(.bottom, 8)
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    VStack(spacing: 10) { buttons }.background(ButtonsFrame()).accessibilityIdentifier("playsafe-buttons")
                 }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                .background(MotionBrand.navyInk.opacity(0.55), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 1.5))
-                Label("Ringer on to feel your swing power and every hit.", systemImage: "bell.fill")
-                    .font(MotionBrand.font(.medium, 15)).foregroundStyle(MotionBrand.gold)
-                if needsTV {
-                    // (the card's own button wakes up by itself once the TV is there)
-                    Button { TVConnect.shared.present(title: "Tennis plays on your TV", sport: .tennis) } label: { Label("Connect TV", systemImage: "tv") }
-                        .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("playsafe-connect-tv")
-                }
-                Button { PlaySafeGate.shared.accept() } label: { Text(needsTV ? "Waiting for a TV…" : acceptWord) }
-                    .buttonStyle(MotionButtonStyle(kind: .primary)).disabled(needsTV).opacity(needsTV ? 0.5 : 1)
-                    .accessibilityIdentifier("playsafe-accept")
-                if request.onSkip != nil {
-                    Button { PlaySafeGate.shared.skipLesson() } label: { Text(request.kind == .gate ? "Skip lesson" : "Skip \(sport.rawValue) lesson") }
-                        .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("playsafe-skip")
-                }
-                if request.onDefer != nil {
-                    Button { PlaySafeGate.shared.deferLesson() } label: { Text("No TV? Skip tennis for now") }
-                        .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("playsafe-defer")
-                }
-                Button { PlaySafeGate.shared.cancel() } label: { Text(request.holding ? "Leave game" : request.note != nil ? "Later" : "Not now") }
-                    .buttonStyle(MotionButtonStyle(kind: .ghost)).frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("playsafe-cancel")
+                .padding(.horizontal, 24).padding(.bottom, safe.bottom + 16)
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 22).padding(.top, 24).padding(.bottom, 30)
         }
-        .scrollIndicators(.hidden)
+        .ignoresSafeArea()
+        .foregroundStyle(.white)
         .background(MotionBrand.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
-        .accessibilityIdentifier("playsafe-\(request.tutorial ? "lesson" : "game")-\(sport.rawValue)")
+        .accessibilityIdentifier("playsafe-\(request.tutorial ? "lesson" : "game")-\(request.sport.rawValue)")
     }
-    private func title(_ name: String) -> String {
+    #if DEBUG
+    /// Tests: where the card's buttons last landed, in the window's coordinates (they must sit inside the screen, PlaySafeLayoutTests).
+    static var debugButtonsFrame: CGRect = .zero
+    #endif
+    private struct ButtonsFrame: View {
+        var body: some View {
+            #if DEBUG
+            GeometryReader { g in
+                let frame = g.frame(in: .global)
+                Color.clear.onAppear { PlaySafeSheet.debugButtonsFrame = frame }.onChange(of: frame) { _, f in PlaySafeSheet.debugButtonsFrame = f }
+            }
+            #else
+            Color.clear
+            #endif
+        }
+    }
+    private var sport: Sport { request.sport }
+    private var needsTV: Bool { (request.kind == .lesson || request.kind == .gate) && sport == .tennis && !session.displayConnected }
+    /// The first tennis match: how the phone finds the TV, instead of the swing alone.
+    private var tennisGuide: Bool { request.kind == .game && sport == .tennis && !SportProgress.shared.finishedTutorial(.tennis) && !PlaySafeGate.tennisGuideSeen }
+
+    @ViewBuilder private var heading: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let note = request.note {
+                Label(note, systemImage: "checkmark.circle.fill").font(MotionBrand.font(.semiBold, 15)).foregroundStyle(MotionBrand.gold)
+                    .lineLimit(1).minimumScaleFactor(0.8).accessibilityIdentifier("playsafe-note")
+            }
+            Text(title).font(MotionBrand.font(.extraBoldItalic, 36)).lineLimit(1).minimumScaleFactor(0.6)
+            if let sub = subtitle {
+                Text(sub).font(MotionBrand.font(.medium, 17)).foregroundStyle(MotionBrand.n300).lineLimit(2).minimumScaleFactor(0.85)
+            }
+        }
+    }
+    @ViewBuilder private var lines: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(PlaySafeGate.lines(for: request, tv: session.displayConnected, tennisGuide: tennisGuide).enumerated()), id: \.offset) { _, line in
+                HStack(spacing: 14) {
+                    Image(systemName: line.icon).font(.system(size: 20, weight: .bold)).foregroundStyle(MotionBrand.navyInk)
+                        .frame(width: 42, height: 42).background(MotionBrand.gold, in: Circle())
+                    Text(line.text).font(MotionBrand.font(.semiBold, 19)).lineLimit(2).minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .accessibilityIdentifier(tennisGuide ? "playsafe-tennis-guide" : "playsafe-lines")
+    }
+    @ViewBuilder private var buttons: some View {
+        if needsTV {
+            Button { TVConnect.shared.present(title: "Tennis plays on your TV", sport: .tennis) } label: { Label("Connect TV", systemImage: "tv") }
+                .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("playsafe-connect-tv")
+        }
+        Button { PlaySafeGate.shared.accept() } label: { Text(needsTV ? "Waiting for a TV…" : acceptWord) }
+            .buttonStyle(MotionButtonStyle(kind: .primary)).disabled(needsTV).opacity(needsTV ? 0.5 : 1)
+            .accessibilityIdentifier("playsafe-accept")
+        if request.onSkip != nil {
+            Button { PlaySafeGate.shared.skipLesson() } label: { Text(request.kind == .tutorial ? "Skip tutorial" : "Skip lesson") }
+                .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("playsafe-skip")
+        }
+        if request.onDefer != nil {
+            Button { PlaySafeGate.shared.deferLesson() } label: { Text("No TV? Skip tennis for now") }
+                .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("playsafe-defer")
+        }
+        // (11-25: the Tutorial card has Start or Skip only)
+        if request.kind != .tutorial {
+            Button { PlaySafeGate.shared.cancel() } label: { Text(request.holding ? "Leave game" : request.note != nil ? "Later" : "Not now") }
+                .buttonStyle(MotionButtonStyle(kind: .ghost)).frame(maxWidth: .infinity)
+                .accessibilityIdentifier("playsafe-cancel")
+        }
+    }
+    private var title: String {
+        let name = sport.rawValue.capitalized
         switch request.kind {
-        case .tutorial: "Tutorial"
-        case .gate: "\(name) lesson"
-        case .lesson: "How to play \(request.sport.rawValue)"
-        case .game: "Play safe"
+        case .tutorial: return "Tutorial"
+        case .gate: return "\(name) lesson"
+        case .lesson: return "\(name) lesson"
+        case .game: return tennisGuide ? "Set up tennis" : "Ready to play?"
+        }
+    }
+    private var subtitle: String? {
+        switch request.kind {
+        case .tutorial: return "Golf, then bowling · about 3 min"
+        case .gate: let m = PlaySafeGate.minutes(sport); return m.prefix(1).uppercased() + m.dropFirst() + ", or skip it"
+        case .lesson, .game: return nil
         }
     }
     private var acceptWord: String {
         switch request.kind {
-        case .tutorial: "Start the tutorial"
-        case .gate: "Play the lesson"
-        case .lesson: "I'm ready"
-        case .game: request.holding ? "Got it, let's play" : "I'm ready"
+        case .tutorial: return "Start tutorial"
+        case .gate: return "Play the lesson"
+        case .lesson, .game: return "Ready"
         }
     }
 }

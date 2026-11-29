@@ -18,6 +18,7 @@ namespace GolfArcade.Game
         // 60°, the big screen's 42°), in tan space so 2× halves the window either way. The
         // base is re-read whenever the zoom is at rest, so a change of screen is picked up.
         float zoom = 1f, targetZoom = 1f, zoomVelocity, baseFov = 60f;
+        float addressZoom = 1f;   // map-polish 11-24: the address lens (a long lens from further back on a raised rock-stack tee)
         bool zooming;
         // the bank: a few degrees of roll the cinematic chase leans into its turns with
         float roll, targetRoll, rollVelocity;
@@ -70,6 +71,7 @@ namespace GolfArcade.Game
                     }
                 }
             }
+            addressZoom = 1f;
             Look(ball, aimDirection, look, pin, 14f, 5f);
             ClearGround();
             cueUp = Vector3.up; targetRoll = 0;
@@ -87,7 +89,12 @@ namespace GolfArcade.Game
                 // a pin up on a summit or a terrace needs the camera up level with it to be seen
                 float above = pin.HasValue ? Mathf.Max(0f, pin.Value.y - ball.y) : 0f;
                 targetPosition += Vector3.up * ((climb + above) * look) - aimDirection * (backOff * look);
-                var towards = pin ?? (ball + aimDirection * 150f);
+                // 11-24 (Adnan: "when zoomed up you cant move to the right"): the view looks down the aim, as far out as the pin and
+                // at its height, rather than fixed on the pin, so turning the aim in the aerial view turns the view with it.
+                // (aimed at the pin, it is the same view as before)
+                float reach = 150f, height = ball.y;
+                if (pin.HasValue) { var flat = pin.Value - ball; flat.y = 0; reach = Mathf.Max(20f, flat.magnitude); height = pin.Value.y; }
+                var towards = ball + aimDirection * reach; towards.y = height;
                 targetLookAt = Vector3.Lerp(targetLookAt, towards + Vector3.up * 1.5f, 0.85f * look);
             }
             else if (look < 0)
@@ -174,7 +181,7 @@ namespace GolfArcade.Game
         /// Capturing the current pose lets the launch view lead into the chase without a cut.
         public void BeginShot(Vector3 direction)
         {
-            LandingView=false; BroadcastStage=0;
+            LandingView=false; BroadcastStage=0; chasePrevTime=-1;
             launchCamera = transform.position;
             launchLook = lookAt;
             flightDirection = GroundDirection(direction);
@@ -216,6 +223,7 @@ namespace GolfArcade.Game
                 positionLag = .5f; lookLag = .45f; targetZoom = 1f;
                 return;
             }
+            if (ChaseCamera) { Chase(ball, sinceLaunch); ClearGround(); return; }
             float hold = flight > 4.5f ? BroadcastLongHoldSeconds : BroadcastHoldSeconds;
             var right = Vector3.Cross(Vector3.up, flightDirection);
             int stage = sinceLaunch < hold && toLanding > BroadcastLandingLead ? 0 : toLanding > BroadcastLandingLead ? 1 : 2;
@@ -262,6 +270,54 @@ namespace GolfArcade.Game
                 FrameWindow(d, 24f, 24f);
             }
             ClearGround();
+        }
+
+        // ---- The chase camera (map-polish 11-23, GOLF_CHASE_CAM=1): instead of the long lens and the side landing camera, a
+        // third-person camera rides just behind and above the ball the whole way (an action-game follow cam): it cuts in a
+        // beat after contact, steers with the ball's ground heading (so it swings round with a hook or a kick), keeps the ball
+        // a little below the middle of the picture with the ground ahead in view, and stays on it through bounce and roll.
+        public static bool ChaseCamera => System.Environment.GetEnvironmentVariable("GOLF_CHASE_CAM") != "0";   // 11-24 merge: on in the game
+        Vector3 chasePrev, chaseHeading; float chasePrevTime = -1;
+        /// Round 2 (11-23): hold the address view for the swing finish while the lens pushes in on the ball, then a smooth
+        /// fly-in to the chase pose (no cut), and a higher chase.
+        public const float ChaseHold = 1.5f, ChaseFlyIn = .7f;
+        void Chase(Vector3 ball, float sinceLaunch)
+        {
+            BroadcastStage = 1; LandingView = false;
+            // track the ball's ground heading from the very first frame (the fly-in needs where it is going)
+            if (chasePrevTime < 0) { chasePrev = ball; chasePrevTime = sinceLaunch - .016f; chaseHeading = flightDirection; }
+            float dt = Mathf.Max(1e-3f, sinceLaunch - chasePrevTime);
+            var v = (ball - chasePrev) / dt; chasePrev = ball; chasePrevTime = sinceLaunch;
+            var ground = new Vector3(v.x, 0, v.z); float speed = ground.magnitude;
+            if (speed > .4f) chaseHeading = Vector3.Slerp(chaseHeading, ground / speed, 1f - Mathf.Exp(-dt / .35f)).normalized;
+            float climb = Mathf.Clamp(v.y / Mathf.Max(speed, 1f), -1f, 1f);
+            float back = Mathf.Lerp(5.5f, 9f, Mathf.Clamp01(speed / 50f)), up = 2.4f + Mathf.Max(0, -climb) * 1.8f;
+            var right = Vector3.Cross(Vector3.up, chaseHeading);
+            var chasePos = ball - chaseHeading * back + Vector3.up * up + right * .6f;
+            var chaseLook = ball + chaseHeading * Mathf.Lerp(3f, 9f, Mathf.Clamp01(speed / 50f)) + Vector3.up * (climb * 2.5f - .6f);
+            if (sinceLaunch < ChaseHold)
+            {
+                // the swing finish: the address camera stays; its eyes follow the ball up and the lens pushes in on it
+                targetPosition = launchCamera;
+                float w = Mathf.SmoothStep(0, 1, Mathf.Clamp01(sinceLaunch / .5f));
+                targetLookAt = Vector3.Lerp(launchLook, ball, .55f * w);
+                positionLag = .3f; lookLag = .1f;
+                targetZoom = Mathf.Lerp(addressZoom, Mathf.Max(1.6f, addressZoom * 1.25f), Mathf.SmoothStep(0, 1, Mathf.Clamp01((sinceLaunch - .5f) / 1.0f)));
+                return;
+            }
+            float k = Mathf.SmoothStep(0, 1, Mathf.Clamp01((sinceLaunch - ChaseHold) / ChaseFlyIn));
+            if (k < 1f)
+            {
+                // the fly-in: from the address camera along a gentle arc down onto the ball's tail
+                var arc = Vector3.up * Mathf.Sin(k * Mathf.PI) * 6f;
+                targetPosition = Vector3.Lerp(launchCamera, chasePos, k) + arc;
+                targetLookAt = Vector3.Lerp(ball, chaseLook, k * k);
+                positionLag = .02f; lookLag = .03f; targetZoom = Mathf.Lerp(Mathf.Max(1.6f, addressZoom * 1.25f), .9f, k);
+                return;
+            }
+            targetPosition = chasePos; targetLookAt = chaseLook;
+            positionLag = .05f; lookLag = .05f; targetZoom = .9f;
+            shotFrame = true; flightBall = ball; flightDirection = chaseHeading;
         }
 
         /// +1 or -1: the side of the line a landing camera at `mid` + right × `side` sees from best (the lower ground, so a

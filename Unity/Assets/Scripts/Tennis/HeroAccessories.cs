@@ -53,6 +53,11 @@ namespace GolfArcade.Tennis
         }
 
         public MatchHeroLook look;
+        public string FinishID { get; private set; } = "standard";
+        public void SetFinish(string id) {
+            FinishID = GolfArcade.Game.PartyCosmetics.ValidExtra(id);
+            foreach (var e in worn.Values) Apply(e);
+        }
         readonly Dictionary<AccessorySlot, Equipped> worn = new Dictionary<AccessorySlot, Equipped>();
         Dictionary<string, Transform> byName;
         bool leftHandedGolfer, carry;
@@ -306,7 +311,9 @@ namespace GolfArcade.Tennis
 
         void Apply(Equipped e)
         {
-            Color b = e.baseColour ?? HeroKit.Hex(e.def.baseHex), t = e.trimColour ?? HeroKit.Hex(e.def.trimHex);
+            var finish = GolfArcade.Game.PartyCosmetics.ExtraColours(FinishID);
+            Color b = e.baseColour ?? (finish.HasValue ? finish.Value.Item1 : HeroKit.Hex(e.def.baseHex)),
+                  t = e.trimColour ?? (finish.HasValue ? finish.Value.Item2 : HeroKit.Hex(e.def.trimHex));
             foreach (var (m, metal) in e.materials)
             {
                 if (!m) continue;
@@ -376,7 +383,7 @@ namespace GolfArcade.Tennis
                 // vertices since, slivers of knuckle skin stayed drawn and poked through the glove wall (female golf, orange shards on the knuckles).
                 // Any triangle touching the gloved hand, its fingers or the hand half of the wrist blend is under the glove, so those are hidden too.
                 // Female only: the male's glove stays exactly as it was accepted.
-                if (look.female)
+                if (look.female || src.name.Contains("(hand remake)"))   // (11-23: his remade hand has no authored hide list either)
                     foreach (var (lk, _) in lists)
                         if (lk.StartsWith("golf_glove")) HideGlovedHand(src, lk.EndsWith(":GloveR") ? "Right" : "Left", hide);
                 mesh = UnityEngine.Object.Instantiate(src); mesh.name = src.name + " (accessory cover)"; mesh.hideFlags = HideFlags.DontSave;

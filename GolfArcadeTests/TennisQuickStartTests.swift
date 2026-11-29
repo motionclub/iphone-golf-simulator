@@ -36,6 +36,7 @@ import UIKit
         session.beginAxisCapture()
         XCTAssertTrue(session.glowActive, "the circle is up")
         var t = 10.0
+        session.pressGlow()
         for _ in 0..<40 { t += 0.1; session.receiveGlow(.init(time: t, seeing: true, delay: 0.2, match: 0.93, heading: 0.1)) }
         XCTAssertFalse(session.glowActive, "full in a few seconds")
         XCTAssertEqual(session.latencyReading ?? 0, 0.2 + SportsGlow.gameFrameLead, accuracy: 1e-9)
@@ -45,17 +46,35 @@ import UIKit
         XCTAssertEqual(session.startingLag, 0.2 + SportsGlow.gameFrameLead, accuracy: 1e-9, "Unity starts from the circle's reading")
     }
 
-    /// A phone pointed away drains the circle; the direction comes from where it pointed through the TV.
-    func testTheCircleDrainsWhenThePhoneLeavesTheTV() {
-        let session = soloTennis(freshStore())
+    /// 11-23, Adnan: "doesnt require the most precise holding". A hand that drifts off the TV keeps filling (a little slower), letting
+    /// go pauses the circle, and a hold that never timed the TV still finishes, on this TV's saved timing.
+    func testTheHoldIsForgiving() {
+        let store = freshStore()
+        SportsTiming.storeChain(0.18, for: SportsTiming.currentTV(), defaults: store)
+        let session = soloTennis(store)
+        session.forceTimingCheckNextMatch()
         session.beginAxisCapture()
         var t = 10.0
-        for _ in 0..<10 { t += 0.1; session.receiveGlow(.init(time: t, seeing: true, delay: 0.1, match: 0.9, heading: 0.1)) }
-        let filled = session.glowProgress
-        for _ in 0..<5 { t += 0.1; session.receiveGlow(.init(time: t, seeing: false, delay: nil, match: 0.2, heading: nil)) }
-        XCTAssertLessThan(session.glowProgress, filled)
-        XCTAssertFalse(session.glowSeeing)
-        XCTAssertTrue(session.glowActive)
+        func look(_ n: Int, seeing: Bool) {
+            for _ in 0..<n { t += 0.1; session.receiveGlow(.init(time: t, seeing: seeing, delay: seeing ? 0.1 : nil, match: seeing ? 0.9 : 0.2, heading: seeing ? 0.1 : nil)) }
+        }
+        look(10, seeing: false)
+        XCTAssertEqual(session.glowProgress, 0, "not holding: nothing")
+        session.pressGlow()
+        look(10, seeing: false)
+        let drifting = session.glowProgress
+        XCTAssertGreaterThan(drifting, 0.15, "off the TV it still fills")
+        session.releaseGlow()
+        look(20, seeing: false)
+        XCTAssertEqual(session.glowProgress, drifting, accuracy: 1e-9, "let go: it waits")
+        XCTAssertEqual(session.glowMessage, "Hold the button again to finish.")
+        session.pressGlow()
+        look(60, seeing: false)
+        XCTAssertFalse(session.glowActive, "full without the camera ever finding the TV")
+        XCTAssertNil(session.latencyReading, "nothing measured")
+        session.axisGate.locked = true; session.debugFinishPoint()
+        XCTAssertEqual(session.setupStage, .playing)
+        XCTAssertEqual(session.startingLag, 0.18, accuracy: 1e-9, "this TV's saved timing")
     }
 
     func testTheLessonAlwaysRunsTheWholeSetupAndOpensOnTheCalibrateCard() {
@@ -82,6 +101,7 @@ import UIKit
         session.beginAxisCapture()
         XCTAssertTrue(session.glowActive)
         var t = 10.0
+        session.pressGlow()
         for _ in 0..<40 { t += 0.1; session.receiveGlow(.init(time: t, seeing: true, delay: 0.15, match: 0.9, heading: 0)) }
         session.axisGate.locked = true; session.debugFinishPoint()
         XCTAssertEqual(session.setupStage, .playing)
@@ -204,6 +224,16 @@ import UIKit
         for step in ["direction", "hold", "pointed", "timing", "go:12.5", "check:3", "quick", "ready"] {
             XCTAssertTrue(MultiplayerLobby.isSetupStep(step), step)
         }
-        for step in ["", "go:x", "check:", "anything", String(repeating: "g", count: 40)] { XCTAssertFalse(MultiplayerLobby.isSetupStep(step), step) }
+        // 11-26: the hold-to-fill circle's steps, exactly as SportsGlowStep writes them (they were missing: shared-TV setup never finished)
+        for holding in [false, true] {
+            for progress in [nil, 0, 40, 100] as [Int?] {
+                let step = SportsGlowStep.encode(holding: holding, progress: progress)
+                XCTAssertTrue(MultiplayerLobby.isSetupStep(step), step)
+            }
+        }
+        XCTAssertTrue(MultiplayerLobby.isSetupStep(SportsGlowStep.done))
+        for step in ["", "go:x", "check:", "anything", String(repeating: "g", count: 40), "glow:", "glow:maybe", "glow:on:x", "glow:on:500", "glow:on:1:2"] {
+            XCTAssertFalse(MultiplayerLobby.isSetupStep(step), step)
+        }
     }
 }

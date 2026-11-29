@@ -44,7 +44,8 @@ namespace GolfArcade.Tennis
             if (!chest || !upper[0] || !upper[1] || !lower[0] || !lower[1]) return false;
             using var r = new BinaryReader(new MemoryStream(bytes.bytes));
             int vertices = r.ReadInt32(), active = r.ReadInt32(), count = r.ReadInt32();
-            if (vertices != source.vertexCount || count != profile.anchors.Length) throw new InvalidDataException("Female shoulder correction topology mismatch");
+            if (vertices != HeroHandShape.AuthoredCount(source.vertexCount) || count != profile.anchors.Length)   // (EVERYDAY 11-23: her subdivided fingers are appended)
+                throw new InvalidDataException("Female shoulder correction topology mismatch");
             var indices = new int[active]; for (int i = 0; i < active; i++) indices[i] = r.ReadInt32();
             var previousOwned = owned;
             owned = Instantiate(source); owned.name = source.name + " (female shoulder fit)"; owned.hideFlags = HideFlags.DontSave;
@@ -52,7 +53,7 @@ namespace GolfArcade.Tennis
             var previous = new float[source.blendShapeCount]; for (int i = 0; i < previous.Length; i++) previous[i] = body.GetBlendShapeWeight(i);
             for (int k = 0; k < count; k++)
             {
-                var dp = new Vector3[vertices]; var dn = new Vector3[vertices];
+                var dp = new Vector3[source.vertexCount]; var dn = new Vector3[source.vertexCount];
                 for (int i = 0; i < active; i++) dp[indices[i]] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
                 for (int i = 0; i < active; i++) dn[indices[i]] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
                 string name = "FemaleShoulderFit_" + k;

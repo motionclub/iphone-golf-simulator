@@ -32,6 +32,7 @@ Properties {
  _TriplanarNormals("Triplanar normal detail",Float)=0
  _AuthoredUV("Use scanned mesh UVs",Float)=0
  _RockMipBias("Rock mip bias",Float)=1.5
+ _RealTurf("Realistic turf (ground only)",Range(0,1))=0
  _PaletteMode("Quiet colour palette",Float)=0
  _LowColor("Low palette",Color)=(.25,.45,.19,1)
  _HighColor("High palette",Color)=(.46,.66,.29,1)
@@ -67,6 +68,8 @@ HLSLPROGRAM
 #include "../../Tennis/Shaders/HeroLighting.hlsl"
 #define MAJESTIC_WEATHER_LITE 1 // MAJESTIC_WEATHER_HOOK (no extra texture in these shaders)
 #include "Assets/Resources/Majestic/MajesticWeather.hlsl" // MAJESTIC_WEATHER_HOOK
+// magma2 11-24: lava light from below (globals, 0 everywhere but Magma): rock near the lava level glows orange
+float _MagmaLavaY, _MagmaLavaUp, _MagmaLavaFall; float4 _MagmaLavaColor;
 half GolfShadowAttenuation(float3 world)
             {
                 #if defined(_MAIN_LIGHT_SHADOWS_SCREEN)
@@ -233,6 +236,7 @@ half4 GolfFragment(V i, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC):SV_Target {
  half edge=1-saturate(dot(n,v));edge*=edge;edge*=edge;
  colour+=albedo*edge*gloss*.10h*main.color*main.shadowAttenuation;
  #if defined(GOLF_ROCK)
+ if(_MagmaLavaUp>.001) colour+=albedo*_MagmaLavaColor.rgb*(_MagmaLavaUp*exp(-max(0,i.w.y-_MagmaLavaY)/max(_MagmaLavaFall,.01))*saturate(.65-n.y*.5));
  if(_EmissionEnabled>.5h)colour+=base.aaa*_EmissionColor.rgb*saturate(1-length(view)/450.0);
  #endif
  return half4(MajesticWeatherMixFog(colour,i.fog,i.w),1); // MAJESTIC_WEATHER_HOOK

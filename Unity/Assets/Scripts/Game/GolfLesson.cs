@@ -9,7 +9,7 @@ namespace GolfArcade.Game
 {
     /// The golf lesson (PLAN_Onboarding_Tutorial_TennisQuickStart_1121.md, 11-21: "driving, mid game, putting, emphasis on explaining
     /// putting and how sensitive it is"): four stations on a par 4: drive from the tee, a 100-yd approach, a short putt that opens on a
-    /// card saying how little the putter moves, then a long putt that only has to finish close. A station that passes moves on; a miss
+    /// card saying how far back the putter goes, then a long putt that only has to finish close. A station that passes moves on; a miss
     /// puts the ball back and says the one fix; the phone offers Skip after three misses. Reports go to the phone through
     /// NativeSportsSession.LessonReport. The phone shows the title and one line (ask, then the attempt text, then the hint after two
     /// misses); the game's HUD already shows the grade, carry and distances, so the text never repeats them.
@@ -41,13 +41,13 @@ namespace GolfArcade.Game
                 "Take the phone back about shoulder-high to reach the flag.",
                 "Stop your backswing when the meter reaches the gold mark."),
             new(Kind.Putt, "putt", "Putt", "Putting is sensitive",
-                "Rock the phone back only a few inches to roll it in.",
+                "Rock the phone back a short way to roll it in.",
                 "Smaller still. Rock back only to the first mark on the map.",
                 "Putting is sensitive",
-                "The putter moves only a few inches. Rock the phone back just a little. A full swing would roll the ball off the green."),
+                "The farther you rock the phone back, the farther it rolls. A short putt is a short rock, about a hand's width. A full swing would roll the ball off the green."),
             new(Kind.LongPutt, "longputt", "Long putt", "Long putt",
-                "Three times as far needs only a slightly bigger rock. Stop it close.",
-                "Rock back a little more than the short putt, not a lot more."),
+                "Three times as far needs about twice the rock. Stop it close.",
+                "About twice the short putt's rock, not a full swing."),
         };
 
         /// For tests: each judged attempt (station index, passed).
@@ -158,8 +158,8 @@ namespace GolfArcade.Game
             {
                 Kind.Drive => pass ? "Great drive." : "Swing back further, then through faster.",
                 Kind.Approach => pass ? "Right on it." : carry > start.DistanceTo(pin) ? "Take the phone back less." : "Take the phone back further.",
-                Kind.Putt => pass ? "In." : past ? "Softer. Only a few inches back." : "A touch firmer.",
-                _ => pass ? (holed ? "In." : "Close enough. That's a good long putt.") : past ? "Too firm. Only a little more than the short putt." : "A little firmer.",
+                Kind.Putt => pass ? "In." : past ? "Softer. A shorter rock back." : "A touch firmer.",
+                _ => pass ? (holed ? "In." : "Close enough. That's a good long putt.") : past ? "Too firm. About twice the short putt, no more." : "A little firmer.",
             };
             if (!pass) misses++;
             Attempted?.Invoke(index, pass);

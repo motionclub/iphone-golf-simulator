@@ -44,7 +44,7 @@ namespace GolfArcade.Hub.Menu
         // here, with the tennis coach (the old Tennis → Training). The list's entry, then its screen.
         float TrainingEntry(RectTransform r, float y, List<MenuItem> group)
         {
-            float h = WordItem(r, "sport-training", "TRAINING", "Training", "Lessons first, then a coach", Left, y, PlaySize, () => Go(Training), group);
+            float h = WordItem(r, "sport-training", "TRAINING", "Training", "", Left, y, PlaySize, () => Go(Training), group);
             return h;
         }
         void BuildTraining(RectTransform r)

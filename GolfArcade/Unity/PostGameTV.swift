@@ -115,6 +115,51 @@ struct PostGameBoard: Equatable {
     static let seatColors = ["E9A445", "2E9C8C", "8C8FD8", "B9733F", "D96B8F", "6FB34A"].map { Color(hex: $0) }
 }
 
+struct GolfUnlockNotice: Decodable, Equatable {
+    let player: String?
+    let title: String
+    let detail: String
+    let icon: String
+}
+
+private struct GolfUnlockTVToast: View {
+    let unlock: GolfUnlockNotice
+    let skin: MapSkin
+    let cq: CGFloat
+
+    private var symbol: String {
+        switch unlock.icon {
+        case "shirt": "tshirt.fill"
+        case "sparkle": "sparkles"
+        case "iron": "flag.fill"
+        case "ball": "circle.fill"
+        default: "trophy.fill"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 1.1 * cq) {
+            Image(systemName: symbol).font(.system(size: 1.65 * cq, weight: .bold))
+                .foregroundStyle(skin.accentInk).frame(width: 4.3 * cq, height: 4.3 * cq)
+                .background(skin.accent, in: Circle()).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                let player = unlock.player ?? ""
+                Text(player.isEmpty ? "UNLOCKED" : "\(player.uppercased()) UNLOCKED")
+                    .font(MotionBrand.font(.semiBold, 1.18 * cq)).foregroundStyle(skin.accent)
+                Text(unlock.title).font(MotionBrand.font(.extraBoldItalic, 2.16 * cq))
+                Text(unlock.detail).font(MotionBrand.font(.medium, 1.28 * cq))
+            }
+            .foregroundStyle(skin.cream)
+            .lineLimit(1).minimumScaleFactor(0.65)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 1.15 * cq).padding(.vertical, 0.65 * cq)
+        .frame(width: 26 * cq)
+        .mapPanel(skin, radius: 1.3 * cq)
+        .accessibilityElement(children: .combine).accessibilityIdentifier("golf-unlock-tv")
+    }
+}
+
 struct PostGameTV: View {
     let session: SportsSession
     var service: MultiplayerService = .shared
@@ -163,6 +208,14 @@ struct PostGameTV: View {
             case .again: again
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if session.sport == "golf", let unlock = session.golfUnlock {
+                GolfUnlockTVToast(unlock: unlock, skin: skin, cq: cq)
+                    .padding(.top, 2.5 * cq).padding(.trailing, 2.7 * cq)
+                    .transition(.opacity).allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: session.golfUnlock)
     }
 
     // MARK: Winner (Venue Plaque)

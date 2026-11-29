@@ -130,8 +130,11 @@ final class LoadingModel {
     private var tipOffset = 0
     /// Each load shows two tips from different parts of the sport's list and alternates them ("TIP 1/2", "TIP 2/2").
     static let tipsPerLoad = 2
+    /// 11-24: what a game on this phone does when a TV turns up mid-game (SportsSession.start sets it): the first of the load's tips.
+    var tvNote: GameTip?
     private var currentTip: GameTip? {
         guard tipIndex >= 0 else { return nil }
+        if let tvNote, tipIndex % Self.tipsPerLoad == 0 { return tvNote }
         let sport = Sport(rawValue: SportsSession.shared.sport) ?? .tennis
         // the Daily Challenge has its own tips (how it scores, one go a day), not golf's
         if sport == .golf, SportsSession.shared.holeInOneDay != 0 || TennisMenu.shared.launch?.holeInOne != nil { return GameTips.daily(at: tipOffset + tipIndex % Self.tipsPerLoad) }
@@ -189,7 +192,7 @@ final class LoadingModel {
     func begin(now: Date, multiplayer: Bool = false, key: String = "match") {
         started = now; phase = .loading; elapsed = 0; sceneProgress = nil; transitionFraction = 0
         localReady = false; playersReady = !multiplayer; readMinimum = multiplayer ? Self.multiplayerMinimum : Self.minimum
-        tipIndex = -1; tipStarted = nil; tipOffset = Int.random(in: 0..<10_000)
+        tipIndex = -1; tipStarted = nil; tipOffset = Int.random(in: 0..<10_000); tvNote = nil
         waitingPlayers = []; finishStart = nil; errorMessage = ""; stalledAfter = 20
         timing = ["commit": now.timeIntervalSince1970]
         paceKey = multiplayer ? key + "-online" : key

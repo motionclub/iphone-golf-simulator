@@ -1,0 +1,302 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="43" result="Passed" total="43" passed="43" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.2008618">
+  <test-suite type="TestSuite" id="1000" name="Golf Arcade" fullname="Golf Arcade" runstate="Runnable" testcasecount="554" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.200862" total="43" passed="43" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <test-suite type="Assembly" id="1641" name="GolfArcade.Tests.dll" fullname="/private/tmp/UnityScratch_experience_20261015/Library/ScriptAssemblies/GolfArcade.Tests.dll" runstate="Runnable" testcasecount="554" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.195022" total="43" passed="43" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="88584" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <test-suite type="TestSuite" id="1642" name="GolfArcade" fullname="GolfArcade" runstate="Runnable" testcasecount="466" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.186818" total="42" passed="42" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-suite type="TestSuite" id="1643" name="Tests" fullname="GolfArcade.Tests" runstate="Runnable" testcasecount="466" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.182549" total="42" passed="42" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-suite type="TestFixture" id="1162" name="GolfWindSwayTests" fullname="GolfArcade.Tests.GolfWindSwayTests" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" testcasecount="16" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.089055" total="16" passed="16" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1163" name="AmplitudeIsMonotonicWithAFaintIdleBreeze" fullname="GolfArcade.Tests.GolfWindSwayTests.AmplitudeIsMonotonicWithAFaintIdleBreeze" methodname="AmplitudeIsMonotonicWithAFaintIdleBreeze" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="693330166" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.004864" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1172" name="ClockWrapsSeamlesslyAtTheLoop" fullname="GolfArcade.Tests.GolfWindSwayTests.ClockWrapsSeamlesslyAtTheLoop" methodname="ClockWrapsSeamlesslyAtTheLoop" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="1335582636" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000561" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1174" name="DisplacementIsLinearInTheWeightAndPointsDownwind" fullname="GolfArcade.Tests.GolfWindSwayTests.DisplacementIsLinearInTheWeightAndPointsDownwind" methodname="DisplacementIsLinearInTheWeightAndPointsDownwind" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="1862889570" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.002982" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1171" name="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ" fullname="GolfArcade.Tests.GolfWindSwayTests.GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" testcasecount="7" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.002298" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1164" name="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(0.0d)" fullname="GolfArcade.Tests.GolfWindSwayTests.GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(0.0d)" methodname="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="58670354" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000189" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1165" name="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(45.0d)" fullname="GolfArcade.Tests.GolfWindSwayTests.GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(45.0d)" methodname="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="267488961" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000023" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1166" name="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(90.0d)" fullname="GolfArcade.Tests.GolfWindSwayTests.GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(90.0d)" methodname="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="335638105" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000021" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1167" name="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(135.0d)" fullname="GolfArcade.Tests.GolfWindSwayTests.GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(135.0d)" methodname="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="1294370020" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000021" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1168" name="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(180.0d)" fullname="GolfArcade.Tests.GolfWindSwayTests.GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(180.0d)" methodname="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="357994047" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000020" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1169" name="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(-90.0d)" fullname="GolfArcade.Tests.GolfWindSwayTests.GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(-90.0d)" methodname="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="1422342165" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000021" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1170" name="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(270.0d)" fullname="GolfArcade.Tests.GolfWindSwayTests.GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ(270.0d)" methodname="GlobalVectorPointsWhereTheWindBlowsTowardInWorldXZ" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="1773832155" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000018" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+            <test-case id="1180" name="NeighbouringClumpsDoNotMoveTogether" fullname="GolfArcade.Tests.GolfWindSwayTests.NeighbouringClumpsDoNotMoveTogether" methodname="NeighbouringClumpsDoNotMoveTogether" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="1035033482" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.002416" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1173" name="TheRootNeverMovesAndNoDataIsStatic" fullname="GolfArcade.Tests.GolfWindSwayTests.TheRootNeverMovesAndNoDataIsStatic" methodname="TheRootNeverMovesAndNoDataIsStatic" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="2138852498" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000432" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1179" name="TipDisplacementStaysUnderTheKindsCap" fullname="GolfArcade.Tests.GolfWindSwayTests.TipDisplacementStaysUnderTheKindsCap" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" testcasecount="4" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.068249" total="4" passed="4" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1175" name="TipDisplacementStaysUnderTheKindsCap(&quot;tuft&quot;,0.06f,1.0f)" fullname="GolfArcade.Tests.GolfWindSwayTests.TipDisplacementStaysUnderTheKindsCap(&quot;tuft&quot;,0.06f,1.0f)" methodname="TipDisplacementStaysUnderTheKindsCap" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="1027506914" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.016683" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1176" name="TipDisplacementStaysUnderTheKindsCap(&quot;flower&quot;,0.05f,0.84f)" fullname="GolfArcade.Tests.GolfWindSwayTests.TipDisplacementStaysUnderTheKindsCap(&quot;flower&quot;,0.05f,0.84f)" methodname="TipDisplacementStaysUnderTheKindsCap" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="1903499632" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.016629" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1177" name="TipDisplacementStaysUnderTheKindsCap(&quot;shrub&quot;,0.03f,0.5f)" fullname="GolfArcade.Tests.GolfWindSwayTests.TipDisplacementStaysUnderTheKindsCap(&quot;shrub&quot;,0.03f,0.5f)" methodname="TipDisplacementStaysUnderTheKindsCap" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="1758284185" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.016755" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1178" name="TipDisplacementStaysUnderTheKindsCap(&quot;vine&quot;,0.08f,1.0f)" fullname="GolfArcade.Tests.GolfWindSwayTests.TipDisplacementStaysUnderTheKindsCap(&quot;vine&quot;,0.08f,1.0f)" methodname="TipDisplacementStaysUnderTheKindsCap" classname="GolfArcade.Tests.GolfWindSwayTests" runstate="Runnable" seed="1138945947" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.016803" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+          </test-suite>
+          <test-suite type="TestFixture" id="1333" name="NetworkTennisPointTests" fullname="GolfArcade.Tests.NetworkTennisPointTests" classname="GolfArcade.Tests.NetworkTennisPointTests" runstate="Runnable" testcasecount="7" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.009049" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1336" name="ABallThatNeverLandedIsTheHittersFault" fullname="GolfArcade.Tests.NetworkTennisPointTests.ABallThatNeverLandedIsTheHittersFault" methodname="ABallThatNeverLandedIsTheHittersFault" classname="GolfArcade.Tests.NetworkTennisPointTests" runstate="Runnable" seed="1092597524" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.002354" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1340" name="AConfirmedSwingThatMissedDoesNotHoldThePointEither" fullname="GolfArcade.Tests.NetworkTennisPointTests.AConfirmedSwingThatMissedDoesNotHoldThePointEither" methodname="AConfirmedSwingThatMissedDoesNotHoldThePointEither" classname="GolfArcade.Tests.NetworkTennisPointTests" runstate="Runnable" seed="1684950514" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.002293" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1339" name="AnAbortedSwingDoesNotHoldThePoint" fullname="GolfArcade.Tests.NetworkTennisPointTests.AnAbortedSwingDoesNotHoldThePoint" methodname="AnAbortedSwingDoesNotHoldThePoint" classname="GolfArcade.Tests.NetworkTennisPointTests" runstate="Runnable" seed="1827403594" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000270" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1335" name="AnUnreturnedRallyBallThatLandedInCourtWinsThePointForTheHitter" fullname="GolfArcade.Tests.NetworkTennisPointTests.AnUnreturnedRallyBallThatLandedInCourtWinsThePointForTheHitter" methodname="AnUnreturnedRallyBallThatLandedInCourtWinsThePointForTheHitter" classname="GolfArcade.Tests.NetworkTennisPointTests" runstate="Runnable" seed="1124862192" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.001042" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1334" name="AnUnreturnedServeThatLandedLegallyIsAnAceForTheServer" fullname="GolfArcade.Tests.NetworkTennisPointTests.AnUnreturnedServeThatLandedLegallyIsAnAceForTheServer" methodname="AnUnreturnedServeThatLandedLegallyIsAnAceForTheServer" classname="GolfArcade.Tests.NetworkTennisPointTests" runstate="Runnable" seed="1852368385" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000121" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1338" name="AStartedSwingHoldsThePointOpenForItsConfirmationButOnlyBriefly" fullname="GolfArcade.Tests.NetworkTennisPointTests.AStartedSwingHoldsThePointOpenForItsConfirmationButOnlyBriefly" methodname="AStartedSwingHoldsThePointOpenForItsConfirmationButOnlyBriefly" classname="GolfArcade.Tests.NetworkTennisPointTests" runstate="Runnable" seed="259618492" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000243" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1337" name="WithNoSwingStartedThePointIsNotDelayed" fullname="GolfArcade.Tests.NetworkTennisPointTests.WithNoSwingStartedThePointIsNotDelayed" methodname="WithNoSwingStartedThePointIsNotDelayed" classname="GolfArcade.Tests.NetworkTennisPointTests" runstate="Runnable" seed="1957885769" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000189" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1486" name="ShotModelTests" fullname="GolfArcade.Tests.ShotModelTests" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" testcasecount="19" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.071812" total="19" passed="19" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1493" name="AFullShotHopsKneeHighOnceThenRuns" fullname="GolfArcade.Tests.ShotModelTests.AFullShotHopsKneeHighOnceThenRuns" methodname="AFullShotHopsKneeHighOnceThenRuns" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="1971111778" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.032771" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1502" name="ALittleFastOrALittleSlowStillDrops" fullname="GolfArcade.Tests.ShotModelTests.ALittleFastOrALittleSlowStillDrops" methodname="ALittleFastOrALittleSlowStillDrops" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="2133803292" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.005698" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1504" name="CupCaptureFollowsTheSpeedAndOffsetRule" fullname="GolfArcade.Tests.ShotModelTests.CupCaptureFollowsTheSpeedAndOffsetRule" methodname="CupCaptureFollowsTheSpeedAndOffsetRule" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="1464125791" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000258" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1491" name="CurveBendsRightForPositiveTilt" fullname="GolfArcade.Tests.ShotModelTests.CurveBendsRightForPositiveTilt" methodname="CurveBendsRightForPositiveTilt" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="161189393" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000734" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1500" name="DyingPuttDropsAndFirmOneLipsOut" fullname="GolfArcade.Tests.ShotModelTests.DyingPuttDropsAndFirmOneLipsOut" methodname="DyingPuttDropsAndFirmOneLipsOut" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="1486517856" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000773" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1492" name="EachClubFliesItsOwnWay" fullname="GolfArcade.Tests.ShotModelTests.EachClubFliesItsOwnWay" methodname="EachClubFliesItsOwnWay" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="624772730" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.020334" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1487" name="FullSwingsCarryTheRatedDistance" fullname="GolfArcade.Tests.ShotModelTests.FullSwingsCarryTheRatedDistance" methodname="FullSwingsCarryTheRatedDistance" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="1132750491" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000617" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1496" name="HeadingRotatesTheShotOntoTheCourse" fullname="GolfArcade.Tests.ShotModelTests.HeadingRotatesTheShotOntoTheCourse" methodname="HeadingRotatesTheShotOntoTheCourse" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="718535059" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000849" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1505" name="LiesAreReadFromTheCourse" fullname="GolfArcade.Tests.ShotModelTests.LiesAreReadFromTheCourse" methodname="LiesAreReadFromTheCourse" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="207658876" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000581" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1489" name="MeterReadsDistanceStraight" fullname="GolfArcade.Tests.ShotModelTests.MeterReadsDistanceStraight" methodname="MeterReadsDistanceStraight" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="1322381994" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000169" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1499" name="PuttRollsItsRatedDistanceOnTheGreen" fullname="GolfArcade.Tests.ShotModelTests.PuttRollsItsRatedDistanceOnTheGreen" methodname="PuttRollsItsRatedDistanceOnTheGreen" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="2096896712" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000213" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1497" name="RoughAndBunkerCostPowerAndStopTheBall" fullname="GolfArcade.Tests.ShotModelTests.RoughAndBunkerCostPowerAndStopTheBall" methodname="RoughAndBunkerCostPowerAndStopTheBall" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="63692385" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000439" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1490" name="SpinShapesTheRoll" fullname="GolfArcade.Tests.ShotModelTests.SpinShapesTheRoll" methodname="SpinShapesTheRoll" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="1250923748" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000303" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1494" name="StartLineTurnsTheWholeShot" fullname="GolfArcade.Tests.ShotModelTests.StartLineTurnsTheWholeShot" methodname="StartLineTurnsTheWholeShot" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="307325942" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000179" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1495" name="TeeShotDownTheMiddleFindsTheFairway" fullname="GolfArcade.Tests.ShotModelTests.TeeShotDownTheMiddleFindsTheFairway" methodname="TeeShotDownTheMiddleFindsTheFairway" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="1098925543" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000252" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1488" name="TheBagStepsDownAndTheRightClubIsPicked" fullname="GolfArcade.Tests.ShotModelTests.TheBagStepsDownAndTheRightClubIsPicked" methodname="TheBagStepsDownAndTheRightClubIsPicked" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="74351650" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.001364" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1503" name="TheGroundInTheWayIsMet" fullname="GolfArcade.Tests.ShotModelTests.TheGroundInTheWayIsMet" methodname="TheGroundInTheWayIsMet" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="688943529" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000885" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1501" name="TheRimDecidesHowAMissComesOut" fullname="GolfArcade.Tests.ShotModelTests.TheRimDecidesHowAMissComesOut" methodname="TheRimDecidesHowAMissComesOut" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="17517675" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000139" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1498" name="WildHookIsOutOfBoundsAndReplayed" fullname="GolfArcade.Tests.ShotModelTests.WildHookIsOutOfBoundsAndReplayed" methodname="WildHookIsOutOfBoundsAndReplayed" classname="GolfArcade.Tests.ShotModelTests" runstate="Runnable" seed="2005670672" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000294" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+      <test-suite type="TestFixture" id="1070" name="TennisPolishTests" fullname="TennisPolishTests" classname="TennisPolishTests" runstate="Runnable" testcasecount="18" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.002039" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-case id="1087" name="ContactsNeverAddTimedHitStop" fullname="TennisPolishTests.ContactsNeverAddTimedHitStop" methodname="ContactsNeverAddTimedHitStop" classname="TennisPolishTests" runstate="Runnable" seed="1932544141" result="Passed" start-time="2026-10-15 02:31:21Z" end-time="2026-10-15 02:31:21Z" duration="0.000376" asserts="0">
+          <properties>
+            <property name="retryIteration" value="0" />
+            <property name="repeatIteration" value="0" />
+          </properties>
+          <output><![CDATA[DONE EditMode: 43 passed, 0 failed, 0 skipped
+<b><color=#2EA3FF>MCP-FOR-UNITY</color></b>: [TestRunnerNoThrottle] Restored Interaction Mode after test run.
+Saving results to: /Users/adnanyonathan/Library/Application Support/aloniewski/Golf Arcade/TestResults.xml
+]]></output>
+        </test-case>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>

@@ -28,9 +28,9 @@ half MajesticVenueFogAmount(half fogFactor,float3 world)
 half3 EnvironmentFog(half3 color,half fogFactor,float3 world)
 {
     #if defined(MAJESTIC_WEATHER_ON) // MAJESTIC_WEATHER_HOOK
-    if(_MajWeatherOn>.5h)return MajesticWeatherFinish(color,world,MajesticVenueFogAmount(fogFactor,world),unity_FogColor.rgb);
+    if(_MajWeatherOn>.5h)return WxAerial(MajesticWeatherFinish(color,world,MajesticVenueFogAmount(fogFactor,world),unity_FogColor.rgb),world);
     #endif
-    if(_EnvironmentDepthEnabled<.5h)return MixFog(color,fogFactor);
+    if(_EnvironmentDepthEnabled<.5h)return WxAerial(MixFog(color,fogFactor),world);
     // Max rather than addition: the weather/venue fog and depth layers must not
     // apply two separate washes to the same pixel.
     // URP returns zero intensity when no fog keyword is active; that means
@@ -46,14 +46,14 @@ half3 EnvironmentFog(half3 color,half fogFactor,float3 world)
     if(FOG_EXP2)venueAmount=1-ComputeFogIntensity(fogFactor);
     #endif
     half amount=max(venueAmount,EnvironmentLayerAmount(world));
-    return lerp(color,unity_FogColor.rgb,saturate(amount));
+    return WxAerial(lerp(color,unity_FogColor.rgb,saturate(amount)),world);
 }
 half3 EnvironmentBackdrop(half3 color,float3 world)
 {
     #if defined(MAJESTIC_WEATHER_ON) // MAJESTIC_WEATHER_HOOK
     if(_MajWeatherOn>.5h)color=MajesticWeatherBackdrop(color,world);
     #endif
-    return _EnvironmentDepthEnabled>.5h ? lerp(color,_EnvironmentHazeColor.rgb,EnvironmentLayerAmount(world)) : color;
+    return WxAerial(_EnvironmentDepthEnabled>.5h ? lerp(color,_EnvironmentHazeColor.rgb,EnvironmentLayerAmount(world)) : color,world);
 }
 // Turf's wet overlay already owns darkening/gloss. This owns only chroma;
 // it cannot darken the ground a second time or turn grass into polished stone.

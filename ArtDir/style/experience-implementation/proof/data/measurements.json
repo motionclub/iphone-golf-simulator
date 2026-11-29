@@ -1,0 +1,94 @@
+{
+  "golf-control": {
+    "request": 3.06667,
+    "contact": 3.31667,
+    "result": 13.76667,
+    "aim": 16.78333,
+    "contactToAim": 13.46666,
+    "requestToContact": 0.25,
+    "resultToAim": 3.01666,
+    "metadata": {
+      "course": "cliffside",
+      "source": "Live GolfGame.ShowBackswing + StrikeToward; actual game ball physics/camera/HUD",
+      "unity": "6000.3.24f1",
+      "graphics": "Apple M5",
+      "finalState": "Aim",
+      "hole": 12,
+      "fps": 30,
+      "width": 1280,
+      "height": 720,
+      "frames": 488,
+      "flightSimulationFrames": 641,
+      "impactFrame": 62,
+      "sawFlight": true,
+      "audioStarted": false,
+      "duration": 16.266666412353516,
+      "audioSeconds": 0.0,
+      "windMPH": 8.0,
+      "windDegrees": 90.0,
+      "shotDuration": 10.45,
+      "restX": -0.9025087233763877,
+      "restD": 209.41512785836326,
+      "weather": "Clear",
+      "club": "Driver",
+      "compressed": false
+    }
+  },
+  "golf-matched-after": {
+    "request": 3.06667,
+    "contact": 3.31667,
+    "result": 13.76667,
+    "aim": 14.26667,
+    "contactToAim": 10.95,
+    "requestToContact": 0.25,
+    "resultToAim": 0.5,
+    "metadata": {
+      "course": "cliffside",
+      "source": "Live GolfGame.ShowBackswing + StrikeToward; actual game ball physics/camera/HUD",
+      "unity": "6000.3.24f1",
+      "graphics": "Apple M5",
+      "finalState": "Aim",
+      "hole": 12,
+      "fps": 30,
+      "width": 1280,
+      "height": 720,
+      "frames": 413,
+      "flightSimulationFrames": 641,
+      "impactFrame": 62,
+      "sawFlight": true,
+      "audioStarted": false,
+      "duration": 13.766666412353516,
+      "audioSeconds": 0.0,
+      "windMPH": 8.0,
+      "windDegrees": 90.0,
+      "shotDuration": 10.45,
+      "restX": -0.9025087233763877,
+      "restD": 209.41512785836326,
+      "weather": "Clear",
+      "club": "Driver",
+      "compressed": true
+    }
+  },
+  "tennis": {
+    "ticks": 1272,
+    "phases": {
+      "PlayerServeHold": 424,
+      "PlayerServeToss": 231,
+      "Rally": 497,
+      "PointOver": 120
+    },
+    "rallyPercent": 39.07232704402516,
+    "inclusiveLivePercent": 57.23270440251572,
+    "resetsSeconds": [
+      0.8166700000000002,
+      0.8000000000000007
+    ],
+    "liveEmoteTicks": 0,
+    "contactChannelFrames": [
+      {
+        "contact": 736,
+        "channel": 736
+      }
+    ]
+  }
+}

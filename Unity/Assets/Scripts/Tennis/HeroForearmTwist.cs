@@ -65,6 +65,8 @@ namespace GolfArcade.Tennis
             LateUpdate();
         }
 
+        /// EVERYDAY 11-23: HeroPalmSolve (order 1180) re-runs this after it changes a hand's turn.
+        public void Refresh() => LateUpdate();
         void LateUpdate()
         {
             for (int s = 0; s < 2; s++)

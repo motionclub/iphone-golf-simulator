@@ -53,12 +53,20 @@ Shader "GolfArcade/MajesticWeatherSky"
                     float ends = smoothstep(0, .3, i.uv.y) * smoothstep(1, .7, i.uv.y);
                     half3 c = Spectrum(second ? 1 - x : x);
                     float a = band * ends * _Amount * (second ? .3 : 1);
+                    if (_Flash < 0)   // map-polish weather: softer saturation (a real bow is pale against cloud), legs fading into the rain
+                    {
+                        c = lerp(dot(c, half3(.3, .55, .15)).xxx, c, .78) * half3(1, .95, 1.05);
+                        float legs = smoothstep(0, .42, i.uv.y) * smoothstep(1, .58, i.uv.y);
+                        a = band * lerp(.35, 1, legs) * _Amount * (second ? .22 : .8) * (.85 + .15 * N(float2(i.uv.y * 30, t * .2)));
+                    }
                     return half4(c * a, 0);
                 }
                 if (_Mode < 1.5)
                 {
                     float along = saturate(i.uv.x), across = i.uv.y;
                     float a = pow(1 - along, 1.6) * exp(-across * across * 2.5) * (.75 + .25 * sin(t * .7 + i.uv.x * 3));
+                    if (_Mode > 1.2)   // map-polish weather (1.5): soft, broken shafts through the gaps in the cloud
+                        a = pow(1 - along, 1.2) * exp(-across * across * 1.6) * (.45 + .55 * Fbm(float2(across * 2.2 + t * .03, along * 1.5))) * smoothstep(0, .08, along);
                     return half4(_Color.rgb * a * _Amount, 0);
                 }
                 if (_Mode < 2.5)
@@ -76,6 +84,22 @@ Shader "GolfArcade/MajesticWeatherSky"
                     c += half3(.75, .78, 1) * inner * 1.6;
                     c += _Glow.rgb * pow(saturate(1 - v * 1.6), 2) * (.6 + .4 * body);   // lit from below (lava, eruption)
                     return half4(c, a);
+                }
+                if (_Mode > 3.5)
+                {
+                    // map-polish weather 11-24 (mode 4, replaces the storm wall under a photographed storm sky): rain shafts
+                    // hanging from the cloud base to the horizon far off, soft-edged, streaked along the fall, drifting slowly,
+                    // a little paler where the light behind them comes through; lightning lights them.
+                    float u = i.uv.x, v = i.uv.y;              // v: -3 deg .. 30 deg
+                    float drift = t * .0025;
+                    float curtain = smoothstep(.5, .85, Fbm(float2(u * 11 + drift, 3.1))) * smoothstep(.35, .8, N(float2(u * 2.3 - drift, 8.7)));
+                    float streak = .7 + .3 * N(float2(u * 260 + v * 22, v * 5 - t * .4));
+                    float base = .24 + .08 * N(float2(u * 5, 4.2));    // the cloud base (rain falls from here)
+                    float hang = smoothstep(base + .04, base - .1, v) * smoothstep(.02, .16, v);   // stops short of the horizon (no grey band)
+                    float edge = smoothstep(0, .25, u) * smoothstep(1, .75, u);
+                    float a = curtain * streak * hang * edge * saturate(_Amount) * .38;
+                    half3 c = _Color.rgb * (.85 + .3 * N(float2(u * 40, v * 8))) + half3(.7, .74, .9) * _Flash * .6;
+                    return half4(c * a, a);
                 }
                 return half4(half3(1, .45, .12) * 2.2 * _Amount * i.c.a, 0);
             }

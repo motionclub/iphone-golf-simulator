@@ -65,6 +65,8 @@ namespace GolfArcade.Bowling
                 BowlingVenueKind.CraterLanes => BowlingOutdoorVenues.Crater(parent, camera),
                 _ => BowlingOutdoorVenues.Rooftop(parent, camera),
             };
+            // map-polish 11-24: the real-alley pass (BOWL_REALISM=0 = the stylised venue)
+            if (BowlingRealism.On) BowlingRealism.Apply(venue, Current, parent, camera);
             // what each renderer drew before batching (the proof film's triangle budget)
             Built.Clear();
             foreach (var r in venue.Root.GetComponentsInChildren<MeshRenderer>(true))

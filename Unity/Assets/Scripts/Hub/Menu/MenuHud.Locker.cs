@@ -45,7 +45,7 @@ namespace GolfArcade.Hub.Menu
             foreach (var (id, label) in LockerSections)
             {
                 string section = id;
-                y += WordItem(r, "lk-" + id, label, Title(label), null, Left, y, RailSize, () => SelectLockerSection(section), group) + 4;
+                y += WordItem(r, "lk-" + id, label, Title(label), null, Left, y, RailSize, () => SelectLockerSection(section), group) + 16;
                 lockerRail.Add((group[group.Count - 1], (Word)group[group.Count - 1].view, id));
             }
             // the right panel: the sport row on top, the section's blocks under it
@@ -87,9 +87,9 @@ namespace GolfArcade.Hub.Menu
             foreach (var (seg, id) in lockerSportTabs) { bool on = id == lockerSport; if (seg.picked != on) { seg.picked = on; seg.Paint(); } }
         }
         /// The locker screen opened: ask the phone what is on show.
-        void OpenLocker() { PaintLockerNav(); Send("menuLocker", lockerSport + "|" + lockerSection); }
+        void OpenLocker() { PaintLockerNav(); if (world) world.ShowKit(lockerSport); Send("menuLocker", lockerSport + "|" + lockerSection); }
         void SelectLockerSection(string id) { if (!Leader || id == lockerSection) return; lockerSection = id; PaintLockerNav(); Send("menuLocker", lockerSport + "|" + lockerSection); }
-        void SelectLockerSport(string id) { if (!Leader || id == lockerSport) return; lockerSport = id; PaintLockerNav(); Send("menuLocker", lockerSport + "|" + lockerSection); }
+        void SelectLockerSport(string id) { if (!Leader || id == lockerSport) return; lockerSport = id; PaintLockerNav(); if (world) world.ShowKit(id); Send("menuLocker", lockerSport + "|" + lockerSection); }
 
         /// The phone's description of the picks on show (menuLockerState): rebuilt when the shape changes, otherwise only the lit picks move.
         public void SetLocker(string json)
@@ -104,7 +104,7 @@ namespace GolfArcade.Hub.Menu
             RefreshLocker();
         }
 
-        const float BlockLabelH = 28, BlockGap = 22;
+        const float BlockLabelH = 28, BlockGap = 30;
         void BuildLockerBlocks(LockerState s)
         {
             // the old picks go (their items too); the new ones are built as the Locker screen's
@@ -122,7 +122,7 @@ namespace GolfArcade.Hub.Menu
                 int n = block.choices?.Length ?? 0;
                 if (block.kind == "colour")
                 {
-                    const float Cell = 90, Gap = 17;
+                    const float Cell = 82, Gap = 26;
                     for (int i = 0; i < n; i++)
                     {
                         var choice = block.choices[i];
@@ -151,18 +151,19 @@ namespace GolfArcade.Hub.Menu
                 {
                     // word tiles: up to three across (a long list wraps onto more rows)
                     int across = Mathf.Min(3, Mathf.Max(1, n));
-                    float cw = (LockerW - (across - 1) * 10f) / across, h = n > 6 ? 52 : 56;
+                    const float TileGap = 18;
+                    float cw = (LockerW - (across - 1) * TileGap) / across, h = n > 6 ? 54 : 60;
                     for (int i = 0; i < n; i++)
                     {
                         var choice = block.choices[i];
                         int col = i % across, row = i / across;
                         string key = block.key, id = choice.id;
-                        var seg = MakeSegment(lockerBlocks, "lk-" + key + "-" + id, choice.label, 6 + col * (cw + 10), y + row * (h + 10), cw, h, n > 6 ? 22 : 26, () => PickLocker(key, id));
+                        var seg = MakeSegment(lockerBlocks, "lk-" + key + "-" + id, choice.label, 6 + col * (cw + TileGap), y + row * (h + TileGap), cw, h, n > 6 ? 22 : 26, () => PickLocker(key, id));
                         lockerTiles.Add(screenItems[Locker][screenItems[Locker].Count - 1]);
                         lockerViews.Add((key, id, on => { if (seg.picked != on) { seg.picked = on; seg.Paint(); } }));
                     }
                     int rows = (n + across - 1) / across;
-                    y += rows * (h + 10) + BlockGap - 10;
+                    y += rows * (h + TileGap) + BlockGap - TileGap;
                 }
             }
             buildingFor = prev;

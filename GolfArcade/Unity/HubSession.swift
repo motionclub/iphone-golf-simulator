@@ -55,10 +55,19 @@ final class HubSession {
     @ObservationIgnored private var windowRetries = 0
     private(set) var foreground = true
 
-    func setForeground(_ active: Bool) {
-        guard active != foreground else { if active { evaluate() }; return }
+    /// The TV went away while the app was out of sight (slid out), with the menu up on it: the menu waits for it (displayLost).
+    @ObservationIgnored private var tvLostAt: Date?
+    @ObservationIgnored private var foregroundAt = Date.distantPast
+    /// How long after the app is back the held menu waits for its TV before it boots again on the phone.
+    static let tvGrace: TimeInterval = 20
+    /// `leaving`: the app went to the background. 11-27: only then does the nearby browse stop. A system prompt over the app
+    /// (camera, Local Network) only makes it inactive, and stopping there wiped the friends' games found, so a join waiting on the
+    /// prompt had nothing to join after Allow.
+    func setForeground(_ active: Bool, leaving: Bool = true) {
+        guard active != foreground else { if active { evaluate() } else if leaving { endNearbyBrowse() }; return }
         foreground = active
-        if active { evaluate() } else { endNearbyBrowse(); updatePointer() }
+        if active { foregroundAt = Date() }
+        if active { evaluate() } else { if leaving { endNearbyBrowse() }; updatePointer() }
     }
 
     private var session: SportsSession { .shared }
@@ -253,7 +262,11 @@ final class HubSession {
             menuSetupMode = message; menuLocalMode = Self.localPlaySport(message) != nil ? message : nil; localPlaySent = ""
             if let json = MenuSetup.json(message) { menuCommand("menuSetupState", mode: json) }
         case "menuSet":
-            guard let mode = menuSetupMode else { return }
+            // 11-26 (Adnan: "local play ... just defaults to two"): the players screen sends its count before "menuSetup", so on the first
+            // LOCAL PLAY after launch there was no setup mode yet and the pick was dropped (passPlayers stayed 2). The count belongs to
+            // the LOCAL PLAY that is open ("menuLocal" came first), whatever setup was open before.
+            let players = message.hasPrefix("players|")
+            guard let mode = players ? (menuLocalMode ?? menuSetupMode) : menuSetupMode else { return }
             if session.haptics { UISelectionFeedbackGenerator().selectionChanged() }
             MenuSetup.set(mode, message)
             if let json = MenuSetup.json(mode) { menuCommand("menuSetupState", mode: json) }
@@ -315,6 +328,36 @@ final class HubSession {
 
     private func enter() {
         let wantPhone = !session.displayConnected
+        if let lost = tvLostAt {
+            if !wantPhone, phase == .live, loaded, let tv = SportsDisplays.shared.external {
+                // the TV is back: the same menu goes on there (no loading screen)
+                tvLostAt = nil
+                SportsDiagnostics.write(String(format: "hub: TV back after %.0f s, menu kept", Date().timeIntervalSince(lost)))
+                SportsRuntime.shared().attach(to: tv)
+                command("hubDisplay", mode: "tv")
+                startTimer(); syncMenuPhone(force: true); syncMenuParty(); updatePointer()
+                let launch = sessionID
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    guard let self, self.sessionID == launch, self.phase == .live, !self.onPhone else { return }
+                    self.reveal()
+                }
+                return
+            }
+            let waited = Date().timeIntervalSince(foregroundAt)
+            if phase == .live, wantPhone, waited < Self.tvGrace {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.tvGrace - waited + 0.1) { [weak self] in self?.evaluate() }
+                return
+            }
+            // no TV in time: the menu boots again on the phone
+            tvLostAt = nil
+            SportsDiagnostics.write("hub: TV did not come back, menu moves to the phone")
+            if !onPhone { endUnitySession(); phase = .off; loaded = false; station = nil; returnBay = nil; arriving = false }
+        }
+        // 11-25 (Adnan: "when someone airplays while in the menu, it shouldnt restart the app and make them do a loading screen again"):
+        // a TV connected under the running menu: its picture moves there as it is, with no reload (MoveHubDisplay in Unity)
+        if phase == .live, loaded, onPhone, !wantPhone, !arriving, let tv = SportsDisplays.shared.external {
+            moveToTV(tv); return
+        }
         // a TV was connected or went away: the plaza moves to the screen there is now (it boots again there)
         if phase != .off, phase != .failed, onPhone != wantPhone {
             SportsDiagnostics.write("hub moves to the \(wantPhone ? "phone" : "TV")")
@@ -362,6 +405,24 @@ final class HubSession {
             self.lastBootSignal = Date()   // (a cold Unity start blocked until now)
             self.startTimer()
             self.sendStart()
+        }
+    }
+
+    /// The live menu goes from the phone's own screen to the TV that just connected, without a new boot: Unity's view goes back to
+    /// its own window, its camera to the TV, and the TV's own window lifts once Unity has drawn there (hubDisplayReady).
+    private func moveToTV(_ tv: UIWindow) {
+        SportsDiagnostics.write("hub moves to the TV (no reload)")
+        onPhone = false; revealedOnPhone = false; menuPhoneSent = false
+        SportsDisplays.shared.endPhonePlaza()
+        SportsRuntime.shared().attach(to: tv)
+        command("hubDisplay", mode: "tv")
+        SportsDisplays.shared.phoneOrientationChanged()
+        syncMenuPhone(force: true); syncMenuParty(); updatePointer()
+        // (a TV that never shows a frame: the TV window lifts anyway, the menu still answers the phone)
+        let launch = sessionID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.sessionID == launch, self.phase == .live, !self.onPhone else { return }
+            self.reveal()
         }
     }
 
@@ -447,6 +508,10 @@ final class HubSession {
     func runtimeTaken(bay: String? = nil) {
         if let bay { returnBay = bay; bayLaunches += 1 }
         timer?.invalidate(); timer = nil; station = nil; endNearbyBrowse(); nearbyJoining = nil
+        // 11-27 (Adnan: "when one person finishes/leaves the game, their screen goes black and they have to reset the app"): the
+        // menu on a phone with no TV kept its window here (suspend() never ran: the phase was already .suspended), and the next
+        // menu reused it with Unity's view gone from it. Let it go now, as suspend() does, before the match attaches its own.
+        if onPhone { SportsDisplays.shared.endPhonePlaza(); revealedOnPhone = false }
         if phase != .off { phase = .suspended }
         loaded = false
     }
@@ -454,6 +519,14 @@ final class HubSession {
     /// The TV went away: the plaza on it is gone (it opens again on the phone).
     func displayLost() {
         guard !onPhone else { return }
+        // 11-25 (Adnan: "when someone slides out of the game on accident, it should pause it and let them come back for at least 15
+        // seconds or a short period of time before forcing a reset"): iOS takes the AirPlay screen away about a second after the app
+        // leaves the screen. The menu keeps running and waits for the TV (tvGrace after the app is back) instead of booting again.
+        if UIApplication.shared.applicationState != .active, phase == .live, loaded {
+            tvLostAt = Date(); timer?.invalidate(); timer = nil; endNearbyBrowse()
+            SportsDiagnostics.write("hub: TV gone while away, holding the menu for it")
+            return
+        }
         timer?.invalidate(); timer = nil; endNearbyBrowse()
         endUnitySession()
         phase = .off; loaded = false; station = nil; returnBay = nil; arriving = false
@@ -735,7 +808,7 @@ final class HubSession {
     private func lookFields(_ p: Player) -> [String: Any] {
         ["female": p.standardFemale, "skin": p.standardSkin, "skinHex": p.skinHex,
          "shirt": p.outfitHex("shirt") ?? "", "shorts": p.outfitHex("shorts") ?? "", "accent": p.outfitHex("accent") ?? "", "racket": p.outfitHex("racket") ?? "",
-         "back": p.backCarry.accessoryID]   // MENU HERO: the locker's back pick (HeroAccessories golf_bag | racket_back)
+         "back": p.backCarry.accessoryID, "hat": p.hat.accessoryID, "accessorySkin": p.equipped(.accessory, sport: .tennis).id]   // MENU HERO: the locker's back pick (HeroAccessories golf_bag | racket_back)
     }
 
     private func sendStart() {
@@ -752,6 +825,8 @@ final class HubSession {
         sendJSON(message)
     }
 
+    /// TVLinkMonitor's network check, for the menu's TV picture (a match gets it through SportsSession.command).
+    func sendTVNetwork(unstable: Bool) { command("tvNetwork", mode: unstable ? "unstable" : "steady") }
     private func command(_ action: String, mode: String? = nil, remote: String? = nil) {
         guard phase == .live, foreground else { return }
         var message: [String: Any] = ["version": 1, "session": sessionID, "action": action]
@@ -805,6 +880,8 @@ final class HubSession {
     /// Tests: the menu back on Home, nothing sent yet (no Unity in the simulator).
     func debugMenu(leader: Bool = true) { menuScreen = "home"; menuPartySent = ""; menuPhoneSent = false }
     func debugPartyTick() { partyTick() }
+    /// Tests: LOCAL PLAY open for this sport (the menu's players screen), hosting already done by the test.
+    func debugLocalPlay(_ sport: MultiplayerSport?) { localPlaySport = sport }
     /// Tests: the arrival fly-in finished (or never ran).
     func debugArrived() { arriving = false }
     /// Snapshots: sitting on an online bench (searching or not), no Game Center.
@@ -1091,6 +1168,38 @@ final class HubSession {
         }, onCancel: { [weak self] in self?.leaveStation() })
     }
     /// Leaving the nearby panel before a match: the game is no longer offered.
+    // 11-26 (casual-player run): two phones that both picked Local play within the same few seconds both hosted, and a hosting phone does
+    // not look for games, so each waited for the other for ever. A phone hosting with nobody in steps back after a random 5–9 s to look
+    // for 3 s (at most twice, early on, so a join code on screen stays put after that): one of the two finds the other's game and joins.
+    @ObservationIgnored private var hostAloneSince: Double?
+    @ObservationIgnored private var hostRelookAfter = 0.0
+    @ObservationIgnored private var hostRelooks = 0
+    static var maxHostRelooks = 2
+    static var relookRange: ClosedRange<Double> = 5...9
+    /// Stepped back from hosting for a moment to look: the panel keeps saying it waits for a friend.
+    private(set) var nearbyRelooking = false
+    private func relookTick(_ now: Double) {
+        if nearbyHosting || nearbyJoining != nil { nearbyRelooking = false }
+        if !nearbyHosting, nearbyLookingSince == nil, localPlayLookUntil == nil, station != Self.nearbyBay, localPlaySport == nil {
+            hostRelooks = 0; nearbyRelooking = false; hostAloneSince = nil; return
+        }
+        let someoneIn = partyService.lobby?.participants.contains { $0.id != partyService.localID && !$0.isGuest } ?? true
+        guard nearbyHosting, !someoneIn, castHosting == nil, hostRelooks < Self.maxHostRelooks else { hostAloneSince = nil; return }
+        guard let since = hostAloneSince else { hostAloneSince = now; hostRelookAfter = Double.random(in: Self.relookRange); return }
+        guard now - since >= hostRelookAfter else { return }
+        hostAloneSince = nil; hostRelooks += 1
+        SportsDiagnostics.write("nearby: hosting alone, looking again for a friend's game (\(hostRelooks) of \(Self.maxHostRelooks))")
+        if station == Self.nearbyBay {
+            stopHostingNearby(); nearbyRelooking = true
+            nearbyLookingSince = now; nearbyLookedFor = 0
+            nearbyBrowsing = true; nearbyBrowse(self, true)
+        } else if let sport = localPlaySport {
+            nearbyHosting = false
+            if partyService.lobby == nil || partyService.lobby?.phase == .lobby { partyService.leave("looking for a friend's game") }
+            nearbyRelooking = true
+            lookThenHostLocal(sport)
+        }
+    }
     private func stopHostingNearby() {
         castHosting = nil
         guard nearbyHosting else { return }
@@ -1099,10 +1208,14 @@ final class HubSession {
     }
     /// The banner's Join: close any station, and join that game (the match then starts on its own: the host's lobby readies
     /// this phone and starts as soon as it is in).
-    func joinNearby() {
-        guard let offer = nearbyOffer else { return }
-        // (tennis: the camera before the match starts by itself on both phones)
-        if permissions.cameraNeedsCard { permissions.requireCamera(then: { [weak self] in self?.joinNearby() }); return }
+    func joinNearby(_ specific: LocalMultiplayerTransport.DiscoveredLobby? = nil) {
+        guard let offer = specific ?? nearbyOffer else { return }
+        // (tennis: the camera before the match starts by itself on both phones; 11-26: only tennis, golf and bowling never use it)
+        if offer.sport == MultiplayerSport.tennis.rawValue, permissions.cameraNeedsCard {
+            // 11-27: the lobby that was found, not `specific` (nil from the banner and the first-match look): the camera prompt
+            // made the app inactive, which cleared the found lobbies, so the retry after Allow found nothing and the join was lost.
+            permissions.requireCamera(then: { [weak self] in self?.joinNearby(offer) }); return
+        }
         haptic()
         if station != nil || panelOpen { leaveStation() }
         nearbyIdentity()
@@ -1134,6 +1247,8 @@ final class HubSession {
     func nearbyTick() {
         let now = ProcessInfo.processInfo.systemUptime
         let dt = lastNearbyTick.map { min(1, max(0, now - $0)) } ?? 0; lastNearbyTick = now
+        twoPhoneTick(now)
+        relookTick(now)
         if nearbyLookingSince != nil { nearbyLookTick(dt); return }
         if station == Self.nearbyBay, nearbyHosting, partyService.localNetworkDenied, permissions.request == nil { nearbyRefused() }
         let want = wantsNearbyBrowse
@@ -1151,6 +1266,79 @@ final class HubSession {
         // the hosted game went (left, or its match ended and was left): nothing is hosted any more
         if nearbyHosting, partyService.lobby == nil, station != Self.nearbyBay, Self.castSport(station) == nil { nearbyHosting = false; castHosting = nil; localPlaySport = nil }
         localPlayTick()
+    }
+
+    // MARK: Two phones: who is the screen (11-25, Adnan: "a selection process in which phone is the controller vs screen. whoever
+    // initiates the game gets to choose. then there should be a button that lets them reset this and go back to normal")
+
+    /// The host's choice, in LOCAL PLAY with friends' phones in (no TV): every phone plays as usual, this phone is the screen, or a
+    /// friend's phone is.
+    enum ScreenChoice: Equatable { case eachPhone, thisPhone, friend(String) }
+    var screenChoice: ScreenChoice {
+        guard let lobby = partyService.lobby, let screen = lobby.castScreen else { return .eachPhone }
+        return screen.id == partyService.localID ? .thisPhone : .friend(screen.id)
+    }
+    /// Following a screen that moved to a friend's phone: its name, sport, and since when (this phone joins its screen game).
+    private(set) var screenFollowing: (name: String, sport: MultiplayerSport, since: Double)?
+    /// This phone moved the screen to a friend's: it starts the game and may end two-phone mode from its own phone.
+    private(set) var movedScreenAway = false
+    static let screenFollowSeconds = 15.0
+    /// Tests.
+    static var screenFollowSecondsOverride: Double?
+    func chooseScreen(_ choice: ScreenChoice) {
+        guard partyService.isOwner, let lobby = partyService.lobby, lobby.phase == .lobby else { return }
+        haptic()
+        do {
+            switch choice {
+            case .eachPhone: try partyService.setCastScreen(false)
+            case .thisPhone: try partyService.setCastScreen(true)
+            case .friend(let id): try partyService.moveScreen(to: id); movedScreenAway = true
+            }
+            notice = ""
+        } catch { notice = error.localizedDescription; toast(notice) }
+        SportsDiagnostics.write("two phones: screen \(choice)")
+    }
+    /// "Back to normal": two-phone mode ends. The screen phone (or the host choosing Each phone) carries on as a normal game; a
+    /// screen phone that a friend moved the game to ends it, and every phone is back on its menu.
+    func backToNormal() {
+        haptic()
+        movedScreenAway = false; screenFollowing = nil
+        if partyService.isOwner, localPlaySport != nil { try? partyService.setCastScreen(false); return }
+        if partyService.isOwner { leaveStation(); return }
+        try? partyService.requestEndCast()
+        partyService.leave("back to normal")
+    }
+    /// The player who set two-phone mode up starts the game from their phone.
+    func startFromController() { haptic(); try? partyService.requestCastStart() }
+    private func twoPhoneTick(_ now: Double) {
+        if let move = partyService.screenMove {
+            partyService.screenMove = nil
+            switch move {
+            case .become(let sport):
+                // a friend made this phone the screen: it hosts a screen game, the friends' phones follow and join it
+                partyService.leave("becoming the screen")
+                useCastScreen(sport)
+                toast("This phone is the screen now")
+            case .follow(let name, let sport):
+                if partyService.isOwner { stopLocalPlay() }
+                partyService.leave("following the screen")
+                screenFollowing = (name, sport, now)
+                notice = "Moving the game to \(name)'s phone…"
+            }
+        }
+        if let f = screenFollowing, partyService.lobby == nil, nearbyJoining == nil {
+            // the chosen phone's screen game: by its name, or the only screen game of that sport nearby (two phones may share a name)
+            let screens = partyService.discoveredLobbies.filter { $0.screen && $0.open && $0.sport == f.sport.rawValue }
+            if let offer = screens.first(where: { $0.name == f.name }) ?? (screens.count == 1 ? screens.first : nil) {
+                screenFollowing = nil; joinNearby(offer)
+            } else if now - f.since > (Self.screenFollowSecondsOverride ?? Self.screenFollowSeconds) {
+                screenFollowing = nil; movedScreenAway = false; notice = "Couldn't reach \(f.name)'s phone. Keep the phones close and try again."; toast(notice)
+            } else if !nearbyBrowsing { nearbyBrowsing = true; nearbyBrowse(self, true) }
+        }
+        if partyService.endCastRequested { partyService.endCastRequested = false; if castHosting != nil { leaveStation(); toast("Back to normal") } }
+        if partyService.startCastRequested { partyService.startCastRequested = false; if castHosting != nil, partyService.lobby?.canStart == true { startCastGame() } }
+        // the game began (or ended): the move is done
+        if session.active { movedScreenAway = false }
     }
 
     // MARK: LOCAL PLAY with friends' phones (golf and bowling): like nearby tennis, phones in the room are offered "Join …?"
@@ -1179,7 +1367,7 @@ final class HubSession {
     var wantsLocalPlay: MultiplayerSport? {
         guard foreground, phase == .live, wanted, !SportsSession.benchmark, menuScreen == "players" || menuScreen == "setup",
               let mode = menuLocalMode, let sport = Self.localPlaySport(mode), OnboardingFlow.shared.allows(mode),
-              nearbyJoining == nil, castHosting == nil, station != Self.nearbyBay, !partyService.searching, !partyService.localNetworkDenied else { return nil }
+              nearbyJoining == nil, castHosting == nil, screenFollowing == nil, station != Self.nearbyBay, !partyService.searching, !partyService.localNetworkDenied else { return nil }
         if localPlaySport == sport { return sport }
         if ProcessInfo.processInfo.systemUptime < localPlayRetryAt { return nil }   // (hosting just failed: try again in a moment)
         // (a party of one waiting on an invite gives way, as for nearby tennis; friends in a party, or someone else's lobby, do not)
@@ -1198,6 +1386,28 @@ final class HubSession {
         let me = partyService.lobby?.participants.first { $0.id == partyService.localID }?.name ?? menuPlayerName ?? "You"
         return [me] + friends.map(\.name)
     }
+    @ObservationIgnored private var localPlayLookUntil: Double?
+    /// The player said Not now to our Local Network card on this LOCAL PLAY screen: nothing is hosted until they come back to it.
+    @ObservationIgnored private var localPlayDeclined = false
+    /// LOCAL PLAY for golf or bowling with phones (11-26, like nearby tennis): the Local Network card the first time (no cold iOS prompt),
+    /// then a short look for a friend's game before hosting one.
+    private func beginLocalPlay(_ sport: MultiplayerSport) {
+        localPlaySport = sport; localPlayStartAt = nil
+        if localPlayDeclined { return }
+        guard permissions.localPlayAsked else {
+            permissions.requireLocalNetwork(then: { [weak self] in
+                guard let self, self.localPlaySport == sport else { return }
+                self.lookThenHostLocal(sport)
+            }, onCancel: { [weak self] in self?.localPlayDeclined = true })
+            return
+        }
+        lookThenHostLocal(sport)
+    }
+    private func lookThenHostLocal(_ sport: MultiplayerSport) {
+        localPlaySport = sport
+        localPlayLookUntil = ProcessInfo.processInfo.systemUptime + Self.nearbyLookSeconds
+        if !nearbyBrowsing { nearbyBrowsing = true; nearbyBrowse(self, true) }
+    }
     private func hostLocalPlay(_ sport: MultiplayerSport) {
         endNearbyBrowse()
         if partyService.isParty { ClubHub.shared.leaveParty() } else if partyService.lobby != nil { partyService.leave() }
@@ -1210,7 +1420,7 @@ final class HubSession {
     /// The menu left LOCAL PLAY (or its match began): nothing is offered any more. A match under way keeps its lobby.
     func stopLocalPlay() {
         guard localPlaySport != nil else { return }
-        localPlaySport = nil; localPlayStartAt = nil
+        localPlaySport = nil; localPlayStartAt = nil; localPlayLookUntil = nil; localPlayDeclined = false
         guard nearbyHosting else { return }
         nearbyHosting = false
         if partyService.lobby == nil || partyService.lobby?.phase == .lobby { partyService.leave("local play closed") }
@@ -1219,9 +1429,20 @@ final class HubSession {
         let want = wantsLocalPlay
         if want != localPlaySport {
             // (a START that is waiting on the friends keeps the game hosted until it begins)
-            if localPlayStartAt == nil || want != nil { stopLocalPlay(); if let want { hostLocalPlay(want) } }
+            if localPlayStartAt == nil || want != nil { stopLocalPlay(); if let want { beginLocalPlay(want) } }
         }
-        guard localPlaySport != nil else { return }
+        guard let sport = localPlaySport else { return }
+        // 11-26 (casual-player run): looking before hosting. A friend's game of this sport nearby is joined; after a moment with none,
+        // this phone hosts. So two friends who both pick LOCAL PLAY end up in one game, not two.
+        if let until = localPlayLookUntil, !nearbyHosting {
+            if let friend = partyService.discoveredLobbies.first(where: { $0.open && $0.sport == sport.rawValue && $0.players < 4 }) {
+                localPlayLookUntil = nil; localPlaySport = nil
+                SportsDiagnostics.write("local play \(sport.rawValue): joining \(friend.name)'s game")
+                joinNearby(friend); return
+            }
+            if ProcessInfo.processInfo.systemUptime >= until { localPlayLookUntil = nil; hostLocalPlay(sport) }
+            return
+        }
         // the TV's setup names the players as they join (and leave)
         let names = localPlayNames.joined(separator: "|")
         if names != localPlaySent, let mode = menuSetupMode, mode == menuLocalMode {
@@ -1296,8 +1517,12 @@ final class HubSession {
             // back from a match the menu opens on Home (the start said so): the flag has done its work
             returnBay = nil; menuPartySent = ""; menuTutorialSent = ""; menuCoachSent = ""; syncMenuParty(); syncTutorial(); syncCoach(); updatePointer(); syncDaily()
             if !wanted { suspend() } else if fresh { arrive() } else { reveal() }
+        case "hubDisplayReady": SportsDiagnostics.write("hub on the TV after a move"); reveal()
         case "hubPose": lastPose = message; sendPresence()
         case "emoteResult": notice = message
+        case "tvLink": TVLinkMonitor.shared.receive(message)
+        case "perfStep": SportsDiagnostics.write("perf step \(message)")
+        case "perfFloor": SportsDiagnostics.write("perf FLOOR \(message)")
         case "error": if phase == .booting { fail(message) } else { notice = message }
         default: if type.hasPrefix("menu") { handleMenu(type, message) }
         }

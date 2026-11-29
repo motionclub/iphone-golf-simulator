@@ -39,9 +39,11 @@ namespace GolfArcade.Game
             GolfArcade.UI.OffscreenSize.Override = new Vector2Int(width, height);
             foreach (var card in Object.FindObjectsByType<GolfArcade.UI.HoleOutCard>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) card.RefreshLayout();
             foreach (var cover in Object.FindObjectsByType<GolfArcade.UI.HoleLoadingCover>(FindObjectsInactive.Exclude, FindObjectsSortMode.None)) cover.RefreshLayout();
+            var scorebooks = Object.FindObjectsByType<GolfArcade.UI.RoundCardFit>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
             try
             {
                 Canvas.ForceUpdateCanvases();
+                foreach (var scorebook in scorebooks) scorebook.Apply();
                 foreach (var c in cameras)
                 {
                     var previous = c.targetTexture;
@@ -59,6 +61,7 @@ namespace GolfArcade.Game
                     state.canvas.planeDistance = state.distance;
                 }
                 Canvas.ForceUpdateCanvases();
+                foreach (var scorebook in scorebooks) scorebook.Apply();
             }
 
             var tex = new Texture2D(width, height, TextureFormat.RGB24, false);

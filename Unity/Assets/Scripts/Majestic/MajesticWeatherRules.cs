@@ -124,6 +124,8 @@ namespace GolfArcade.Majestic
                     k.FogTint = new Color(.86f, .87f, .86f); k.FogTintShare = .55f; k.FogGlowStrength = .45f; k.SunDim = .1f; k.Aerial = .08f;
                     break;
             }
+            if (WeatherRealism.V2 && !tennis) Realistic(ref k, w, family);
+            if (WeatherRealism.NoFog) { k.FogDensity = 0; k.FogGlowStrength = 0; k.Aerial = Mathf.Max(k.Aerial, .75f); }
             if (tennis)
             {
                 // the court is the gameplay: fog stays a haze over the far stands, cover stays off the lines (see _MajClear)
@@ -131,6 +133,53 @@ namespace GolfArcade.Majestic
                 if (w == Weather.Fog) k.StormWall = 0;   // smoke / sea fog over a court: no cloud deck overhead (reads as a ceiling)
             }
             return k;
+        }
+
+        /// map-polish weather 11-24: the light under real weather (golf). An overcast deck takes the sun almost away and
+        /// softens every shadow, while the bright grey sky lifts the shade; a storm is darker still and cooler; rain soaks
+        /// the ground right through. Gusty: broken cloud racing, its shadows sweeping the land, grass and sea whipped up.
+        /// "Fog" is drawn as a low overcast now (no fog in the game).
+        static void Realistic(ref WeatherLook k, Weather w, Sky family)
+        {
+            switch (w)
+            {
+                case Weather.Gusty:
+                    k.Cloud = .35f; k.CloudShadows = .5f; k.GrassWaves = 1.6f; k.Wind = 1; k.Gust = 1; k.Aerial = 1; k.Shafts = .5f;   // god rays through the broken cloud
+                    if (family == Sky.Rain) k.Whitecaps = .6f;
+                    break;
+                case Weather.Rain when family == Sky.Snow:
+                    k.SunDim = .45f; k.AmbientDim = -.2f; k.Cover = .7f; k.Wind = .35f; k.SkyExposure = .78f;
+                    break;
+                case Weather.Storm when family == Sky.Snow:
+                    k.SunDim = .65f; k.AmbientDim = -.1f; k.Cover = .9f;
+                    break;
+                case Weather.Fog when family == Sky.Snow:
+                    k.SunDim = .5f; k.AmbientDim = -.25f; k.Cloud = .7f; k.StormWall = 0;
+                    break;
+                case Weather.Rain when family == Sky.Ash:
+                    k.SunDim = .5f; k.AmbientDim = -.1f; k.SunTint = new Color(1f, .82f, .68f); k.AmbientTint = new Color(1.06f, .94f, .9f);
+                    k.Cover = .16f; k.CoverColor = new Color(.24f, .23f, .22f);   // fine dark ash: a dulling, not a white speckle
+                    break;
+                case Weather.Storm when family == Sky.Ash:
+                    k.SunDim = .6f; k.AmbientDim = 0; k.SunTint = new Color(1f, .76f, .58f); k.AmbientTint = new Color(1.1f, .92f, .86f);
+                    k.Cover = .22f; k.CoverColor = new Color(.22f, .21f, .2f);
+                    break;
+                case Weather.Fog when family == Sky.Ash:
+                    k.SunDim = .45f; k.AmbientDim = -.15f; k.Cloud = .65f;
+                    break;
+                case Weather.Rain:
+                    k.SunDim = .62f; k.SunTint = new Color(.86f, .9f, .98f); k.AmbientDim = -.3f; k.AmbientTint = new Color(.93f, .97f, 1.04f);
+                    k.Wet = .95f; k.Puddles = .55f; k.CloudShadows = 0; k.StormWall = 0;   // steady rain: no distant shafts
+                    break;
+                case Weather.Storm:
+                    k.SunDim = .8f; k.SunTint = new Color(.82f, .87f, .97f); k.AmbientDim = -.08f; k.AmbientTint = new Color(.86f, .91f, 1.04f);
+                    k.Wet = 1; k.Puddles = .68f; k.Shafts = 0; k.StormWall = 1;
+                    break;
+                case Weather.Fog:   // overcast
+                    k.Cloud = .7f; k.SunDim = .55f; k.SunTint = new Color(.92f, .94f, .98f); k.AmbientDim = -.32f; k.AmbientTint = new Color(.95f, .97f, 1.02f);
+                    k.Wet = .3f; k.Puddles = .08f; k.Wind = .1f; k.Gust = 0; k.StormWall = 0; k.FogDensity = 0; k.FogGlowStrength = 0; k.SkyExposure = .66f;
+                    break;
+            }
         }
 
         /// The biome's weather family for a place. Golf uses Weathers.SkyOf(hole) (holes 10 and 16 draw ash once

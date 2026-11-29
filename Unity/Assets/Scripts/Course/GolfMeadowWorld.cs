@@ -16,8 +16,12 @@ namespace GolfArcade.Course
             float fade = Mathf.SmoothStep(0,1,Mathf.InverseLerp(edge+45,edge+180,distance));
             float seed = hole.Number*17.9f;
             float broad = Mathf.PerlinNoise(x*.0028f+seed,z*.0028f+7)*.64f + Mathf.PerlinNoise(x*.007f+31,z*.007f+seed)*.36f;
-            return -.035f + fade*(5 + Mathf.Max(0,broad-.17f)*65);
+            // map-polish meadow 11-24: max(0, x) left a crease along every line where the noise crossed .17; a soft max
+            // (realism only) rolls the hills smoothly from the flat base instead
+            float lift = GolfHoleRealism.Enabled ? SoftMax(broad-.17f, .05f) : Mathf.Max(0,broad-.17f);
+            return -.035f + fade*(5 + lift*65);
         }
+        static float SoftMax(float x, float k) => .5f * (x + Mathf.Sqrt(x * x + k * k));
         public static void Apply(GameObject root, Hole hole)
         {
             if(hole.Number<1||hole.Number>3||root.GetComponent<GolfMeadowWorld>())return;

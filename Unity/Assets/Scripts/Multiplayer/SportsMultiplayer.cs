@@ -122,7 +122,8 @@ namespace GolfArcade.Multiplayer {
             if(IsHost) {
                 if(tennis!=null){tennis.State.paused=suspended.Count>0;tennis.Step(Time.unscaledDeltaTime);TennisState=tennis.State;}
                 // an away golfer no longer holds everyone up: their turns pass (NetworkGolfRound.AwayTurnPassSeconds) until they are back
-                if(golf!=null){golf.State.paused=false;golf.SetAway(suspended.SelectMany(Configuration.SeatsOn));golf.Step(Time.unscaledDeltaTime);GolfState=golf.State;}
+                // (11-28: a Local Play game someone paused holds the round, turns and all, until they are back)
+                if(golf!=null){golf.State.paused=NativeSportsSession.PartyHold;golf.SetAway(NativeSportsSession.PartyHold?(System.Collections.Generic.IEnumerable<int>)Array.Empty<int>():suspended.SelectMany(Configuration.SeatsOn));golf.Step(Time.unscaledDeltaTime);GolfState=golf.State;}
                 // (phone casting: the players' phones draw nothing, so golf goes slower to them, and at once when the round moves on)
                 bool castGolf=golf!=null&&Configuration.HasCastScreen;
                 bool moved=castGolf&&(golf.State.phase!=sentPhase||golf.State.turn!=sentTurn||golf.State.shotID!=sentShot||golf.State.hole!=sentHole);

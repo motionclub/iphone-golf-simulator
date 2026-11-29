@@ -49,7 +49,8 @@ enum LockerTV {
             title = "Accessories"
             if sport == "tennis" { blocks.append(colours("racket", "RACKET COLOUR", p)) }
             if sport == "golf" { blocks.append(colours("racket", "CLUB COLOUR", p)) }
-            blocks.append(words("back", "ON YOUR BACK", [("racket", "Racket"), ("bag", "Golf bag")], on: p.backCarry == .racket ? "racket" : "bag"))
+            blocks.append(words("hat", "HAT", HatChoice.allCases.map { ($0.rawValue, $0.title) }, on: p.hat.rawValue))
+            blocks.append(words("back", "ON YOUR BACK", [("racket", "Racket"), ("bag", "Golf bag"), ("none", "None")], on: p.backCarry.rawValue))
         case "body":
             title = "Body"
             let nearest = LockerColor.skinPresets.indices.min { abs(LockerColor.skinPresets[$0] - p.skinT) < abs(LockerColor.skinPresets[$1] - p.skinT) } ?? 0
@@ -87,7 +88,8 @@ enum LockerTV {
             p.setSkin(LockerColor.skinPresets[i])
         case "body": p.standardFemale = value == "girl"
         case "hand": p.handedness = value == "left" ? .left : .right
-        case "back": p.backCarry = value == "bag" ? .bag : .racket
+        case "back": p.backCarry = BackCarry(rawValue: value) ?? .bag
+        case "hat": p.hat = HatChoice(rawValue: value) ?? .sport
         case "slot": emoteSlot = min(max(0, Int(value) ?? 0), 2); return
         case "emote": p.equipEmote(value, slot: min(max(0, emoteSlot), 2))
         default: return

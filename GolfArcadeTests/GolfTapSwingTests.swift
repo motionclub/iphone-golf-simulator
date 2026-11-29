@@ -112,6 +112,11 @@ final class GolfLookSlideTests: XCTestCase {
         XCTAssertEqual(GolfLookSlide.axis(translation: CGSize(width: 20, height: -5)), .aim)
         XCTAssertEqual(GolfLookSlide.axis(translation: CGSize(width: 14, height: -14)), .aim, "a diagonal is aim")
     }
+    func testAThumbsSlideUpThatDriftsSidewaysStillFliesUp() {
+        // 11-24, Adnan: "make sure its easy to fly up with the trackpad"
+        XCTAssertEqual(GolfLookSlide.axis(translation: CGSize(width: 9, height: -14)), .look)
+        XCTAssertEqual(GolfLookSlide.axis(translation: CGSize(width: -10, height: -13)), .look)
+    }
     func testTooShortIsUndecided() {
         XCTAssertNil(GolfLookSlide.axis(translation: CGSize(width: 0, height: -10)))
     }

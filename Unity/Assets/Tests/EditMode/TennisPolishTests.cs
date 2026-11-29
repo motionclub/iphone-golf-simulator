@@ -168,7 +168,9 @@ public class TennisPolishTests
     [Test] public void QualityTierFollowsTheChip()
     {
         Assert.AreEqual(TennisQuality.Tier.Standard, TennisQuality.ForModel("iPhone15,4")); // iPhone 15, A16
-        Assert.AreEqual(TennisQuality.Tier.High, TennisQuality.ForModel("iPhone16,1"));     // 15 Pro
+        // 11-26: the A17 Pro has 55 % of the A19 Pro's GPU, and the 17 Pro Max needs nearly all of its own for bowling at the full effects
+        Assert.AreEqual(TennisQuality.Tier.Standard, TennisQuality.ForModel("iPhone16,1"));  // 15 Pro
+        Assert.AreEqual(TennisQuality.Tier.High, TennisQuality.ForModel("iPhone17,1"));      // 16 Pro
         Assert.AreEqual(TennisQuality.Tier.High, TennisQuality.ForModel("iPhone18,2"));     // 17 Pro Max
         Assert.AreEqual(TennisQuality.Tier.Low, TennisQuality.ForModel("iPhone13,2"));
         foreach (var tier in new[] { TennisQuality.Tier.Standard, TennisQuality.Tier.High })

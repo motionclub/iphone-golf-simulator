@@ -122,7 +122,12 @@ struct MenuTouchPad: View {
                         .onEnded { v in touch(v.location, in: g.size, down: false) })
                 if !hub.revealedOnPhone {
                     // (the 1280×720 loading card, fitted into whichever way the phone is held)
-                    ZStack { Club.ink; HubLoadingScreen(hub: hub).frame(width: 1280, height: 720).scaleEffect(min(g.size.width / 1280, g.size.height / 720)) }
+                    // (upright: its own layout at the screen's size, edge to edge; sideways: the 1280×720 card fitted)
+                    ZStack {
+                        Club.ink
+                        if g.size.height > g.size.width { HubLoadingScreen(hub: hub, upright: g.size) }
+                        else { HubLoadingScreen(hub: hub).frame(width: 1280, height: 720).scaleEffect(min(g.size.width / 1280, g.size.height / 720)) }
+                    }
                         .frame(width: g.size.width, height: g.size.height).clipped().allowsHitTesting(false)
                 }
                 // no TV yet: the menu plays on this phone, and one tap shows how to put it on a TV (bottom right, level with SELECT)
@@ -153,21 +158,27 @@ struct MenuTouchPad: View {
 struct MenuArrowPad: View {
     let move: (String) -> Void
     var body: some View {
-        let cell: CGFloat = 92, gap: CGFloat = 8
-        ZStack {
-            arrow("arrowtriangle.up.fill", "up").offset(y: -(cell + gap))
-            arrow("arrowtriangle.left.fill", "left").offset(x: -(cell + gap))
-            arrow("arrowtriangle.right.fill", "right").offset(x: cell + gap)
-            arrow("arrowtriangle.down.fill", "down").offset(y: cell + gap)
-            Circle().strokeBorder(.white.opacity(0.14), style: StrokeStyle(lineWidth: 2, dash: [4, 5])).frame(width: 60, height: 60)
+        // 11-26 (casual-player run): the plus was a fixed 292 pt and ran over SELECT on an iPhone SE. Its cells now fit the room it gets
+        // (92 pt at most, as before; never under 56).
+        GeometryReader { g in
+            let gap: CGFloat = 8
+            let cell = max(56, min(92, (min(g.size.width, g.size.height) - gap * 2) / 3))
+            ZStack {
+                arrow("arrowtriangle.up.fill", "up", cell).offset(y: -(cell + gap))
+                arrow("arrowtriangle.left.fill", "left", cell).offset(x: -(cell + gap))
+                arrow("arrowtriangle.right.fill", "right", cell).offset(x: cell + gap)
+                arrow("arrowtriangle.down.fill", "down", cell).offset(y: cell + gap)
+                Circle().strokeBorder(.white.opacity(0.14), style: StrokeStyle(lineWidth: 2, dash: [4, 5])).frame(width: cell * 0.65, height: cell * 0.65)
+            }
+            .frame(width: cell * 3 + gap * 2, height: cell * 3 + gap * 2)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: cell * 3 + gap * 2, height: cell * 3 + gap * 2)
     }
-    private func arrow(_ icon: String, _ direction: String) -> some View {
+    private func arrow(_ icon: String, _ direction: String, _ cell: CGFloat) -> some View {
         MenuRepeatButton(action: { move(direction) }) { pressed in
-            Image(systemName: icon).font(.system(size: 32, weight: .bold))
+            Image(systemName: icon).font(.system(size: cell * 0.35, weight: .bold))
                 .foregroundStyle(pressed ? MotionBrand.navyInk : .white)
-                .frame(width: 92, height: 92)
+                .frame(width: cell, height: cell)
                 .background(pressed ? MotionBrand.gold : .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(pressed ? MotionBrand.gold : .white.opacity(0.22), lineWidth: 2.5))
                 .scaleEffect(pressed ? 0.95 : 1)

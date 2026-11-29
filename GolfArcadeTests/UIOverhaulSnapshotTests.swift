@@ -116,6 +116,38 @@ final class UIOverhaulSnapshotTests: XCTestCase {
         }
     }
 
+    /// 11-24, Adnan: the phone with no TV loads sideways ("include this for loading screens as well")
+    func testPhoneLoadingSideways() async throws {
+        let s = SportsSession.shared, menu = TennisMenu.shared
+        let saved = (s.sport, s.golfCourse)
+        defer { s.sport = saved.0; s.golfCourse = saved.1; s.loading.cancel() }
+        for (sport, venue) in [("golf", "cliffside"), ("bowling", "beachcourt")] {
+            s.sport = sport; if sport == "golf" { s.golfCourse = venue } else { s.bowlingVenue = venue }
+            menu.debugShow(.loading, launch: MenuLaunch(sport: sport == "golf" ? .golf : .tennis, mode: sport == "golf" ? .round : .exhibition))
+            let start = LoadingModel.clockNow
+            s.loading.begin(now: start); s.loading.reach(0.55)
+            s.loading.tick(now: start.addingTimeInterval(LoadingModel.firstTipDelay + 0.1))
+            try await save(SidewaysAwareLoading(menu: menu), "loading-sideways-\(sport)", size: CGSize(width: 874, height: 402))
+            s.loading.cancel()
+        }
+    }
+
+    /// 11-24, Adnan: "it needs to show the direction of the wind on the trackpad": both golf pads with a 9 mph crosswind.
+    func testGolfPadWindSnapshots() async throws {
+        let s = SportsSession.shared
+        let saved = (s.sport, s.golfCourse, s.ready, s.paused, s.setupStage)
+        defer { s.sport = saved.0; s.golfCourse = saved.1; s.ready = saved.2; s.paused = saved.3; s.setupStage = saved.4; s.debugPhonePlay(false) }
+        s.sport = "golf"; s.golfCourse = "cliffside"; s.ready = true; s.paused = false; s.setupStage = .playing
+        var r = GolfControllerReading.waiting
+        r.hole = 9; r.name = "Hole 9"; r.par = 4; r.yards = 388; r.wind = 9; r.windDegrees = 70; r.aimDegrees = 8
+        r.clubIndex = 0; r.clubName = "Driver"; r.clubYards = 240
+        s.golfController = r; s.golfPhase = "Aim"; s.golfShotReady = true
+        s.debugPhonePlay(false)
+        try await save(GolfPhoneController(session: s), "golf-pad-wind-tv")
+        s.debugPhonePlay(true)
+        try await save(GolfPhoneController(session: s), "golf-pad-wind-handheld")
+    }
+
     private func save<V: View>(_ view: V, _ name: String, size: CGSize = CGSize(width: 402, height: 874)) async throws {
         let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["UO_SNAP_DIR"] ?? NSTemporaryDirectory() + "ui-overhaul", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

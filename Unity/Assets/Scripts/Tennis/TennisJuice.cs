@@ -173,7 +173,11 @@ namespace GolfArcade.Tennis
         void Update()
         {
             float udt = Udt; clock += udt;
-            bool appPaused = Time.timeScale == 0 && !ownsTimeScale;
+            // 11-27: a slow-motion beat running when the game was paused used to own the clock, so it set it back to its own speed
+            // (then to 1) and play went on behind the pause menu. A pause on this phone (not online, where the match goes on) wins.
+            bool sessionPaused = GolfArcade.Game.NativeSportsSession.PauseReason != null && !GolfArcade.Multiplayer.SportsMultiplayer.Active;
+            if (sessionPaused && ownsTimeScale) { ownsTimeScale = false; slowFor = 0; Time.timeScale = 0; }
+            bool appPaused = sessionPaused || Time.timeScale == 0 && !ownsTimeScale;
             if (!appPaused)
             {
                 if (shot != Shot.None) shotT += udt;

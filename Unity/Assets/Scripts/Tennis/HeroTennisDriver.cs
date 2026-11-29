@@ -882,6 +882,7 @@ namespace GolfArcade.Tennis
             transform.localRotation = Quaternion.Euler(0, walkYaw, 0);
             SmoothRoot(dt);
             graph.Evaluate(0);
+            HeroFingerRig.Apply(matchLook);   // NATURAL FINGERS 11-23: her finger joints (the clips key the old ones)
             inertia?.Apply(dt);
             PostProcess(swinging);
             if (!LocomotionOwnsFeet()) LockFeet(dt); else ReleaseFeet(dt);
@@ -1348,6 +1349,7 @@ namespace GolfArcade.Tennis
                 mixer.SetInputWeight(k, weight[k]); playables[k].SetTime(k == (int)c ? t : 0);
             }
             graph.Evaluate(0);
+            HeroFingerRig.Apply(matchLook);
             State = c + " sampled";
             ApplyOpenForehandClearance(c, t, 1);
             ApplyServeWrist(c, t);

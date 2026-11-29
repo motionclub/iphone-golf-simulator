@@ -3,6 +3,10 @@ Properties {
  _Metallic("Metal",Range(0,1))=0
  _Smoothness("Smoothness",Range(0,1))=.2
  _Detail("Rock detail",Range(0,1))=0
+ _RockColour("Rock colour from the scan (map-polish 11-23)",Range(0,1))=0
+ _RockTint("Scan tint",Color)=(1,1,1,1)
+ _Retone("Natural re-tone of the painted colour (map-polish 11-23)",Range(0,1))=0
+ _RetoneColor("Natural colour",Color)=(1,1,1,1)
  _Leaf("Leaf transmission",Range(0,1))=0
  _Cull("Cull",Float)=2
  _RockMap("Rock color",2D)="white"{}
@@ -15,7 +19,7 @@ SubShader {
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
  CBUFFER_START(UnityPerMaterial)
- half _Metallic,_Smoothness,_Detail,_Leaf,_Cull;
+ half _Metallic,_Smoothness,_Detail,_Leaf,_Cull,_RockColour,_Retone;half4 _RockTint,_RetoneColor;
  CBUFFER_END
  TEXTURE2D(_RockMap);SAMPLER(sampler_RockMap);
  TEXTURE2D(_RockNormal);SAMPLER(sampler_RockNormal);
@@ -37,11 +41,14 @@ SubShader {
  half4 frag(V i, FRONT_FACE_TYPE face:FRONT_FACE_SEMANTIC):SV_Target {
   half3 n=normalize(i.n)*IS_FRONT_VFACE(face,1,-1);
   half3 color=SRGBToLinear(i.c.rgb);
+  // keep the painted light/shade variation, replace the cartoon hue with a measured natural one
+  if(_Retone>.001h){half l=dot(color,half3(.2126h,.7152h,.0722h));color=lerp(color,_RetoneColor.rgb*(.45h+l*2.2h),_Retone);}
   if(_Detail>.1h) {
    half3 weights=pow(abs(n),4);weights/=max(dot(weights,1),.001);
    float3 p=i.w*.18;
    half3 detail=SAMPLE_TEXTURE2D(_RockMap,sampler_RockMap,p.zy).rgb*weights.x+SAMPLE_TEXTURE2D(_RockMap,sampler_RockMap,p.xz).rgb*weights.y+SAMPLE_TEXTURE2D(_RockMap,sampler_RockMap,p.xy).rgb*weights.z;
    half value=dot(detail,half3(.2126,.7152,.0722));color*=lerp(1,clamp(.72+value*2.4,.60,1.25),_Detail);
+   color=lerp(color,detail*_RockTint.rgb,_RockColour);   // the scan's real stone colour instead of the cream vertex paint
    half3 nx=UnpackNormal(SAMPLE_TEXTURE2D(_RockNormal,sampler_RockNormal,p.zy));
    half3 ny=UnpackNormal(SAMPLE_TEXTURE2D(_RockNormal,sampler_RockNormal,p.xz));
    half3 nz=UnpackNormal(SAMPLE_TEXTURE2D(_RockNormal,sampler_RockNormal,p.xy));

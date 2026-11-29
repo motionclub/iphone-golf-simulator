@@ -403,10 +403,10 @@ public class TennisMatchTests
         }
         float perfect = TennisRules.AssistedHit(0, 1, 1, .6f, 1).Speed, scrappy = TennisRules.AssistedHit(.3f, 1, 1, .6f, 1).Speed;
         Assert.Greater(perfect, scrappy * 1.4f, "a perfect hit is a different shot from a mistimed one");   // 1.6x until 2026-11-11 (flat ball: TennisFlightTests)
-        // Swinging harder barely matters next to timing.
+        // 11-28: swinging harder is a real choice (faster, deeper, onto the lines, and out if mistimed), still less than timing.
         float soft = TennisRules.TimingPace(.9f, .1f, 1), hard = TennisRules.TimingPace(.9f, 1f, 1);
-        Assert.Less(hard / soft, 1.12f);
-        Assert.Greater(TennisRules.TimingPace(1, .1f, 1), TennisRules.TimingPace(.6f, 1, 1), "on time and soft beats late and hard");
+        Assert.Greater(hard / soft, 1.15f); Assert.Less(hard / soft, 1.3f);
+        Assert.Greater(TennisRules.TimingPace(1, .1f, 1), TennisRules.TimingPace(.3f, 1, 1), "on time and soft beats late and hard");   // .6 until 11-28 (PowerPace)
         // A mistimed ball still connects: a physical contact is never graded a miss.
         Assert.AreNotEqual(Timing.Missed, TennisRules.Grade(TennisRules.AssistedHit(TennisRules.ContactTimingWindow, 1, 1, .5f, 1).Quality));
     }
@@ -446,14 +446,17 @@ public class TennisMatchTests
             var hard = TennisRules.SwingPlacement(aim, .9f, 0, 0, 1f);
             float gap = aim == 0 ? .8f : .2f;   // straight spans the service line to the baseline; a side lane only about a metre
             Assert.Less(soft.z, medium.z - gap, $"aim {aim}"); Assert.Less(medium.z, hard.z - gap, $"aim {aim}");
-            Assert.AreEqual(TennisRules.SwingPlacement(aim, .9f, 0, 0).z, hard.z, .01f, "a hard swing reaches the lane's full depth");
-            Assert.AreEqual(soft.x, hard.x, .01f, "power changes depth only, never the side");
+            Assert.GreaterOrEqual(hard.z, TennisRules.SwingPlacement(aim, .9f, 0, 0).z - .01f, "a hard swing reaches the lane's full depth");
+            // 11-28: a hard swing on a side lane goes closer to the line, the same side (it used to change depth only)
+            Assert.AreEqual(Mathf.Sign(soft.x), Mathf.Sign(hard.x)); Assert.GreaterOrEqual(Mathf.Abs(hard.x), Mathf.Abs(soft.x) - .01f, "power never pulls the ball off its side");
             Assert.Greater(soft.z, TennisRules.ServiceLine, "a soft clean swing still clears the service line");
             // Same swing, same spot: nothing random once the scatter is zero.
             Assert.AreEqual(medium, TennisRules.SwingPlacement(aim, .9f, 0, 0, .6f));
             foreach (float power in new[] { 0f, .3f, .6f, .9f, 1f })
                 foreach (float quality in new[] { .02f, .5f, 1f })
-                    Assert.IsTrue(TennisRules.BounceIsIn(TennisRules.SwingPlacement(aim, quality, 0, 0, power)), $"aim {aim} q {quality} p {power}");
+                    // 11-28: in, unless a hard swing (past RiskFrom) was not timed (TennisRules.RiskPush: that one may go out)
+                    if (power <= TennisRules.RiskFrom || quality >= TennisRules.RiskQuality)
+                        Assert.IsTrue(TennisRules.BounceIsIn(TennisRules.SwingPlacement(aim, quality, 0, 0, power)), $"aim {aim} q {quality} p {power}");
         }
     }
 
@@ -491,7 +494,8 @@ public class TennisMatchTests
         float clean = TennisRules.ShotSpeed(.95f, .5f, 1), poor = TennisRules.ShotSpeed(.35f, .5f, 1);
         Assert.Greater(clean, poor * 1.2f, "a clean strike must be much faster than a poor one");   // 1.4x until 2026-11-11: a flat ball cannot also be a slow one, so a poor contact now gives up less pace in the air and more depth (TennisFlightTests)
         float hard = TennisRules.ShotSpeed(.5f, 1, 1), soft = TennisRules.ShotSpeed(.5f, .1f, 1);
-        Assert.Less(hard - soft, 3.5f, "swinging harder only nudges the pace");
+        Assert.Less(hard - soft, 4.5f, "swinging harder is a pace choice, but timing matters more");   // 3.5 until 11-28 (rally skill gap: PowerPace)
+        Assert.Greater(hard - soft, 2.5f, "a hard swing is faster (11-28)");
     }
 
     [Test] public void CleanContactOpensTheLinesAndDepth()

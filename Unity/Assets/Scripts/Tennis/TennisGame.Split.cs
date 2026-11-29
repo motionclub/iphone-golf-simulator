@@ -63,6 +63,23 @@ namespace GolfArcade.Tennis {
                 rect.sizeDelta = new Vector2(360, 40); rect.anchoredPosition = new Vector2(0, 24);
                 splitNames[i] = text;
             }
+            // 11-27: the right half is the other player's view and gets its own HUD (score from their side, their calls), as a
+            // single-phone versus split does. Before, only the left half (the TV phone's player) had a scoreboard.
+            rightCanvas = new GameObject("Tennis HUD (seat 1)").AddComponent<Canvas>(); rightCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var rightScaler = rightCanvas.gameObject.AddComponent<CanvasScaler>(); rightScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; rightScaler.referenceResolution = new Vector2(1280, 720);
+            rightCanvas.targetDisplay = main.targetDisplay;
+            rightHud = rightCanvas.gameObject.AddComponent<TennisHud>(); rightHud.Build(rightCanvas);
+            rightHud.PlayerName = nameRight?.ToUpperInvariant() ?? ""; rightHud.OpponentName = nameLeft?.ToUpperInvariant() ?? "";
+            rightHud.MatchVisible = false;
+        }
+
+        /// The right half's HUD on a shared TV: hidden while one full-screen camera plays an intro, else the score from seat 1's side.
+        void ShowSplitHud(bool split) {
+            if (!rightHud) return;
+            if (hud) hud.ConfineTo(0, split ? .5f : 1);
+            rightHud.ConfineTo(.5f, 1);
+            rightHud.MatchVisible = split;
+            if (split) rightHud.RefreshAs(match.Mirrored(), SecondServe, 0, ScoreOnlyText, Flow == Phase.Rally ? RallyShots : 0);
         }
 
         // ---------------------------------------------------------------- VERSUS on one TV
@@ -156,6 +173,7 @@ namespace GolfArcade.Tennis {
                 if (splitCamera.enabled) splitCamera.enabled = false;
                 if (splitMarks.activeSelf) splitMarks.SetActive(false);
                 main.rect = new Rect(0, 0, 1, 1); main.aspect = splitDisplayAspect;
+                ShowSplitHud(false);
                 UpdateCamera(false);
                 return;
             }
@@ -163,6 +181,7 @@ namespace GolfArcade.Tennis {
             if (!splitCamera.enabled) { splitCamera.enabled = true; splitMarks.SetActive(true); splitFramed = false; cameraFramed = false; }
             main.rect = new Rect(0, 0, .5f, 1); main.aspect = half;
             splitCamera.rect = new Rect(.5f, 0, .5f, 1); splitCamera.aspect = half;
+            ShowSplitHud(true);
             if (ElevatedCamera) {
                 Place(main, TennisSplitCamera.For(0, half)); Place(splitCamera, TennisSplitCamera.For(1, half));
             } else {

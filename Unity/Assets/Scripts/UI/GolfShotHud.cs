@@ -469,7 +469,7 @@ namespace GolfArcade.UI
             wind.text=calm?"Calm":$"{mph:F0} mph";
             windArrow.anchoredPosition=new Vector2(InfoWidth-24-wind.preferredWidth-22,-129);
         }
-        public void SetFlight(bool on){flight=on;clubRoot.gameObject.SetActive(!on);meterRoot.gameObject.SetActive(!on);lieRoot.gameObject.SetActive(!on&&lieSet);contact.transform.parent.gameObject.SetActive(on);PlaceBelowLie();}
+        public void SetFlight(bool on){flight=on;clubRoot.gameObject.SetActive(!on);meterRoot.gameObject.SetActive(!on);lieRoot.gameObject.SetActive(!on&&lieSet);contact.transform.parent.gameObject.SetActive(false);/* 11-25 (Adnan: two contact readouts; keep the result panel's and the PERFECT! stamp, not this old top pill) */PlaceBelowLie();}
 
         /// The ball's lie, before the shot: its name on a swatch of it, and what it costs the club in hand — the distance it
         /// keeps (CourseLies.PowerFactor) and whether it costs accuracy (CourseLies.Scatter).

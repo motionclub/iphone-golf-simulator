@@ -1,3 +1,4 @@
+using MotionSports.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -10,7 +11,8 @@ namespace GolfArcade.UI
     {
         /// How big it pops, against its full size (smaller on the phone than on the big screen).
         public float Size = 1f;
-        RectTransform root, pill;
+        RectTransform root, card;
+        Image face, accent;
         Text word, shape;
         CanvasGroup group;
         float shownAt = -99f;
@@ -22,30 +24,34 @@ namespace GolfArcade.UI
             go.transform.SetParent(parent, false);
             var p = go.AddComponent<StrikePopup>();
             p.root = (RectTransform)go.transform;
-            p.root.anchorMin = p.root.anchorMax = p.root.pivot = new Vector2(0.5f, 0.5f);
-            p.root.anchoredPosition = new Vector2(0, 430); p.root.sizeDelta = new Vector2(900, 260);
+            p.root.anchorMin = p.root.anchorMax = p.root.pivot = new Vector2(.5f, 1);
+            p.root.anchoredPosition = new Vector2(0, -42);
+            p.root.sizeDelta = new Vector2(490, 114);
             p.group = go.AddComponent<CanvasGroup>();
             p.group.alpha = 0; p.group.blocksRaycasts = false; p.group.interactable = false;
-            p.word = UiKit.Chunky(p.root, "Word", 132, UiKit.ArcadeYellow, GlassKit.Ink, 6f);
-            p.word.rectTransform.anchorMin = new Vector2(0, 0.35f); p.word.rectTransform.anchorMax = Vector2.one;
-            p.word.horizontalOverflow = HorizontalWrapMode.Overflow;
-            p.pill = UiKit.Pill(p.root, "Shape", UiKit.ArcadeBlue, new Vector2(0.5f, 0.5f), new Vector2(0, -78), new Vector2(240, 60), out var fill, 4f);
-            p.shape = UiKit.Label(fill.transform, "Shape", 34, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiKit.Display, false);
-            p.shape.color = Color.white; p.shape.raycastTarget = false;
-            // the clear style: the ball's shape is plain lettering under the word, no pill
-            if (GlassKit.ClearStyle) { GlassKit.Hide(p.pill); p.shape.fontSize = 54; GlassKit.Outline(p.shape); p.pill.anchoredPosition = new Vector2(0, -96); }
+            p.card = Club.Fill(p.root, "Strike card");
+            var map = MapSkin.Golf(null);
+            p.face = map.CardSurface(p.card, "Strike surface", 44);
+            p.accent = Club.Paint(BrandUi.Box(p.card, "Grade accent", 22, 22, 10, 70), "Fill", map.Accent, 5);
+            p.word = Club.Words(BrandUi.Box(p.card, "Grade", 49, 4, 421, 67), "Word", "", BrandUi.ExtraBoldItalic, 62, map.Cream, TextAnchor.MiddleLeft);
+            p.shape = Club.Words(BrandUi.Box(p.card, "Shape", 49, 66, 421, 41), "Text", "", BrandUi.SemiBold, 30, map.Cream, TextAnchor.MiddleLeft);
+            Icons.Fit(p.word, 26, 62);
+            Icons.Fit(p.shape, 17, 30);
             return p;
+        }
+
+        public void ApplySkin(MapSkin skin)
+        {
+            skin.DressCard(face);
+            word.color = shape.color = skin.Cream;
         }
 
         public void Show(string text, Color color, string shapeText)
         {
-            word.text = text; word.color = GlassKit.ClearStyle && color == UiKit.ArcadeYellow ? GlassKit.Gold : color;   // (PERFECT is the theme's gold)
-            pill.gameObject.SetActive(!string.IsNullOrEmpty(shapeText));
-            if (!string.IsNullOrEmpty(shapeText))
-            {
-                shape.text = shapeText;
-                pill.sizeDelta = new Vector2(Mathf.Max(200, shape.preferredWidth + 60), 60);
-            }
+            word.text = text;
+            accent.color = color;
+            shape.text = shapeText ?? "";
+            word.rectTransform.parent.GetComponent<RectTransform>().anchoredPosition = new Vector2(49, string.IsNullOrEmpty(shapeText) ? -21 : -4);
             shownAt = Time.unscaledTime;
             transform.SetAsLastSibling();
             Update();
@@ -65,7 +71,7 @@ namespace GolfArcade.UI
             root.localRotation = Quaternion.Euler(0, 0, Mathf.Lerp(-9f, -3f, Mathf.Clamp01(t / Pop)));
             float fade = Mathf.Clamp01((t - Pop - Hold) / Fade);
             group.alpha = 1f - fade;
-            root.anchoredPosition = new Vector2(0, 430 + fade * 60f);
+            root.anchoredPosition = new Vector2(0, -42 + fade * 60f);
         }
 
         static float EaseOutBack(float x)

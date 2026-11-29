@@ -51,9 +51,13 @@ namespace GolfArcade.Game
         int pendingThunder; float thunderAt, thunderDistance;
 
         ParticleSystem rain, snow, ash, embers, splashes;
+        /// 11-27: a second camera on the same display (a tennis TV split between two players) and the falls that ride with it.
+        Camera second; ParticleSystem[] secondFalls;
         Transform dome; Material domeMaterial;
         Renderer fogVolume, groundVolume; Material fogMaterial, groundMaterial;
         LineRenderer bolt, branch; Material boltMaterial;
+        /// map-polish weather 11-24: more forks off a fractal main channel (GOLF_WEATHER_V2=0: the old two-line bolt)
+        readonly System.Collections.Generic.List<LineRenderer> forks = new();
 
         static readonly int FlashId = Shader.PropertyToID("_GolfWeatherFlash"), FlashColorId = Shader.PropertyToID("_GolfWeatherFlashColor");
 
@@ -64,6 +68,23 @@ namespace GolfArcade.Game
         /// How wet the ground is and how much snow or ash has settled on it (for the tests).
         public float Wetness => wet;
         public float Settled => dust;
+
+        /// One TV split between two players: rain, snow, ash and embers also fall round `camera` (null: only the main camera).
+        /// The sky, fog and ground volumes are spheres of most of the far clip and already surround both halves' cameras.
+        public void AlsoFollow(Camera camera)
+        {
+            second = camera;
+            if (!camera || secondFalls != null || !rain) return;
+            var source = new[] { rain, snow, ash, embers, splashes };
+            secondFalls = new ParticleSystem[source.Length];
+            for (int i = 0; i < source.Length; i++)
+            {
+                var go = Instantiate(source[i].gameObject, transform);
+                go.name = source[i].name + " (second view)";
+                secondFalls[i] = go.GetComponent<ParticleSystem>();
+                secondFalls[i].Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+        }
 
         public static WeatherView Create(Transform parent, EventSounds sounds)
         {
@@ -105,6 +126,7 @@ namespace GolfArcade.Game
             boltMaterial = boltShader ? new Material(boltShader) { name = "Lightning" } : HoleView.UnlitMat(new Color(0.93f, 0.92f, 1f));
             bolt = Bolt("Lightning", 5.5f, 1f);
             branch = Bolt("Lightning branch", 2.6f, 0.15f);
+            if (GolfArcade.Majestic.WeatherRealism.V2) for (int i = 0; i < 4; i++) forks.Add(Bolt("Lightning fork " + i, 1.4f, 0.05f));
         }
 
         /// A sphere round the camera drawn from inside with `shader` (the sky, the fog, the ground's
@@ -244,11 +266,13 @@ namespace GolfArcade.Game
             wet = wetTo = dust = dustTo = 0;
             nextStrike = nextHorn = float.MaxValue; pendingThunder = 0;
             foreach (var ps in new[] { rain, snow, ash, embers, splashes }) if (ps) ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            if (secondFalls != null) foreach (var ps in secondFalls) if (ps) ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             if (dome) dome.gameObject.SetActive(false);
             if (fogVolume) fogVolume.enabled = false;
             if (groundVolume) groundVolume.enabled = false;
             if (bolt) bolt.enabled = false;
             if (branch) branch.enabled = false;
+            foreach (var f in forks) if (f) f.enabled = false;
             Shader.SetGlobalFloat(FlashId, 0);
             if (sounds) sounds.SetAmbience(0, 0);
         }
@@ -279,8 +303,8 @@ namespace GolfArcade.Game
             if (Time.time >= nextStrike) { Strike(); nextStrike = Time.time + Random.Range(5f, 12f); }
             if (Time.time >= nextHorn) { if (sounds) sounds.Foghorn(); nextHorn = Time.time + Random.Range(16f, 26f); }
             flash = Mathf.MoveTowards(flash, 0, dt * 4.5f);
-            if (bolt.enabled && Time.time >= boltUntil) bolt.enabled = branch.enabled = false;
-            else if (bolt.enabled) boltMaterial.SetFloat("_Intensity", Mathf.Repeat((boltUntil - Time.time) * 22f, 1f) > 0.3f ? 1.4f : 0.35f);
+            if (bolt.enabled && Time.time >= boltUntil) { bolt.enabled = branch.enabled = false; foreach (var f in forks) f.enabled = false; }
+            else if (bolt.enabled) boltMaterial.SetFloat("_Intensity", (Mathf.Repeat((boltUntil - Time.time) * 22f, 1f) > 0.3f ? 1.4f : 0.35f) * (forks.Count > 0 ? 2.4f : 1f));
             if (pendingThunder > 0 && Time.time >= thunderAt)
             {
                 pendingThunder = 0;
@@ -290,9 +314,13 @@ namespace GolfArcade.Game
             Apply();
         }
 
+        public static bool LightningOn => System.Environment.GetEnvironmentVariable("GOLF_LIGHTNING") == "1";
         /// Lightning now (a storm's own, every few seconds; the tests ask for one).
         public void Strike()
         {
+            // 11-25 (Adnan: "the flashing thing from the sky is still there"): a strike flashed the whole sky three times in 0.3 s, often
+            // right at the swing. Golf storms keep their sky and rain but no lightning; GOLF_LIGHTNING=1 brings it back.
+            if (!LightningOn) return;
             if (!captured || !cam) return;
             Strikes++;
             if (sky == Course.Sky.Ash)
@@ -318,14 +346,60 @@ namespace GolfArcade.Game
             ground.y = (float)HoleView.GroundHeight(HoleView.ToCourse(ground));
             var top = ground + Vector3.up * Random.Range(140f, 190f) + Random.insideUnitSphere * 20f;
             flashDir = (Vector3.Lerp(ground, top, 0.7f) - cam.transform.position).normalized;
+            if (forks.Count > 0)
+            {
+                // a real stroke: a fractal channel from the cloud base to the ground (sharp kinks at every scale), and forks that
+                // leave it heading down and outward, dimmer and thinner, dying out before they reach the ground
+                var path = Fractal(top, ground, 6, 0.16f);
+                Set(bolt, path);
+                var used = new System.Collections.Generic.List<LineRenderer> { branch };
+                used.AddRange(forks);
+                for (int k = 0; k < used.Count; k++)
+                {
+                    int at = Random.Range(path.Count / 8, path.Count * 2 / 3);
+                    var from = path[at];
+                    var away = (Vector3.Cross(Vector3.up, (ground - top).normalized) * (Random.value < .5f ? -1 : 1) * Random.Range(.5f, 1.2f) + Vector3.down).normalized;
+                    float len = Random.Range(25f, 70f) * (1 - at / (float)path.Count);
+                    Set(used[k], Fractal(from, from + away * len, 4, 0.22f));
+                    used[k].enabled = true;
+                }
+            }
+            else
+            {
             Jag(bolt, top, ground, 18, 9f);
             var fork = Vector3.Lerp(top, ground, Random.Range(0.3f, 0.55f));
             Jag(branch, fork, fork + (dir * Random.Range(-1f, 1f) + Random.insideUnitSphere * 0.5f).normalized * 40f + Vector3.down * 45f, 9, 6f);
+            }
             bolt.enabled = branch.enabled = true;
             boltMaterial.SetFloat("_Intensity", 1.4f);
             boltUntil = Time.time + 0.32f;
             thunderDistance = Mathf.InverseLerp(140f, 320f, distance);
             thunderAt = Time.time + 0.25f + distance * 0.9144f / 343f; pendingThunder = 1;
+        }
+
+        /// Midpoint displacement: each level splits every segment and kicks its middle sideways by `rough` x its length.
+        static System.Collections.Generic.List<Vector3> Fractal(Vector3 from, Vector3 to, int levels, float rough)
+        {
+            var pts = new System.Collections.Generic.List<Vector3> { from, to };
+            for (int l = 0; l < levels; l++)
+            {
+                var next = new System.Collections.Generic.List<Vector3>(pts.Count * 2);
+                for (int i = 0; i < pts.Count - 1; i++)
+                {
+                    var a = pts[i]; var b = pts[i + 1]; float len = Vector3.Distance(a, b);
+                    var mid = (a + b) * .5f + Random.insideUnitSphere * len * rough;
+                    next.Add(a); next.Add(mid);
+                }
+                next.Add(pts[pts.Count - 1]);
+                pts = next;
+            }
+            return pts;
+        }
+
+        static void Set(LineRenderer line, System.Collections.Generic.List<Vector3> pts)
+        {
+            line.positionCount = pts.Count;
+            for (int i = 0; i < pts.Count; i++) line.SetPosition(i, pts[i]);
         }
 
         static void Jag(LineRenderer line, Vector3 from, Vector3 to, int points, float wander)
@@ -446,6 +520,7 @@ namespace GolfArcade.Game
         void GroundFog(Color haze, Vector3 toSun, Color sunColour)
         {
             if (!fogVolume || !cam) return;
+            if (GolfArcade.Majestic.WeatherRealism.NoFog) { if (fogVolume.enabled) fogVolume.enabled = false; return; }   // map-polish weather 11-24: no fog
             float stormy = Mathf.Clamp01((dim - 0.42f) / 0.24f);
             float density = mist * 0.022f + precip * (sky == Course.Sky.Snow ? 0.011f : sky == Course.Sky.Ash ? 0.006f : Mathf.Lerp(0.0028f, 0.006f, stormy));
             bool show = density > 0.0004f;
@@ -508,6 +583,14 @@ namespace GolfArcade.Game
         void Fall()
         {
             if (!cam) return;
+            Fall(cam, rain, snow, ash, embers, splashes);
+            if (secondFalls == null) return;
+            if (second && second.isActiveAndEnabled) Fall(second, secondFalls[0], secondFalls[1], secondFalls[2], secondFalls[3], secondFalls[4]);
+            else foreach (var ps in secondFalls) if (ps && ps.isPlaying) { var e = ps.emission; e.rateOverTime = 0; if (ps.particleCount == 0) ps.Stop(); }
+        }
+
+        void Fall(Camera cam, ParticleSystem rain, ParticleSystem snow, ParticleSystem ash, ParticleSystem embers, ParticleSystem splashes)
+        {
             var at = cam.transform.position;
             var drift = new Vector3((float)System.Math.Sin(wind.DirectionDegrees * Mathf.Deg2Rad), 0, (float)System.Math.Cos(wind.DirectionDegrees * Mathf.Deg2Rad)) * (float)wind.SpeedMPH * 0.447f / 0.9144f;
             Emit(rain, sky == Course.Sky.Rain ? precip : 0, at, 1500f, ps =>

@@ -38,6 +38,8 @@ namespace GolfArcade.Game
         string menuSession; int menuToken; double lastMenuSample = -1; string menuReturn;
         /// True while the phone is driving the menu.
         public static bool HubActive { get; private set; }
+        /// The menu is up and settled (not loading, no match loading behind it): its governor judges it (FramePace, MenuFrameGovernor).
+        public static bool MenuUp => live && HubActive && Active && live.hubMode && !live.loading && !live.behindPlaza;
         public HubWorld Hub => hub;
 
         void StartHub(Message m)
@@ -63,7 +65,10 @@ namespace GolfArcade.Game
             AudioListener.volume = MuteWhenAutomated.Volume(m.sound); Haptics.Enabled = m.haptics; Haptics.Warm();
             Time.timeScale = 1;
             InputRate.Stop(); OnTV = m.external;
-            Application.targetFrameRate = m.external ? 60 : FrameRate.Target(m.fps, Screen.currentResolution.refreshRateRatio.value);
+            // 11-26: the menu's own ladder (its remembered steps on this screen), and its governor
+            FramePace.NewSession(); GolfArcade.Tennis.TennisQuality.BeginMenu(m.external);
+            if (!GetComponent<MenuFrameGovernor>()) gameObject.AddComponent<MenuFrameGovernor>();
+            Application.targetFrameRate = m.external ? TVLink.TargetFps : GolfArcade.Tennis.TennisQuality.CapFps(FrameRate.Target(m.fps, Screen.currentResolution.refreshRateRatio.value));
             QualitySettings.vSyncCount = 0;
             GolfArcade.Tennis.TennisQuality.FitScreen(m.external);
             // What the plaza used to inherit from GolfGame.Awake while Golf was the build's first scene (Boot.unity is now): the screen
@@ -71,13 +76,9 @@ namespace GolfArcade.Game
             Screen.sleepTimeout = SleepTimeout.NeverSleep; Application.runInBackground = true;
             // the phone stays upright with a TV (it is the controller); with no TV the menu fills the phone and turns with it, sideways or
             // upright (the app allows landscape only then: SportsDisplays.phoneMenuRotates)
-            if (m.phoneOnly)
-            {
-                Screen.autorotateToPortrait = Screen.autorotateToLandscapeLeft = Screen.autorotateToLandscapeRight = true;
-                Screen.autorotateToPortraitUpsideDown = false;
-                Screen.orientation = ScreenOrientation.AutoRotation;
-            }
-            else Screen.orientation = ScreenOrientation.Portrait;
+            // (11-25: the app decides: sideways only for the menu with no TV, upright with one. Unity's view must accept both, or UIKit
+            // throws "no common orientation" while the TV comes or goes: the Connect TV crash)
+            FollowTheApp();
             HubWorld.StartFemale = m.female; HubWorld.DeferBuild = true; HubWorld.PhoneOnly = m.phoneOnly;   // (the hub is the pointer menu whether or not the start says `menu`: an old phone gets it too)
             menuSession = m.session; menuToken = m.token; lastMenuSample = -1;
             var op = SceneManager.LoadSceneAsync("Hub");
@@ -99,7 +100,7 @@ namespace GolfArcade.Game
                 for (var steps = hub.BuildSteps(m.female); steps.MoveNext();)
                 { Emit("buildProgress", steps.Current.ToString("0.00", CultureInfo.InvariantCulture)); yield return null; }
             if (!hub || !hub.Initialized || !hub.Camera) { loading = false; Emit("error", "The plaza did not load."); yield break; }
-            hub.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back);
+            hub.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back, m.accessorySkin, m.hat); if (m.emotes != null && m.emotes.Length > 0) GolfArcade.Hub.Menu.MenuHud.EquippedEmotes = GolfArcade.Tennis.TennisEmotes.Normalize(m.emotes);
             WireMenu(hub, m);
             if (hub.Hud && !string.IsNullOrEmpty(m.screen)) hub.Hud.Go(m.screen);   // back from a match: straight onto the menu
             else hub.PrepareArrival();   // a fresh boot: the first frame is the arrival's opening shot, held until the phone says go
@@ -185,11 +186,11 @@ namespace GolfArcade.Game
         IEnumerator AdoptHub(Message m, HubWorld world)
         {
             loading = true; Ready = false; Active = true; hubMode = true; HubActive = true; multiplayerSession = false;
-            session = m.session; token = m.token; lastSample = -1; tennis = null; golf = null; hub = world; Time.timeScale = 1;
+            session = m.session; token = m.token; lastSample = -1; tennis = null; golf = null; hub = world; PartyHold = false; Time.timeScale = 1;
             if (world.gameObject.scene.IsValid()) SceneManager.SetActiveScene(world.gameObject.scene);
             menuSession = m.session; menuToken = m.token; lastMenuSample = -1;
             world.MatchLoading(-1);
-            world.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back);
+            world.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back, m.accessorySkin, m.hat); if (m.emotes != null && m.emotes.Length > 0) GolfArcade.Hub.Menu.MenuHud.EquippedEmotes = GolfArcade.Tennis.TennisEmotes.Normalize(m.emotes);
             WireMenu(world, m);
             // a cancelled load: back on the list it was started from
             if (world.Hud) world.Hud.Go(!string.IsNullOrEmpty(m.screen) ? m.screen : menuReturn ?? MenuHud.Home);
@@ -292,6 +293,23 @@ namespace GolfArcade.Game
             if (plaza) plaza.MatchLoading(-1);
         }
 
+        /// 11-25 (Adnan: "when someone airplays while in the menu, it shouldnt restart the app and make them do a loading screen again"):
+        /// the running plaza moves its picture to the TV that just connected (or back to the phone), with no reload: the camera and the
+        /// menu's canvas go to that screen and the menu lays itself out for it. "hubDisplayReady" once a frame is up there.
+        void MoveHubDisplay(bool tv)
+        {
+            if (!hub || loading) return;
+            OnTV = tv; HubWorld.PhoneOnly = !tv;
+            FramePace.NewSession(); GolfArcade.Tennis.TennisQuality.BeginMenu(tv);   // (the other screen's remembered steps)
+            Application.targetFrameRate = tv ? TVLink.TargetFps : GolfArcade.Tennis.TennisQuality.CapFps(FrameRate.Target(60, Screen.currentResolution.refreshRateRatio.value));
+            GolfArcade.Tennis.TennisQuality.FitScreen(tv);
+            FollowTheApp();
+            if (hub.Camera) { hub.Camera.rect = new Rect(0, 0, 1, 1); hub.Camera.ResetAspect(); }
+            if (tv && hub.Hud) hub.Hud.LeavePhone();
+            gameplayCamera = hub.Camera;
+            StartCoroutine(Present(tv, "hubDisplayReady"));
+        }
+
         /// Hub commands; false lets the shared handler take it (sound, haptics, display).
         bool HubCommand(Message m)
         {
@@ -304,13 +322,14 @@ namespace GolfArcade.Game
                 case "pause": case "resume": return true;   // the menu has no pause
                 case "hubB": return true;   // still sent by the phone's menu flows (it used to stand you up from a bench): nothing to do
                 case "hubArrive": if (hub) hub.StartArrival(); return true;
+                case "hubDisplay": MoveHubDisplay(m.mode == "tv"); return true;
                 case "hubToast": if (hub && !string.IsNullOrEmpty(m.mode)) hub.ShowToast(m.mode); return true;
                 case "hubEmote":
                     if (hub && hub.Player && TennisEmotes.TryClip(m.mode, out var clip))
                         Emit("emoteResult", hub.Player.PlayEmote(clip.ToString()) ? TennisEmotes.Name(m.mode) : "Stand still to emote");
                     return true;
                 case "hubLook":
-                    if (hub) hub.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back);
+                    if (hub) hub.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back, m.accessorySkin, m.hat);
                     if (hub && hub.Hud) hub.Hud.SetLook(m.shirt, m.shorts, m.accent, m.racket);
                     return true;
                 // party: a friend's state, the member list, chat

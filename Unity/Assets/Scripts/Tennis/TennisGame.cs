@@ -302,6 +302,7 @@ namespace GolfArcade.Tennis
             var light = new GameObject("Resort sun").AddComponent<Light>(); light.type = LightType.Directional;
             TennisLook.LightScene(light);
             if (venue != TennisVenueKind.Resort) TennisVenueBuilder.Light(venue, light, camera);
+            TennisRealism.Attach(gameObject, environment, light, camera);   // map-polish 11-24: real court, net, sky, venue (TENNIS_REAL=0 off)
             { var s = TennisLook.AddContactShadow(Player.transform, HeroShoeShape.Presence ? .62f : .55f, HeroShoeShape.Presence ? .70f : .45f); s.HeightOverride = 0; s.Surface = Player.transform; }
             { var s = TennisLook.AddContactShadow(Opponent.transform, HeroShoeShape.Presence ? .62f : .55f, HeroShoeShape.Presence ? .70f : .45f); s.HeightOverride = 0; s.Surface = Opponent.transform; }
             { var s = TennisLook.AddContactShadow(ball, .22f, .65f); s.FadeHeight = 12f; s.MinimumFade = .28f; s.Surface = Player.transform; s.OnlyOverDeck = true; }
@@ -1500,7 +1501,7 @@ namespace GolfArcade.Tennis
             bool precise = Player.Swinging && incoming && !consumedStroke;
             if (precise) Player.Pose(); else posePending = true;
             if (wasSwinging && !Player.Swinging && !consumedStroke && Flow == Phase.Rally && incoming)
-            { if (hud) hud.ShowCause("NO CONTACT"); Feedback = "WHIFF — time the swing to the bounce"; if (coach && NativeControlled) coach.Offer(TennisCoach.Tip.Whiff); Whiffed?.Invoke(); WhiffJuice(); if (Versus) VersusSend(new VersusMessage { k = "whiff" }); }
+            { if (hud) hud.ShowCause(beatenBall ? "BEATEN" : "NO CONTACT"); Feedback = beatenBall ? "BEATEN — too far off on a ball you had to run for" : "WHIFF — time the swing to the bounce"; if (coach && NativeControlled) coach.Offer(TennisCoach.Tip.Whiff); Whiffed?.Invoke(); WhiffJuice(); if (Versus) VersusSend(new VersusMessage { k = "whiff" }); }
             if (serveLaunchPending && !Player.Provisional && (!Player.Swinging || Player.ContactAge >= TennisRules.SweetTime - .002f)) LaunchServe();
             if (RemoteRival) UpdateRemoteOpponent(dt); else UpdateOpponent(dt);
             UpdateAttention();
@@ -1637,24 +1638,26 @@ namespace GolfArcade.Tennis
             Vector3 position = BallPosition, velocity = BallVelocity;
             TennisBall.Integrate(ref position, ref velocity, BallSpin, dt, ballCurve);
             BallPosition = position; BallVelocity = velocity;
-            if (incoming && !consumedStroke && Player.Swinging && !pending.Active && TennisRules.CrossStringBed(oldBall, BallPosition, previousRacket,
+            if (incoming && !consumedStroke && !beatenBall && Player.Swinging && !pending.Active && TennisRules.CrossStringBed(oldBall, BallPosition, previousRacket,
                 Player.SweetSpot.position, Player.StringNormal, Player.StringRight, Player.StringUp, out var faceOffset))
             {
                 float reach = Vector3.Distance(Player.transform.position + Vector3.up * 1.1f, BallPosition);
                 float reachQuality = Mathf.Clamp01(1 - Mathf.Abs(reach - .85f) / .8f);
                 var hit = TennisRules.Evaluate(Player.ContactAge, faceOffset, 1 - Mathf.Abs(LateralSpeed) / 10, reachQuality, Player.Power, Stamina);
                 hitLateness = (Player.SignedRealTimeToContact - Player.HeldTotal - catchUpLate) / SpeedScale;
+                float pressure = RallyPressure;
+                if (pressure != 1) { hitLateness *= pressure; hit = TennisRules.Regraded(hit, hitLateness, Player.Power, Stamina); }
                 if (hit.Contact) Strike(hit, faceOffset, true);
             }
             // Arcade reach assist: still requires a deliberate, timed swing near the ball.
             // Exact string contact above retains the best quality reward. A stretch lunge (BeginStretch) supplies extra reach.
-            if(incoming && !consumedStroke && Player.Swinging && !pending.Active && TennisRules.AssistedContact(oldBall,BallPosition,Player.transform.position,Player.ContactAge,Player.Overhead,out float assist,Player.Power)) {
+            if(incoming && !consumedStroke && !beatenBall && Player.Swinging && !pending.Active && TennisRules.AssistedContact(oldBall,BallPosition,Player.transform.position,Player.ContactAge,Player.Overhead,out float assist,Player.Power)) {
                 // Timed against the ball arriving beside the player (where the cue closes),
                 // not the frame it first came within reach: the racket should reach its
                 // contact point as the ball reaches the contact point.
                 float ballDue=BallVelocity.z<-.5f ? TimeToPlane(Player.transform.position.z+.65f) : 0;
                 // A held (early) swing is graded on when the player swung, not when it was let go.
-                float late=(Player.SignedRealTimeToContact-Player.HeldTotal-catchUpLate-ballDue)/SpeedScale;
+                float late=(Player.SignedRealTimeToContact-Player.HeldTotal-catchUpLate-ballDue)/SpeedScale*RallyPressure;
                 hitLateness=late;
                 var hit = TennisRules.AssistedHit(late, assist, 1-Mathf.Abs(LateralSpeed)/10, Player.Power, Stamina);
                 Vector2 where = TennisRules.PositionFace(BallPosition, Player.transform.position, Player.Overhead,
@@ -1686,6 +1689,7 @@ namespace GolfArcade.Tennis
             if (BallPosition.y < TennisRules.BallRadius && BallVelocity.y < 0 && (overDeck || !voidJudged))
             {
                 bounces++;
+                if (incoming && bounces == 1) incomingBounceFromNet = Mathf.Abs(BallPosition.z);
                 if (overDeck)
                 {
                     BallPosition = new Vector3(BallPosition.x,TennisRules.BallRadius,BallPosition.z);
@@ -1997,6 +2001,16 @@ namespace GolfArcade.Tennis
 
         /// How late (real seconds; negative early) the swing that made the pending hit was.
         float hitLateness;
+        // 11-28 rally skill gap (TennisRules.Pressure / AttackBall): the ball coming to the player, as the other racket sent it,
+        // and where it first bounced (metres from the net; 0 before it has).
+        float incomingPace, incomingBounceFromNet;
+        /// This ball beat the player: they had to dash for it and their swing was badly off, so it gets past (no lob back).
+        bool beatenBall;
+        bool RallyRules => SwingAims && !Drill && !AimPractice;
+        /// The pressure on the ball the player is about to hit: 1 normal, more for a fast ball or one dashed for, less for a sitter.
+        public float RallyPressure => !RallyRules ? 1
+            : TennisRules.Pressure(incomingPace, dashing, IncomingAttackBall, serveInFlight);
+        bool IncomingAttackBall => TennisRules.AttackBall(incomingPace, incomingBounceFromNet);
 
         /// Longest a decided hit may let the ball fly on to meet the racket.
         const float MaxContactLead = .2f, MinContactLead = .05f;
@@ -2008,6 +2022,8 @@ namespace GolfArcade.Tennis
         /// strings the player sees it meet, instead of from thin air.
         void Strike(TennisHit hit, Vector2 faceOffset, bool onStrings)
         {
+            // 11-28: dashed for and badly off: it gets past the racket (a sitter lob would hand back a ball the other player earned).
+            if (RallyRules && dashing && !serveInFlight && !Player.Overhead && TennisRules.MistimedOut(hitLateness)) { beatenBall = true; return; }
             float lead = 0; Vector3 meet = BallPosition;
             if (!onStrings)
             {
@@ -2157,13 +2173,24 @@ namespace GolfArcade.Tennis
             RecordGap(true, Vector3.Distance(strings, BallPosition));
             if (Vector3.Distance(strings, BallPosition) < 1.4f) BallPosition = previousBall = strings;
             squash = 1; squashAxis = Vector3.forward; contactHitter = Player;
-            if(Player.Overhead) hit.Speed=Mathf.Min(26,hit.Speed*1.1f);
+            // 11-28: a clean overhead is a put-away (it used to be capped at 26 m/s, a rally ball); a sitter comes off faster too.
+            bool attackBall = RallyRules && IncomingAttackBall && !serveInFlight;
+            if(Player.Overhead) hit.Speed = hit.Quality >= .55f
+                ? Mathf.Min(TennisRules.MaxRallySpeed, Mathf.Max(hit.Speed * TennisRules.SmashPace, TennisRules.FastRallyPace * 1.15f))
+                : Mathf.Min(26,hit.Speed*1.1f);
+            else if (attackBall && !StretchedSwing) hit.Speed = Mathf.Min(TennisRules.MaxRallySpeed, hit.Speed * TennisRules.AttackPace);
             // A stretched swing only gets the ball back: weak and loose (STRETCH REACH 2026-11-13, as the dive was).
             if(StretchedSwing)
             {
                 hit.Quality=Mathf.Min(hit.Quality,TennisRules.StretchQualityCap);
                 hit.Speed=TennisRules.ShotSpeed(hit.Quality,Player.Power,Stamina)*.85f;
                 hit.ErrorDegrees+=3;
+            }
+            // 11-28: a ball the player had to dash for is got back, not hit: capped, slower, and it lands short (TennisRules).
+            else if (RallyRules && dashing && !serveInFlight && !Player.Overhead && hit.Quality > TennisRules.DashQualityCap)
+            {
+                hit.Quality = TennisRules.DashQualityCap;
+                hit.Speed = TennisRules.ShotSpeed(hit.Quality, Player.Power, Stamina) * TennisRules.DashPace;
             }
             // Grade spatial contact, then reward three clean contacts in a row.
             LastGrade = TennisRules.Grade(hit.Quality);
@@ -2208,6 +2235,7 @@ namespace GolfArcade.Tennis
             // Badly timed (TennisRules.OutTiming): a slow high lob into the middle, easy to hit back (11-16). Overheads keep their own rules.
             bool mistimedLob = SwingAims && !Player.Overhead && TennisRules.MistimedOut(hitLateness);
             if (mistimedLob) target = TennisRules.MistimedLob(swingAim, rollX, rollZ);
+            else if (RallyRules && dashing && !serveInFlight && !Player.Overhead) target.z = Mathf.Min(target.z, TennisRules.ServiceLine + TennisRules.DashShort);
             BallSpin = mistimedLob ? 0 : SpinFor(Player.Kind, Player.Power);
             BallVelocity = mistimedLob
                 ? TennisRules.RallyArcVelocity(BallPosition, target, TennisRules.MistimedLobPace, 0, TennisRules.MistimedLobClearance)
@@ -2262,6 +2290,7 @@ namespace GolfArcade.Tennis
             ballCurve = 0;
             Flow = Phase.Rally; BallPosition = previousBall = position; BallVelocity = velocity; BallSpin = 0;
             incoming = true; shotAimLocked = false; bounces = 0; resetTimer = 0; consumedStroke = false; serveInFlight = false; faultDelay = 0;
+            incomingPace = new Vector2(velocity.x, velocity.z).magnitude; incomingBounceFromNet = 0; beatenBall = false;
             serveLaunchPending = false; pending.Active = false;
             StartReading();
             if (ball) ball.position = renderedBall = position;

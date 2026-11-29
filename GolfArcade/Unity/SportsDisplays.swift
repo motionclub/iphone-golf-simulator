@@ -29,6 +29,7 @@ final class SportsDisplays: NSObject {
             window.rootViewController=Self.tvRoot(); window.isHidden=false; external=window
         }
         SportsSession.shared.displayConnected = external != nil
+        TVLinkMonitor.shared.displayChanged(connected: external != nil)
         if let screen = external?.windowScene?.screen {
             // AirPlay to a Mac arrives like any other screen, usually 16:10 (1440×900,
             // 1512×982…) or the size of the receiver's window; the TV canvas fits either.
@@ -142,13 +143,22 @@ final class SportsDisplays: NSObject {
     var phonePlazaShown: Bool { plazaPhone?.isHidden == false }
     /// The menu on a phone with no TV fills the screen and turns with the phone (Adnan 10-29); everything else on the phone stays upright.
     var phoneMenuRotates: Bool { external == nil && HubSession.shared.onPhone && !SportsSession.shared.active }
+    /// 11-24 (Adnan: "force people in the menu to use it landscape mode, do not allow vertical until in game. unless they airplay then it
+    /// doesnt matter" + "include this for loading screens as well"): with no TV the menu and a game's loading screen are sideways only;
+    /// the game itself (handheld golf / bowling) turns upright once its loading screen lifts. With a TV the phone is the controller, upright.
+    var phoneSidewaysOnly: Bool {
+        guard external == nil else { return false }
+        let session = SportsSession.shared
+        if !session.active { return HubSession.shared.onPhone }
+        return !session.loading.finished && !session.multiplayerControllerOnly
+    }
     /// Phone casting: the screen phone shows the match sideways, like a TV, either way round (PLAN_PhoneCasting_GolfBowling.md).
     var castScreenSideways: Bool { external == nil && SportsSession.shared.active && SportsSession.shared.castScreen }
     /// The phone's windows ask again which ways they may turn; leaving the menu sideways turns the phone's screen back upright.
     func phoneOrientationChanged() {
         guard let scene = phone?.windowScene else { return }
         for window in scene.windows { window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations() }
-        if castScreenSideways {
+        if castScreenSideways || phoneSidewaysOnly {
             if !scene.interfaceOrientation.isLandscape {
                 scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { error in NSLog("[SportsDisplay] sideways request failed: %@", error.localizedDescription) }
             }
@@ -389,6 +399,8 @@ final class SportsDisplays: NSObject {
         networkOverlay?.willMove(toParent:nil); networkOverlay?.view.removeFromSuperview(); networkOverlay?.removeFromParent(); networkOverlay = nil
         if let child=previewOverlay { child.willMove(toParent:nil); child.view.removeFromSuperview(); child.removeFromParent() }
         previewOverlay=nil
+        // 11-27: a controller-only phone's renderer held Unity's view: give it back before the window goes (it was dropped with it)
+        if let renderer = multiplayerRenderer { SportsRuntime.shared().restoreUnityWindow(from: renderer) }
         preview?.isHidden=true; preview=nil; multiplayerRenderer?.isHidden=true; multiplayerRenderer=nil; phone?.makeKeyAndVisible()
     }
     func isPreview(_ window:UIWindow?) -> Bool { window != nil && window === preview }
@@ -423,6 +435,7 @@ final class SportsAppDelegate: NSObject, UIApplicationDelegate {
         // invites as notifications: the delegate and the Join / Not now actions (permission is asked later, after the first invite)
         UNUserNotificationCenter.current().delegate = ClubNotificationDelegate.shared
         ClubPush.registerCategories()
+        MainHangSampler.start()   // 11-25: logs the main thread's stack whenever it freezes (tennis point freeze)
         return true
     }
     // (Unity hears it from SportsRuntime, which forwards it to UnityAppController)
@@ -438,11 +451,21 @@ final class SportsAppDelegate: NSObject, UIApplicationDelegate {
         SportsDiagnostics.write("push registration failed: \(error.localizedDescription)")
     }
     func application(_ application:UIApplication, supportedInterfaceOrientationsFor window:UIWindow?) -> UIInterfaceOrientationMask {
+        // 11-25 (crash on first open: "no common orientation"): never ask a window for a way its own screen cannot turn. Unity's view, for
+        // one, can still be upright-only for a moment at launch; that window keeps its own mask until it follows the app.
+        let wanted = wantedOrientations(for: window)
+        if let root = window?.rootViewController {
+            let own = root.supportedInterfaceOrientations
+            if !own.isEmpty, own.intersection(wanted).isEmpty { return own }
+        }
+        return wanted
+    }
+    private func wantedOrientations(for window:UIWindow?) -> UIInterfaceOrientationMask {
         if SportsDisplays.shared.isPreview(window) || window?.windowScene?.session.role == .windowExternalDisplayNonInteractive { return .landscape }
         // a window left without a scene (its TV went away): any way up, so its controller always has an orientation in common
         if let window, window.windowScene == nil { return .all }
         // (the walkable Plaza on a phone with no TV stays upright too: it draws above the controls; the menu alone turns either way)
-        if SportsDisplays.shared.castScreenSideways { return .landscape }
+        if SportsDisplays.shared.castScreenSideways || SportsDisplays.shared.phoneSidewaysOnly { return .landscape }
         return SportsDisplays.shared.phoneMenuRotates ? .allButUpsideDown : .portrait
     }
     func application(_ application:UIApplication, configurationForConnecting session:UISceneSession, options:UIScene.ConnectionOptions) -> UISceneConfiguration {
@@ -524,6 +547,8 @@ private struct PresentationLoadingCover: View {
     private var loading: LoadingModel { model ?? SportsSession.shared.loading }
     var body: some View {
         GeometryReader { geometry in
+            // 11-24: a phone held sideways (no TV: the loading screen is landscape only) gets the TV's layout, scaled to fit
+            let compact = compact && geometry.size.height >= geometry.size.width
             ZStack {
             Club.lagoonDeep
             // (online tennis sets up the racket after this: the court scan needs the court on the TV)

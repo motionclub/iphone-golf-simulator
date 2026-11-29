@@ -26,7 +26,9 @@ namespace GolfArcade.Game
         static void Lifted(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode) => Lift();
         public static void Lift()
         {
-            if (Application.targetFrameRate < Floor) Application.targetFrameRate = Floor;
+            // (11-26: a phone the ladder put on its steady 30 stays there; never under 30)
+            int floor = GolfArcade.Tennis.TennisQuality.Thirty ? PhoneClass.MinFps : Floor;
+            if (Application.targetFrameRate < floor) Application.targetFrameRate = floor;
             QualitySettings.vSyncCount = 0;
         }
     }

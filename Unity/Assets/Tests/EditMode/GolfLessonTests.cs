@@ -28,7 +28,7 @@ public class GolfLessonTests
             if (explains)
             {
                 StringAssert.Contains("sensitive", s.ExplainTitle);
-                StringAssert.Contains("few inches", s.ExplainBody);
+                StringAssert.Contains("farther you rock", s.ExplainBody);
                 var json = LessonJson.Station("golf", 2, 4, s.Key, s.Name, s.Title, s.Ask, s.Hint, s.Tips, s.ExplainTitle, s.ExplainBody);
                 StringAssert.Contains("\"explain\":{\"title\":\"Putting is sensitive\"", json);
             }

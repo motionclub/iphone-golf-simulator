@@ -84,7 +84,8 @@ namespace GolfArcade.Tennis
             if (!Enabled || !look) return;
             if (!states.TryGetValue(look, out var st)) { if (states.Count > 32) Prune(); states[look] = st = new State(); }
             int frame = Time.frameCount; float dt = Application.isPlaying && frame == st.frame + 1 ? Mathf.Max(Time.deltaTime, 1e-4f) : 0;
-            bool again = Application.isPlaying && frame == st.frame;   // (in the Editor every sample of a tool or an export is its own pose) st.frame = frame;
+            bool again = Application.isPlaying && frame == st.frame;   // (in the Editor every sample of a tool or an export is its own pose)
+            st.frame = frame;   // EVERYDAY 11-23: this assignment sat inside the comment above, so dt was always 0 and every eased step snapped
             for (int s = 0; s < 2; s++)
             {
                 bool left = s == 0, holds = left ? holdsLeft : holdsRight; float freedom = Mathf.Clamp01(left ? freedomLeft : freedomRight);

@@ -32,7 +32,8 @@ Shader "GolfArcade/RenderedClouds"
             CBUFFER_START(UnityPerMaterial)
             float _SunScale,_AmbientScale,_Opacity; half4 _Grey,_Tint;
             CBUFFER_END
-            float4 _RSkyWind;   // xy = drift (m/s), z = wrap half-size (m)
+            float4 _RSkyWind;
+            float _GolfHideRenderedClouds;   // 11-24: set by GolfHoleRealism on photographed-sky holes (the cards flashed in between its hide sweeps)   // xy = drift (m/s), z = wrap half-size (m)
             struct A
             {
                 float4 corner : POSITION;      // xy = card corner, x in [-.5,.5], y in [0,1] (y 0 = card bottom)
@@ -62,6 +63,7 @@ Shader "GolfArcade/RenderedClouds"
                 float dist;
                 float3 fp = RS_FarField(wp, dist);
                 o.p = TransformWorldToHClip(fp);
+                if (_GolfHideRenderedClouds > .5) o.p = float4(2, 2, 2, 1);   // outside the view: nothing drawn
                 o.uv = a.uv; o.right = right; o.fwd = fwd; o.view = normalize(wp - _WorldSpaceCameraPos);
                 // aerial perspective per vertex: the fragment only blends (cheap on the phone)
                 half3 white = half3(1, 1, 1);

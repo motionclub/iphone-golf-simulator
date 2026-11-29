@@ -47,7 +47,7 @@ namespace GolfArcade.UI
             ("Club up in the rough", "Rough takes 10–15% off your swing. Take one more club than the yardage says."),
             ("Escape the sand", "Bunkers rob most clubs of about 40% of their speed. Take a wedge and just get out."),
             ("Read the break", "On the green, the beads on the slope grid drift the way the ball will break. Read them before you putt."),
-            ("Tiny putts", "Putting uses tiny strokes. A 3-foot putt is only about a fifth of a full putting stroke."),
+            ("Putting power", "The farther you rock the phone back, the farther a putt rolls. Full power is the phone swung well back."),
             ("Free do-overs", "Tap the button again, or stop short on the way through, and the swing resets with no stroke lost. Tap it and go again."),
             ("Give yourself room", "Clear a full swing's room around you, and keep the phone in a firm grip."),
         };

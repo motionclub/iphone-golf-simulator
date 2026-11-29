@@ -164,6 +164,10 @@ static void SportsCaptureTrampoline(const char *json) {
         UIWindow *unityWindow = _unity.appController.window;
         UIViewController *controller = _unity.appController.rootViewController;
         unityWindow.rootViewController = nil;
+        // 11-27 (black screen after a game on a phone with no TV): a window kept from before the match still names Unity's
+        // controller as its root after the match borrowed it, so assigning it again was a no-op for UIKit and Unity's view ended
+        // up in no window. Clear it first so the assignment always moves the view in.
+        if (window.rootViewController == controller && controller.view.window != window) window.rootViewController = [UIViewController new];
         window.rootViewController = controller;
         controller.view.frame = window.bounds;
         controller.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -181,6 +185,13 @@ static void SportsCaptureTrampoline(const char *json) {
     unityWindow.rootViewController = controller;
     controller.view.frame = unityWindow.bounds;
     unityWindow.hidden = !_unityOnPhone;
+#endif
+}
+- (void)restoreUnityWindowFrom:(UIWindow*)window {
+#if HAS_UNITY
+    UIViewController *controller = _unity.appController.rootViewController;
+    if (!window || !controller) return;
+    if (controller.view.window == window || window.rootViewController == controller) [self restoreUnityWindow];
 #endif
 }
 - (void)showUnityOnPhone:(BOOL)visible {

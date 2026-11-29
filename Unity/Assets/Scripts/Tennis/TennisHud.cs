@@ -62,6 +62,8 @@ namespace GolfArcade.Tennis
             public RectTransform tag, coin, cell;
             public Text name, games, points;
             public Image flash;
+            /// 11-25: "+15" (the points just won) beside the row, instead of a banner in the middle
+            public Text pop; public float popShownAt = -9;
             public string shownName, shownGames, shownPoints;
             public float popAt = -9, wiggleAt = -9;
         }
@@ -322,7 +324,11 @@ namespace GolfArcade.Tennis
             if (Clear) { GolfArcade.UI.GlassKit.Outline(label); }
             label.horizontalOverflow = HorizontalWrapMode.Wrap;
             label.verticalOverflow = VerticalWrapMode.Truncate;
-            label.resizeTextForBestFit = true; label.resizeTextMinSize = Mathf.Max(10,size-5) * 2; label.resizeTextMaxSize = size * 2;
+            // 11-25 (Adnan: tennis "froze for a good second" on the point whose rally first reached 4, when the "Live cues" row first showed):
+            // best fit rasterised these labels at every size it tried, growing the font atlas mid-rally, which rebuilt every text on screen.
+            // A fixed size (the boxes fit their words), and their glyphs put in the atlas now, while the HUD is built behind the loading screen.
+            label.resizeTextForBestFit = false; label.fontSize = size * 2;
+            if (label.font) label.font.RequestCharactersInTexture("RALLY 0123456789 EARLY LATE PERFECT GOOD OUT NET LONG WIDE ACE ·!x", size * 2, label.fontStyle);
             // Higher atlas resolution for couch-readable type; no change to legacy meter labels.
             label.rectTransform.localScale = Vector3.one * .5f;
             return label;
@@ -341,6 +347,8 @@ namespace GolfArcade.Tennis
             Hide(row.cell.GetComponent<Image>());
             row.points = RallyLabel(row.cell,"0",28,Vector2.zero,new Vector2(64,34),RallyNavy,TextAnchor.MiddleCenter);
             if (Clear) row.points.color = GolfArcade.UI.ThemeService.Current.accent;
+            row.pop = RallyLabel(body,"",22,new Vector2(380,y),new Vector2(120,34),RallyLime,TextAnchor.MiddleLeft);
+            row.pop.color = new Color(1f, .85f, .3f, 0);
             row.flash = Box("Score flash",row.cell,new Vector2(.5f,.5f),new Vector2(68,36),Vector2.zero,Color.white,rallyRounded);
             row.flash.canvasRenderer.SetAlpha(0);
             if (Clear) row.flash.enabled = false;
@@ -371,6 +379,12 @@ namespace GolfArcade.Tennis
             if (row.shownName != name) { row.shownName = name; row.name.text = name; }
             bool gameChanged = row.shownGames != null && row.shownGames != games;
             bool pointChanged = row.shownPoints != null && row.shownPoints != points;
+            // 11-25 (Adnan: "just put +15 next to someones names and add it to their score"): what was just won, beside the row
+            if (row.pop != null && (gameChanged || (pointChanged && points != "0")))
+            {
+                string won = gameChanged ? "+1 GAME" : points == "AD" ? "AD" : int.TryParse(points, out int now) && int.TryParse(row.shownPoints, out int was) && now > was ? "+" + (now - was) : points;
+                row.pop.text = won; row.popShownAt = HudClock.Now;
+            }
             if (row.shownGames != games) { row.shownGames = games; row.games.text = games; }
             if (row.shownPoints != points) { row.shownPoints = points; row.points.text = points; }
             // Only celebrate a score that went up (a new game resets points to 0).
@@ -456,6 +470,10 @@ namespace GolfArcade.Tennis
 
         public void ShowCall(string key, string sub, bool good)
         {
+            // 11-25 (Adnan: "remove the out UI ... whenever anything like that happens where that side ui pops up over the scorecard, remove
+            // that. also remove the score UI in the middle"): the scoreboard carries points, games and DEUCE / BREAK POINT itself; only the
+            // umpire's PLAY still shows here
+            if (key != "PLAY") { calls.Clear(); return; }
             if (scoreOnly) { calls.Clear(); return; }
             if (calls.Count >= 3) calls.Dequeue();
             calls.Enqueue((key, sub, good));
@@ -465,6 +483,10 @@ namespace GolfArcade.Tennis
         /// Point winners remain visible even with the uncluttered rally HUD.
         public void ShowPointResult(string winnerName, string detail, bool good) {
             calls.Clear();
+            // 11-25: no "X SCORED" in the middle and no OUT / ACE art over the scorecard: the scorer's row shows "+15" (SetRow)
+            lastPointResult = winnerName.ToUpperInvariant() + " SCORED";
+            HidePointBanner(); if (callPanel) callPanel.gameObject.SetActive(false);
+            return;
             callFallback.text = winnerName.ToUpperInvariant() + " SCORED";
             callFallback.resizeTextForBestFit = true; callFallback.resizeTextMinSize = Clear ? 60 : 28; callFallback.resizeTextMaxSize = Clear ? 124 : 60;
             callSub.text = detail;
@@ -482,7 +504,8 @@ namespace GolfArcade.Tennis
             callPanel.gameObject.SetActive(true);
             callAt = HudClock.Now; callDuration = 3f;
         }
-        public string PointResultText => callPanel && callPanel.gameObject.activeSelf ? callFallback.text : "";
+        string lastPointResult = "";
+        public string PointResultText => callPanel && callPanel.gameObject.activeSelf ? callFallback.text : lastPointResult;
 
         void NextCall()
         {
@@ -793,6 +816,12 @@ namespace GolfArcade.Tennis
             rallyText.color = shownRally >= 8 ? GoldTop : RallyCream;
             rallyText.transform.localScale = Vector3.one * .5f * (now < rallyEmphasisUntil ? 1.08f : 1f);
             cueRow.gameObject.SetActive(shownRally >= 4 || causeText.enabled);
+            foreach (var r in rows)
+            {
+                if (r?.pop == null) continue;
+                float age = now - r.popShownAt, a = age < 0 ? 0 : age < .15f ? age / .15f : age < 1.4f ? 1 : Mathf.Clamp01(1 - (age - 1.4f) / .4f);
+                var c = r.pop.color; if (!Mathf.Approximately(c.a, a)) { c.a = a; r.pop.color = c; }
+            }
             AnimateServeMeter(now);
             AnimateSwingCue(now);
             AnimateTimingCheck(now);

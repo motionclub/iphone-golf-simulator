@@ -46,6 +46,7 @@ namespace GolfArcade.Game
             aimLine.positionCount = 0;
             effects.ClearTracer();
             if (!shotResultPanel) shotResultPanel = ShotResultPanel.Create(transform, rig.Camera);
+            shotResultPanel.ApplySkin(hud.Skin);
             BuildSwingCurve();
             string outcome = shot.IsHoled ? "HOLED!" : shot.PenaltyStrokes > 0 ? "PENALTY +1" : shot.Lie.Label();
             holeOutShown = false; holeOutCard?.Hide();

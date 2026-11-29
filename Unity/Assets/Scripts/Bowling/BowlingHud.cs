@@ -22,7 +22,11 @@ namespace GolfArcade.Bowling
 
         static readonly Vector2 Reference = new Vector2(1920, 1080);
         const float RowHeight = 92, Left = 40, Top = 30, PlateWidth = 1840, CellWidth = 132, TenthWidth = 186;
-        readonly RectTransform root;
+        /// Everything on the HUD hangs off `root`, the canvas less the phone screen's safe-area insets (11-26: in phone-only bowling the
+        /// score sheet sat under the Dynamic Island and the status bar upright, and under the island's side held sideways). `canvasRoot` is
+        /// the canvas itself.
+        readonly RectTransform root, canvasRoot;
+        readonly Canvas canvas;
         readonly List<Row> rows = new List<Row>();
 
         /// 11-21 test (Adnan: "minimizing the scoreboard until after a point instead of having it stay there the whole time"):
@@ -93,11 +97,13 @@ namespace GolfArcade.Bowling
         public BowlingHud(Camera camera, IList<string> players)
         {
             var go = new GameObject("BowlingHud");
-            var canvas = go.AddComponent<Canvas>();
+            canvas = go.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = camera; canvas.planeDistance = .5f;
             scaler = go.AddComponent<CanvasScaler>(); hudCamera = camera;
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; scaler.referenceResolution = Reference; scaler.matchWidthOrHeight = .5f;
-            root = (RectTransform)go.transform;
+            canvasRoot = (RectTransform)go.transform;
+            root = new GameObject("SafeFrame", typeof(RectTransform)).GetComponent<RectTransform>();
+            root.SetParent(canvasRoot, false); root.anchorMin = Vector2.zero; root.anchorMax = Vector2.one; root.offsetMin = root.offsetMax = Vector2.zero;
 
             // --- the score plate (in its own group, so it can fold into the mini card)
             sheet = Group("ScoreSheet", out sheetGroup);
@@ -291,9 +297,9 @@ namespace GolfArcade.Bowling
             Tick();
         }
 
-        public void Dispose() { if (root) Object.Destroy(root.gameObject); }
+        public void Dispose() { if (canvasRoot) Object.Destroy(canvasRoot.gameObject); }
         /// The game is over and the app draws its end on the TV: the score plate, banners and speed come down.
-        public void Hide() { if (root) root.gameObject.SetActive(false); }
+        public void Hide() { if (canvasRoot) canvasRoot.gameObject.SetActive(false); }
 
         public void Status(string text) => status.text = text;
 
@@ -312,10 +318,29 @@ namespace GolfArcade.Bowling
             readout.gameObject.SetActive(!string.IsNullOrEmpty(line));
         }
 
+        /// On the phone's own screen the frame keeps clear of the notch / Dynamic Island, the status bar and the rounded corners (on a TV, or
+        /// drawn into a texture for a capture, it is the whole canvas).
+        void FitSafeArea()
+        {
+            if (!hudCamera || !root) return;
+            var inset = hudCamera.targetDisplay == 0 && !hudCamera.targetTexture
+                ? SafeInsets(hudCamera.pixelRect, Screen.safeArea, canvas ? canvas.scaleFactor : 1) : Vector4.zero;
+            root.offsetMin = new Vector2(inset.x, inset.w); root.offsetMax = new Vector2(-inset.y, -inset.z);
+        }
+
+        /// Pure (tests): how far the safe area cuts into the camera's rect on each side, in canvas units: (left, right, top, bottom).
+        public static Vector4 SafeInsets(Rect camera, Rect safe, float scale)
+        {
+            float k = Mathf.Max(.01f, scale);
+            return new Vector4(Mathf.Max(0, safe.xMin - camera.xMin) / k, Mathf.Max(0, camera.xMax - safe.xMax) / k,
+                               Mathf.Max(0, camera.yMax - safe.yMax) / k, Mathf.Max(0, safe.yMin - camera.yMin) / k);
+        }
+
         public void Tick()
         {
             // a phone held upright (bowling with no TV): fit the TV layout's width, so the score sheet spans the top of the screen
             if (hudCamera) scaler.matchWidthOrHeight = hudCamera.aspect < 1 ? 0 : .5f;
+            FitSafeArea();
             float now = Time.unscaledTime;
             if (MiniSheet)
             {

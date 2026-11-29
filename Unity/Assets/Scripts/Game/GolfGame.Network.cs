@@ -74,7 +74,7 @@ namespace GolfArcade.Game {
                 // the whole locker look, as the golfer looks alone (skin, kit, hair colour and cut, shoes)
                 var look=new CharacterLook {Body=p.female?1:0,Skin=p.loadout?.skinHex??"",Shirt=p.loadout?.shirtHex??"",Shorts=p.loadout?.shortsHex??"",
                     Hair=p.loadout?.hairHex??"",Haircut=p.loadout!=null&&p.loadout.haircut>=0?p.loadout.haircut:-1,Shoes=p.loadout?.shoesHex??""};
-                var style=GolferView.Look.Player;style.Hero=GolferStyle.HeroOf(look);
+                var style=GolferView.Look.Player;style.Hero=GolferStyle.HeroOf(look);style.ClubSkin=PartyCosmetics.ValidClub(p.loadout?.clubSkin);style.AccessorySkin=PartyCosmetics.ValidExtra(p.loadout?.accessorySkin);
                 var model=GolferView.CreatePlayer(transform,style);model.name="Party golfer · "+p.name;
                 partyGolfers[p.seat]=model;partyEmotes[p.seat]=0;model.Perform("Idle");
             }
@@ -256,6 +256,7 @@ namespace GolfArcade.Game {
                     resultShot=shot.id;golfer.Perform("Idle");
                     hud.HideLanding();hud.HideShotStats();hud.ShowPlayHud(false);aimLine.positionCount=0;effects.ClearTracer();
                     if(!shotResultPanel)shotResultPanel=ShotResultPanel.Create(transform,rig.Camera);
+                    shotResultPanel.ApplySkin(hud.Skin);
                     string outcome=shot.burned?"INCINERATED · +1 PENALTY":shot.holed?"IN THE HOLE!":shot.penalty>0?"PENALTY +"+shot.penalty:shot.lie.ToUpperInvariant();
                     ShotResultTitle=outcome;
                     ShotStatistics=$"Carry {shot.carry:F0} yd · Roll {shot.roll:F0} yd · Total {shot.carry+shot.roll:F0} yd";
@@ -317,6 +318,9 @@ namespace GolfArcade.Game {
             networkLineUp=key;
             EndNetworkShot();
             if(partyGolfers.TryGetValue(state.turn,out var up))golfer=up;
+            var participant = partyConfiguration.participants.FirstOrDefault(p=>p.seat==state.turn);
+            var cover = DimpledBall();
+            if (cover) { cover.color=PartyCosmetics.ValidBall(participant?.loadout?.ballSkin)=="standard" ? Gear.BallColor(Unlocks.Chosen(ProfileStore.Active,RewardKind.Ball)) : Color.white;cover.SetTexture("_MainTex",PartyCosmetics.BallTexture(participant?.loadout?.ballSkin)); }
             ballAt=new CoursePoint(active.x,active.d);holeStrokes=active.strokes;
             PlaceBall(ballAt,0);ball.gameObject.SetActive(!active.holed);
             // Stand before Settle: a golfer who has been waiting in an Idle move leaves it with her pose captured in world space (HeroPoseTransition),
@@ -472,7 +476,7 @@ namespace GolfArcade.Game {
             var mine=golfers.FirstOrDefault(g=>partyConfiguration.Controls(partyConfiguration.localID,g.seat))??golfers[0];
             var card=new Scorecard(course);for(int h=0;h<mine.card.Length;h++)if(mine.card[h]>0)card.Record(h,mine.card[h]);
             hud.ShowPlayHud(false);
-            hud.ShowScorecard(card,more?$"Hole {hole.PlayNumber} complete":"Round complete",headline,tiles,more,rows);
+            hud.ShowScorecard(card,more?$"Hole {hole.PlayNumber} complete":"Round complete",headline,tiles,more,rows,showRoundActions:false);
             int holeNow=state.hole;
             if(hud.NextHole) {
                 var next=hud.NextHole;
@@ -484,9 +488,7 @@ namespace GolfArcade.Game {
                     next.Pressed=null;
                 };
             }
-            // (the lobby takes everyone on after the round: no play-again or menu here)
-            if(hud.PlayAgain) hud.PlayAgain.gameObject.SetActive(false);
-            if(hud.RoundMenu) hud.RoundMenu.gameObject.SetActive(false);
+            // The lobby takes everyone on after the round.
             sounds.PlayReady();
         }
         /// Every golfer is on this phone (pass the phone): no turn clock.

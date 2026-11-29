@@ -12,6 +12,8 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
     var onPeersChanged: (() -> Void)?
     var onError: ((Error) -> Void)?
     var onDiscovery: (([DiscoveredLobby]) -> Void)?
+    /// 11-27: the browser or listener came up (`.ready`): Local Network is allowed, whatever an earlier -65570 said.
+    var onReady: (() -> Void)?
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var connections: [String: NWConnection] = [:]
@@ -105,6 +107,7 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
             #endif
             if case .failed(let error) = state { Task { @MainActor [weak self] in self?.onError?(error) } }
             if case .waiting(let error) = state, Self.isLocalNetworkDenied(error) { Task { @MainActor [weak self] in self?.onError?(MultiplayerError.localNetworkDenied) } }
+            if case .ready = state { Task { @MainActor [weak self] in self?.onReady?() } }
         }
         self.listener = listener; listener.start(queue: queue)
         listenForDatagrams(epoch: epoch)
@@ -153,7 +156,8 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
             Task { @MainActor in OnlineLobbyProofDriver.event("browser",String(describing:state)) }
             #endif
             if case .failed(let e) = state { Task { @MainActor [weak self] in self?.onError?(e) } }
-            if case .waiting(let e) = state, Self.isLocalNetworkDenied(e) { Task { @MainActor [weak self] in self?.onError?(MultiplayerError.localNetworkDenied) } } }
+            if case .waiting(let e) = state, Self.isLocalNetworkDenied(e) { Task { @MainActor [weak self] in self?.onError?(MultiplayerError.localNetworkDenied) } }
+            if case .ready = state { Task { @MainActor [weak self] in self?.onReady?() } } }
         browser = b; b.start(queue: queue)
     }
     func join(_ lobby: DiscoveredLobby) throws {
@@ -247,6 +251,17 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
                 Task { @MainActor in completion(error == nil && !done && body?.count == n ? body : nil) }
             }
         }
+    }
+    /// The last reliable packets of a link being closed, framed as write frames them; the link is cancelled once they are sent
+    /// (or after a second, whatever happens).
+    private static func sendThenClose(_ packets: [Data], on c: NWConnection) {
+        for (i, data) in packets.enumerated() {
+            let n = UInt32(data.count)
+            var framed = Data([UInt8((n >> 24) & 255), UInt8((n >> 16) & 255), UInt8((n >> 8) & 255), UInt8(n & 255)]); framed.append(data)
+            let last = i == packets.count - 1
+            c.send(content: framed, completion: .contentProcessed { _ in if last { c.cancel() } })
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { c.cancel() }
     }
     private func write(_ data: Data, connection: NWConnection, completion: @escaping @MainActor () -> Void) {
         let n = UInt32(data.count)
@@ -360,8 +375,12 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
         udpListener?.cancel(); udpListener = nil; udpPort = nil
         datagrams.values.forEach { $0.cancel() }; unclaimed.values.forEach { $0.cancel() }; datagrams.removeAll(); unclaimed.removeAll(); datagramHeard.removeAll()
         joined = nil; reconnectUntil = nil; holdForReconnect = false
+        // 11-27: reliable packets still queued (the "leave" just broadcast, above all) go out before the link closes; until now they
+        // were thrown away, so the friend's phone never heard the host had left and sat waiting for it to come back.
+        var flushing = Set<ObjectIdentifier>()
+        for (id, queued) in outbound where !queued.isEmpty { if let c = connections[id] { flushing.insert(ObjectIdentifier(c)); Self.sendThenClose(queued, on: c) } }
         let all = Array(connections.values) + Array(pending.values); connections.removeAll(); pending.removeAll()
-        outbound.removeAll(); latest.removeAll(); sending.removeAll(); all.forEach { $0.cancel() }; onPeersChanged?()
+        outbound.removeAll(); latest.removeAll(); sending.removeAll(); all.filter { !flushing.contains(ObjectIdentifier($0)) }.forEach { $0.cancel() }; onPeersChanged?()
     }
     #if DEBUG
     /// Tests: the listener's TCP port, the lobby secret and whether a peer is reachable by datagram (a loopback lobby).

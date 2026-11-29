@@ -6,6 +6,19 @@ import Network
 @MainActor
 final class MultiplayerTests: XCTestCase {
     /// One TV in the room: players set up one after the other (the TV phone first, then by seat); two TVs apart: at the same time.
+    func testTwoPhonesOnTheDefaultNameReadAsPlayerOneAndPlayerTwo() throws {
+        // 11-26: both phones were still "Player 1", so each saw the other as Player 1 and "Waiting for Player 1" meant either
+        var lobby = MultiplayerLobby(ownerID: "host", participants: [MultiplayerParticipant(id: "host", name: "Player 1")])
+        lobby.participants[0].seat = 0
+        try lobby.add(MultiplayerParticipant(id: "guest", name: "Player 1"))
+        try lobby.add(MultiplayerParticipant(id: "third", name: "Sam"))
+        try lobby.add(MultiplayerParticipant(id: "fourth", name: "sam "))
+        XCTAssertEqual(lobby.participants.map(\.name), ["Player 1", "Player 1", "Sam", "sam "], "the lobby keeps the names as sent (a friend's screen is found by name)")
+        XCTAssertEqual(lobby.participants.map { lobby.displayName(of: $0) }, ["Player 1", "Player 2", "Sam 3", "sam 4"])
+        let alone = MultiplayerLobby(ownerID: "a", participants: [MultiplayerParticipant(id: "a", name: "Player 1"), MultiplayerParticipant(id: "b", name: "Alex")])
+        XCTAssertEqual(alone.participants.map { alone.displayName(of: $0) }, ["Player 1", "Alex"], "names no one shares stay as they are")
+    }
+
     func testPlayersSharingATVSetUpOneAfterTheOther() {
         var tv = MultiplayerParticipant(id: "tv", name: "Ana", seat: 1, hasScreen: true, view: .split)
         var pad = MultiplayerParticipant(id: "pad", name: "Ben", seat: 0, view: .controllerOnly)
@@ -368,6 +381,22 @@ final class MultiplayerTests: XCTestCase {
         try p.host.setReady(true); try p.services[1].setReady(true); try p.host.startMatch()
         for s in p.services where s.localSeat >= 0 { s.runtimeLoaded() }
         return p
+    }
+    /// 11-26: the hold-to-fill circle's steps reach the other phone THROUGH the host (it dropped every one of them before: the shared-TV
+    /// setup never finished). Earlier tests set the steps straight into the lobby, around the host, which is how this went unnoticed.
+    func testHoldStepsTravelThroughTheHostBothWays() throws {
+        let p = try loadedTennisParty(); defer { p.close() }
+        func step(_ id: String, on s: MultiplayerService) -> String? { s.lobby?.participants.first { $0.id == id }?.setupStep }
+        for sent in [SportsGlowStep.encode(holding: true, progress: nil), SportsGlowStep.encode(holding: false, progress: nil), SportsGlowStep.done] {
+            p.services[1].runtimeSetupStep(sent)
+            XCTAssertEqual(step("b", on: p.host), sent, "the host keeps the guest's \(sent)")
+            XCTAssertEqual(step("b", on: p.services[1]), sent, "and passes it back round")
+        }
+        for sent in [SportsGlowStep.encode(holding: true, progress: 40), SportsGlowStep.done] {
+            p.host.runtimeSetupStep(sent)
+            XCTAssertEqual(step("a", on: p.host), sent, "the host keeps its own \(sent)")
+            XCTAssertEqual(step("a", on: p.services[1]), sent, "and the guest sees it")
+        }
     }
     func testCalibrationCanCompleteBeforeEitherCourtLoadsAndSurvivesThePhaseChange() throws {
         let p = try party(2); defer { p.close() }
@@ -803,13 +832,54 @@ final class MultiplayerTests: XCTestCase {
         XCTAssertFalse(LocalMultiplayerTransport.isLocalNetworkDenied(.posix(.ECONNREFUSED)))
     }
     func testADeniedLocalNetworkIsRememberedSoTheMenuCanOfferSettingsAndForgottenOnLeaving() throws {
-        let p = try party(2); defer { p.close() }
+        let p = try party(2); let grace = MultiplayerService.localNetworkGrace; MultiplayerService.localNetworkGrace = 0
+        defer { p.close(); MultiplayerService.localNetworkGrace = grace }
         XCTAssertFalse(p.host.localNetworkDenied)
         p.bus.links["a"]!.onError?(MultiplayerError.localNetworkDenied)
         XCTAssertTrue(p.host.localNetworkDenied)
         XCTAssertEqual(p.host.lastError, MultiplayerError.localNetworkDenied.localizedDescription)
         p.host.leave()
         XCTAssertFalse(p.host.localNetworkDenied)
+    }
+
+    /// 11-27: Local Play (not a party): the host leaving mid-match ends the friend's game at once instead of a 30 s wait.
+    func testTheHostLeavingALocalMatchEndsTheGuestsGameAtOnce() throws {
+        let p = try party(2); defer { p.close() }
+        try start(p, .bowling)
+        let guest = p.services[1]
+        XCTAssertFalse(guest.isParty); XCTAssertNotNil(guest.lobby)
+        p.host.leave("test: host leaves")
+        XCTAssertNil(guest.lobby, "the guest leaves with the host")
+        XCTAssertTrue(guest.lastError?.contains("left, so the game ended") == true, guest.lastError ?? "nil")
+    }
+
+    /// 11-28: Local Play golf and bowling: a player who paused pauses the game for everyone; online, tennis and dropped phones don't.
+    func testAPausedPlayerHoldsALocalGolfOrBowlingGameForEveryone() throws {
+        let p = try party(2); defer { p.close() }
+        try start(p, .golf)
+        var lobby = try XCTUnwrap(p.host.lobby)
+        XCTAssertEqual(lobby.phase, .playing)
+        XCTAssertEqual(MultiplayerService.partyHold(lobby, nearby: true, running: true), [])
+        let i = try XCTUnwrap(lobby.participants.firstIndex { $0.seat == 1 })
+        lobby.participants[i].paused = true
+        XCTAssertEqual(MultiplayerService.partyHold(lobby, nearby: true, running: true), [lobby.participants[i].name])
+        XCTAssertEqual(MultiplayerService.partyHold(lobby, nearby: false, running: true), [], "online: the others play on")
+        XCTAssertEqual(MultiplayerService.partyHold(lobby, nearby: true, running: false), [])
+        var bowling = lobby; bowling.sport = .bowling
+        XCTAssertEqual(MultiplayerService.partyHold(bowling, nearby: true, running: true).count, 1)
+        var tennis = lobby; tennis.sport = .tennis
+        XCTAssertEqual(MultiplayerService.partyHold(tennis, nearby: true, running: true), [], "tennis holds through its own suspend")
+        lobby.participants[i].connected = false
+        XCTAssertEqual(MultiplayerService.partyHold(lobby, nearby: true, running: true), [], "a dropped phone lets the game go on")
+    }
+    func testTheOwnerMarksAPausedPlayerInTheLobbyAndClearsItOnReturn() throws {
+        let p = try party(2); defer { p.close() }
+        try start(p, .bowling)
+        p.services[1].setForeground(false)
+        let guestID = try XCTUnwrap(p.host.lobby?.participants.first { $0.seat == 1 }?.id)
+        XCTAssertEqual(p.host.lobby?.participants.first { $0.id == guestID }?.paused, true)
+        p.services[1].setForeground(true)
+        XCTAssertNotEqual(p.host.lobby?.participants.first { $0.id == guestID }?.paused, true)
     }
 
     func testLocalPartyNameFitsBonjourByteLimitWithEmoji() {
@@ -820,7 +890,8 @@ final class MultiplayerTests: XCTestCase {
 
     func testHostSeatSwapAndGuestSettingsStayProtected() throws {
         let p=try party();defer { p.close() }
-        XCTAssertEqual(p.host.lobby?.startReason,"Waiting for Player to be ready")
+        // (11-26: every phone here is "Player": the reason names the seat, so it says which one)
+        XCTAssertEqual(p.host.lobby?.startReason,"Waiting for Player 1 to be ready")
         try p.host.swapSeat("c",with:"b")
         XCTAssertEqual(p.services.map(\.localSeat),[0,-1,1,-1])
         XCTAssertThrowsError(try p.services[1].swapSeat("d",with:"a"))
@@ -1246,6 +1317,34 @@ final class MultiplayerTests: XCTestCase {
     /// real C++ against the same rules.)
     // MARK: P3: Nearby tennis made convenient (PLAN_Tennis_Latency_Online_Local §3)
 
+    /// 11-26 (casual-player run): both phones picked Local play at once and both hosted. A phone hosting alone steps back to look and
+    /// joins the other's game.
+    func testTwoPhonesThatBothHostedFindEachOther() throws {
+        let saved = SportsSession.shared.displayConnected; SportsSession.shared.displayConnected = true
+        let savedContext = ClubHub.shared.context; ClubHub.shared.context = { ClubHubContext() }
+        let savedRange = HubSession.relookRange; HubSession.relookRange = 0...0
+        TennisMenu.shared.debugShow(.main); OnboardingFlow.shared.exitToMenu()
+        let bus = Bus(), runtime = Runtime(), service = runtime.service()
+        let hub = HubSession(); hub.partyService = service
+        defer { service.leave(); ClubHub.shared.context = savedContext; HubSession.relookRange = savedRange; HubTestState.restore(display: saved); withExtendedLifetime(bus) {} }
+        hub.debugLive(session: "h")
+        var browsing: [Bool] = [], joined: [String] = []
+        hub.nearbyBrowse = { _, on in browsing.append(on) }
+        hub.nearbyHost = { h in try h.partyService.host(using: bus.link("host"), quick: .tennis) }
+        hub.nearbyJoin = { _, lobby in joined.append(lobby.name) }
+        hub.useNearbyBench()
+        XCTAssertTrue(hub.nearbyHosting)
+        hub.nearbyTick(); hub.nearbyTick()
+        XCTAssertFalse(hub.nearbyHosting, "hosting alone: it steps back to look")
+        XCTAssertTrue(hub.nearbyRelooking, "the panel still says it waits for a friend")
+        XCTAssertEqual(browsing.last, true)
+        let other = LocalMultiplayerTransport.DiscoveredLobby(id: LocalMultiplayerTransport.advertisedName("Sam", token: UUID().uuidString), name: "Sam",
+                                                             endpoint: .hostPort(host: "127.0.0.1", port: 9), sport: "tennis", players: 1)
+        service.debugSetDiscovered([other])
+        hub.nearbyTick()
+        XCTAssertEqual(joined, ["Sam"], "the other phone's game is joined: one game, not two")
+    }
+
     /// The menu's "Tennis with a friend nearby" hosts a tennis game (one action, no walking); the friend's phone, browsing in the
     /// background on its menu, offers "Join Adnan's tennis game?" and one tap joins. The match then starts by itself on both phones.
     func testOneMenuActionHostsAndTheBannerJoinsInOneTap() throws {
@@ -1604,6 +1703,8 @@ extension MultiplayerTests {
     /// "Join Adnan's golf game?" and waits (ready) once in; TEE OFF then plays it the way online does, every phone its own player
     /// (golf: the friend's phone is a controller watching this phone's TV), extra players picked on the TV as guests on this phone.
     func testLocalPlayGolfOffersJoinThenTeeOffPlaysItLikeOnline() throws {
+        // (11-26: LOCAL PLAY looks for a friend's game before hosting; no look here, so it hosts at once as these steps expect)
+        let savedLook = HubSession.nearbyLookSeconds; HubSession.nearbyLookSeconds = 0; defer { HubSession.nearbyLookSeconds = savedLook }
         let saved = SportsSession.shared.displayConnected; SportsSession.shared.displayConnected = true
         let savedContext = ClubHub.shared.context; ClubHub.shared.context = { ClubHubContext() }
         TennisMenu.shared.debugShow(.main); OnboardingFlow.shared.exitToMenu()
@@ -1663,6 +1764,8 @@ extension MultiplayerTests {
     /// LOCAL PLAY bowling with nobody joining: START is pass the phone as before (the nearby game is closed first); leaving the
     /// setup stops the offer.
     func testLocalPlayWithNobodyJoiningPassesThePhoneAndLeavingStopsTheOffer() throws {
+        // (11-26: LOCAL PLAY looks for a friend's game before hosting; no look here, so it hosts at once as these steps expect)
+        let savedLook = HubSession.nearbyLookSeconds; HubSession.nearbyLookSeconds = 0; defer { HubSession.nearbyLookSeconds = savedLook }
         let saved = SportsSession.shared.displayConnected; SportsSession.shared.displayConnected = true
         let savedContext = ClubHub.shared.context; ClubHub.shared.context = { ClubHubContext() }
         TennisMenu.shared.debugShow(.main); OnboardingFlow.shared.exitToMenu()
@@ -1696,6 +1799,37 @@ extension MultiplayerTests {
         hub.receive(["type": "menuScreen", "session": "b", "message": "setup"])
         hub.nearbyTick(); XCTAssertNil(hub.localPlaySport, "a solo game's setup offers nothing")
         XCTAssertEqual(HubSession.localPlaySport("bay-golf-pass"), .golf); XCTAssertNil(HubSession.localPlaySport("bay-tennis-nearby"))
+    }
+
+    /// 11-26 (Adnan: "local play does not let you have more than 2 ppl ... it just defaults to two"): the TV's players screen sent its
+    /// count before "menuSetup", so on the first LOCAL PLAY after launch the phone had no setup open and dropped it. The count picked
+    /// now always lands, and pass the phone seats all four (one hero each in Unity: a golfer view per seat, a bowler per player).
+    func testLocalPlayPlayerCountReachesFourForGolfAndBowling() throws {
+        let saved = MenuSetup.passPlayers; defer { MenuSetup.passPlayers = saved }
+        for mode in ["bay-golf-pass", "bay-bowling-pass"] {
+            let hub = HubSession(); hub.debugLive(session: "p")
+            MenuSetup.passPlayers = 2
+            // the old TV order (count first, then the setup) on a phone that has never opened a setup
+            hub.receive(["type": "menuLocal", "session": "p", "message": mode])
+            hub.receive(["type": "menuSet", "session": "p", "message": "players|4"])
+            hub.receive(["type": "menuSetup", "session": "p", "message": mode])
+            XCTAssertEqual(MenuSetup.passPlayers, 4, "\(mode): four players picked is four players")
+            XCTAssertEqual(MenuSetup.localTitle, "Local play · 4 players")
+            // the new order (setup, then count)
+            hub.receive(["type": "menuSetup", "session": "p", "message": mode])
+            hub.receive(["type": "menuSet", "session": "p", "message": "players|3"])
+            XCTAssertEqual(MenuSetup.passPlayers, 3)
+        }
+
+        // golf pass the phone with four: this phone's player and three guests, every one seated
+        let runtime = Runtime(), service = runtime.service()
+        defer { service.leave() }
+        try service.host(using: SharedPhoneTransport(), sharedPhone: true)
+        try service.configure(.golf, venue: "cliffside")
+        for _ in 1..<4 { try service.addLocalGuest() }
+        let lobby = try XCTUnwrap(service.lobby)
+        XCTAssertEqual(lobby.participants.filter { $0.seat >= 0 }.map(\.seat).sorted(), [0, 1, 2, 3])
+        XCTAssertEqual(Set(lobby.participants.map(\.id)).count, 4, "four different players")
     }
 
     func testTheScreenMenuRowsNameGolfAndBowlingOnly() {
@@ -1792,5 +1926,240 @@ extension MultiplayerTests {
         XCTAssertFalse(p.host.screenAway, "(the screen itself is not told about itself)")
         p.host.setForeground(true)
         XCTAssertFalse(p.services[1].screenAway)
+    }
+}
+
+extension MultiplayerTests {
+    /// 11-25 (Adnan: "sim what it would look like for someone to play with two phones, one as screen one as controller"): the whole two-phone
+    /// golf game, step by step, both phones rendered from the real views. Adnan's phone is the screen, Sam's the controller.
+    /// Output: $STORY_DIR (else work/phone-casting/storyboard). The screen phone's game picture comes from $STORY_GOLF_TEE (a Unity frame).
+    @MainActor func testTwoPhoneStoryboard() async throws {
+        let dir = ProcessInfo.processInfo.environment["STORY_DIR"] ?? (URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().path + "/work/phone-casting/storyboard")
+        let out = URL(fileURLWithPath: dir); try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        func shoot<V: View>(_ view: V, _ name: String, _ size: CGSize = CGSize(width: 402, height: 874)) async throws {
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene); window.frame = CGRect(origin: .zero, size: size)
+            let host = UIHostingController(rootView: view); host.safeAreaRegions = []
+            window.rootViewController = host; window.isHidden = false; host.view.frame = window.bounds
+            defer { window.isHidden = true }
+            try await Task.sleep(for: .milliseconds(500)); host.view.layoutIfNeeded()
+            let format = UIGraphicsImageRendererFormat(); format.scale = 2
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in host.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            try XCTUnwrap(image.pngData()).write(to: out.appendingPathComponent("\(name).png"))
+        }
+        let s = SportsSession.shared
+        let saved = SportsSession.shared.displayConnected; s.displayConnected = false
+        let savedContext = ClubHub.shared.context; ClubHub.shared.context = { ClubHubContext() }
+        TennisMenu.shared.debugShow(.main); OnboardingFlow.shared.exitToMenu()
+        let bus = Bus(), screenRuntime = Runtime(), playerRuntime = Runtime()
+        let screenService = screenRuntime.service(), playerService = playerRuntime.service()
+        let screen = HubSession(), player = HubSession()
+        screen.partyService = screenService; player.partyService = playerService
+        defer { playerService.leave(); screenService.leave(); ClubHub.shared.context = savedContext; HubTestState.restore(display: saved); s.debugSetOnlineMatch(nil); withExtendedLifetime(bus) {} }
+        screen.debugLive(session: "s", onPhone: true); player.debugLive(session: "p", onPhone: true)
+        screen.nearbyBrowse = { _, _ in }; player.nearbyBrowse = { _, _ in }
+        screen.nearbyHost = { hub in try hub.partyService.host(using: bus.link("screen"), screen: hub.castHosting) }
+        player.nearbyJoin = { hub, offer in try hub.partyService.connect(using: bus.link("player"), quick: offer.screen ? MultiplayerSport(rawValue: offer.sport) : .tennis) }
+        screenService.setIdentity(name: "Adnan"); playerService.setIdentity(name: "Sam")
+        let black = Color(red: 0.04, green: 0.06, blue: 0.12)
+
+        // 1: Adnan picks Golf › PHONE SCREEN; this is the panel before it hosts
+        try await shoot(HubCastScreenPanel(hub: screen, sport: .golf), "1-screen-pick")
+        // 2: hosting, waiting; Sam's phone offers the game
+        screen.useStation("bay-golf-cast")
+        try await shoot(HubCastScreenPanel(hub: screen, sport: .golf), "2-screen-waiting")
+        let offer = LocalMultiplayerTransport.DiscoveredLobby(id: LocalMultiplayerTransport.advertisedName("Adnan", token: UUID().uuidString), name: "Adnan",
+                                                             endpoint: .hostPort(host: "127.0.0.1", port: 9), sport: "golf", players: 1, screen: true)
+        playerService.debugSetDiscovered([offer])
+        try await shoot(HubNearbyBanner(hub: player).padding(14).frame(maxHeight: .infinity, alignment: .top).background(black), "2-controller-offer")
+        // 3: Sam joined; the screen can start
+        player.joinNearby()
+        try await shoot(HubCastScreenPanel(hub: screen, sport: .golf), "3-screen-one-player")
+        try await shoot(HubNearbyBanner(hub: player).padding(14).frame(maxHeight: .infinity, alignment: .top).background(black), "3-controller-waiting")
+        // 4: loading: the screen phone sideways, the controller upright
+        s.sport = "golf"; s.golfCourse = "cliffside"
+        TennisMenu.shared.debugShow(.loading, launch: MenuLaunch(sport: .golf, mode: .round))
+        let start = LoadingModel.clockNow
+        s.loading.begin(now: start, multiplayer: true); s.loading.reach(0.62); s.loading.tick(now: start.addingTimeInterval(LoadingModel.firstTipDelay + 0.1))
+        try await shoot(SidewaysAwareLoading(menu: .shared), "4-screen-loading", CGSize(width: 874, height: 402))
+        try await shoot(LoadingScreen(menu: .shared, compact: true), "4-controller-loading")
+        s.loading.cancel()
+        // 5: playing: the screen shows the hole sideways (only a leave button over it), the controller aims and swings
+        if let tee = ProcessInfo.processInfo.environment["STORY_GOLF_TEE"], let image = UIImage(contentsOfFile: tee) {
+            try await shoot(ZStack { Image(uiImage: image).resizable().scaledToFill().frame(width: 874, height: 402).clipped(); CastScreenOverlay(session: s) }, "5-screen-playing", CGSize(width: 874, height: 402))
+        }
+        s.debugSetOnlineMatch("cast-demo", seat: 0, controllerOnly: true)
+        s.ready = true; s.paused = false; s.setupStage = .playing
+        var r = GolfControllerReading.waiting
+        r.hole = 9; r.name = "Hole 9"; r.par = 4; r.yards = 388; r.wind = 6; r.windDegrees = 40; r.clubIndex = 0; r.clubName = "Driver"; r.clubYards = 240
+        s.golfController = r; s.golfPhase = "Aim"; s.golfShotReady = true
+        try await shoot(GolfPhoneController(session: s), "5-controller-playing")
+        // 6: the screen phone leaves the app (a call, a text): the controller says so and the game waits
+        try await shoot(ZStack(alignment: .top) { GolfPhoneController(session: s); CastScreenAwayBanner().padding(.horizontal, 14).padding(.top, 58) }, "6-controller-screen-away")
+    }
+}
+
+/// 11-25 (Adnan: "stress test the two phones mode ... whoever initiates the game gets to choose [which phone is the screen] ... a button
+/// that lets them reset this and go back to normal"). Phones on the in-memory bus, driven through HubSession as the app drives them.
+extension MultiplayerTests {
+    @MainActor private struct TwoPhoneRoom {
+        let bus: Bus; let hubs: [HubSession]; let runtimes: [Runtime]; var links: [Int: Int]
+        var host: HubSession { hubs[0] }
+        func tick(_ n: Int = 3) { for _ in 0..<n { for h in hubs { h.nearbyTick() } } }
+        func close() { for h in hubs.reversed() { h.partyService.leave() } }
+    }
+    /// `phones` phones: the first hosts a LOCAL PLAY golf (or bowling) lobby, the rest join it. Each hub hosts / joins on a fresh link
+    /// (a re-host after a screen move needs a new one).
+    @MainActor private func twoPhoneRoom(_ phones: Int, sport: MultiplayerSport = .golf) throws -> TwoPhoneRoom {
+        let bus = Bus(); var hubs: [HubSession] = []; var runtimes: [Runtime] = []
+        let names = ["Adnan", "Sam", "Lee", "Kai"]
+        for n in 0..<phones {
+            let r = Runtime(), s = r.service(), hub = HubSession()
+            hub.partyService = s; s.setScreen(false); s.setIdentity(name: names[n])
+            hub.debugLive(session: "h\(n)", onPhone: true)
+            var hostLinks = 0, joinLinks = 0
+            hub.nearbyBrowse = { _, _ in }
+            hub.nearbyHost = { hub in hostLinks += 1; try hub.partyService.host(using: bus.link("\(n)h\(hostLinks)"), quick: hub.castHosting == nil ? sport : nil, screen: hub.castHosting, nearby: true) }
+            hub.nearbyJoin = { hub, offer in joinLinks += 1; try hub.partyService.connect(using: bus.link("\(n)j\(joinLinks)"), quick: offer.screen ? MultiplayerSport(rawValue: offer.sport) : sport, nearby: true) }
+            hubs.append(hub); runtimes.append(r)
+        }
+        try hubs[0].partyService.host(using: bus.link("0h0"), quick: sport, nearby: true)
+        for n in 1..<phones { try hubs[n].partyService.connect(using: bus.link("\(n)j0"), quick: sport, nearby: true) }
+        return TwoPhoneRoom(bus: bus, hubs: hubs, runtimes: runtimes, links: [:])
+    }
+    /// What a phone's browse would see: every hosting phone's offer (name, sport, screen flag), as Bonjour would list it.
+    @MainActor private func advertise(_ room: TwoPhoneRoom) {
+        let offers = room.hubs.compactMap { h -> LocalMultiplayerTransport.DiscoveredLobby? in
+            guard h.partyService.isOwner, let lobby = h.partyService.lobby, lobby.phase == .lobby, let me = lobby.participants.first(where: { $0.id == h.partyService.localID }) else { return nil }
+            return .init(id: LocalMultiplayerTransport.advertisedName(me.name, token: lobby.id), name: me.name, endpoint: .hostPort(host: "127.0.0.1", port: 9),
+                         sport: lobby.sport.rawValue, players: lobby.participants.count, screen: lobby.hasCastScreen)
+        }
+        for h in room.hubs where h.partyService.lobby == nil { h.partyService.debugSetDiscovered(offers) }
+    }
+
+    @MainActor func testTwoPhonesTheHostPicksThisPhoneThenBackToNormal() throws {
+        let room = try twoPhoneRoom(2); defer { room.close() }
+        let host = room.host, friend = room.hubs[1]
+        XCTAssertEqual(host.screenChoice, .eachPhone, "a LOCAL PLAY game starts normal: every phone plays")
+        XCTAssertTrue(host.partyService.isOwner, "host owns: lobby owner \(host.partyService.lobby?.ownerID ?? "-") local \(host.partyService.localID) phase \(String(describing: host.partyService.lobby?.phase)) sport \(String(describing: host.partyService.lobby?.sport))")
+        host.chooseScreen(.thisPhone)
+        XCTAssertEqual(host.notice, "", "chooseScreen notice")
+        XCTAssertEqual(host.screenChoice, .thisPhone)
+        XCTAssertEqual(host.partyService.localSeat, -1, "the screen plays no one")
+        XCTAssertEqual(friend.partyService.lobby?.castScreen?.name, "Adnan", "the friend's phone knows which phone is the screen")
+        XCTAssertEqual(friend.nearbyWaiting?.screen, true, "its banner says: on Adnan's screen")
+        host.chooseScreen(.eachPhone)   // Back to normal, from the picker
+        XCTAssertEqual(host.screenChoice, .eachPhone); XCTAssertEqual(host.partyService.localSeat, 0, "the host plays again")
+        XCTAssertFalse(friend.partyService.lobby?.hasCastScreen ?? true)
+        // stress: flip it back and forth; the lobby stays valid and the friend stays in
+        for i in 0..<25 { host.chooseScreen(i % 2 == 0 ? .thisPhone : .eachPhone); XCTAssertTrue(host.partyService.lobby!.valid(), "flip \(i)") }
+        XCTAssertEqual(host.partyService.lobby?.participants.count, 2)
+    }
+
+    @MainActor func testTwoPhonesTheHostMovesTheScreenToAFriendStartsAndGoesBackToNormal() throws {
+        let room = try twoPhoneRoom(2); defer { room.close() }
+        let host = room.host, friend = room.hubs[1]
+        host.chooseScreen(.friend(friend.partyService.localID))
+        XCTAssertTrue(host.movedScreenAway)
+        room.tick()   // the friend's phone hosts a screen game; the host's phone leaves its own and looks for it
+        XCTAssertEqual(friend.castHosting, .golf, "Sam's phone is the screen now")
+        XCTAssertEqual(friend.partyService.lobby?.castScreen?.id, friend.partyService.localID)
+        XCTAssertNil(host.partyService.lobby, "the host left its own game")
+        XCTAssertNotNil(host.screenFollowing)
+        advertise(room)
+        room.tick()
+        XCTAssertEqual(friend.partyService.lobby?.competitors.map(\.name), ["Adnan"], "the host joined Sam's screen as a player. notice=\(host.notice) joining=\(String(describing: host.nearbyJoining)) following=\(String(describing: host.screenFollowing)) err=\(host.partyService.lastError ?? "-") lobby=\(host.partyService.lobby?.id ?? "nil") camera=\(host.permissions.cameraNeedsCard)")
+        XCTAssertEqual(host.nearbyWaiting?.screen, true)
+        XCTAssertTrue(host.movedScreenAway, "the one who chose starts the game from their phone")
+        host.startFromController(); room.tick()
+        let shown = try XCTUnwrap(room.runtimes[1].configurations.last), played = try XCTUnwrap(room.runtimes[0].configurations.last)
+        XCTAssertTrue(shown.castScreenLocal && !shown.controllerOnly, "Sam's phone shows the game")
+        XCTAssertTrue(played.controllerOnly && !played.castScreenLocal, "Adnan's phone is the controller")
+    }
+
+    @MainActor func testTwoPhonesBackToNormalFromTheControllerEndsTheScreen() throws {
+        let room = try twoPhoneRoom(2); defer { room.close() }
+        let host = room.host, friend = room.hubs[1]
+        host.chooseScreen(.friend(friend.partyService.localID)); room.tick(); advertise(room); room.tick()
+        XCTAssertNotNil(friend.partyService.lobby?.castScreen)
+        host.backToNormal(); room.tick()
+        XCTAssertNil(friend.castHosting, "the screen phone is back on its menu")
+        XCTAssertNil(friend.partyService.lobby); XCTAssertNil(host.partyService.lobby)
+        XCTAssertFalse(host.movedScreenAway); XCTAssertNil(host.screenFollowing)
+    }
+
+    @MainActor func testThreePhonesEveryoneFollowsTheScreenToTheChosenPhone() throws {
+        let room = try twoPhoneRoom(3); defer { room.close() }
+        let host = room.host, sam = room.hubs[1], lee = room.hubs[2]
+        host.chooseScreen(.friend(sam.partyService.localID)); room.tick()
+        XCTAssertEqual(sam.castHosting, .golf)
+        XCTAssertNotNil(lee.screenFollowing, "the third phone follows the screen too")
+        advertise(room); room.tick()
+        // (the simulated phones share one player profile, so names repeat: count the phones)
+        XCTAssertEqual(Set(sam.partyService.lobby?.competitors.map(\.id) ?? []).count, 2, "Adnan's and Lee's phones both joined Sam's screen")
+        XCTAssertTrue(sam.partyService.lobby!.valid())
+    }
+
+    @MainActor func testTwoPhonesTheScreenPhoneLeavingSendsEveryoneBack() throws {
+        let room = try twoPhoneRoom(2); defer { room.close() }
+        let host = room.host
+        host.chooseScreen(.thisPhone)
+        host.partyService.leave("screen phone left")
+        room.tick()
+        XCTAssertNil(room.hubs[1].nearbyWaiting, "the friend's banner goes: no game to wait in")
+    }
+
+    @MainActor func testTwoPhonesAFollowThatFindsNothingGivesUp() throws {
+        let room = try twoPhoneRoom(2); defer { room.close() }
+        let host = room.host, friend = room.hubs[1]
+        friend.nearbyHost = { _ in throw MultiplayerError.unavailable("no Wi-Fi") }   // the friend's phone cannot host
+        host.chooseScreen(.friend(friend.partyService.localID)); room.tick()
+        XCTAssertNotNil(host.screenFollowing)
+        HubSession.screenFollowSecondsOverride = 0; defer { HubSession.screenFollowSecondsOverride = nil }
+        room.tick()
+        XCTAssertNil(host.screenFollowing); XCTAssertFalse(host.movedScreenAway)
+        XCTAssertTrue(host.notice.contains("Couldn't reach Sam's phone"))
+    }
+
+    /// Bowling too: the same choice, and tennis never offers a phone screen.
+    @MainActor func testTwoPhonesBowlingWorksAndTennisNeverCasts() throws {
+        let room = try twoPhoneRoom(2, sport: .bowling); defer { room.close() }
+        room.host.chooseScreen(.friend(room.hubs[1].partyService.localID)); room.tick(); advertise(room); room.tick()
+        XCTAssertEqual(room.hubs[1].partyService.lobby?.sport, .bowling)
+        XCTAssertEqual(room.hubs[1].partyService.lobby?.competitors.map(\.name), ["Adnan"])
+        let tennis = try twoPhoneRoom(2, sport: .tennis); defer { tennis.close() }
+        tennis.host.chooseScreen(.thisPhone)
+        XCTAssertEqual(tennis.host.screenChoice, .eachPhone, "tennis needs a TV: no phone screen")
+        XCTAssertThrowsError(try tennis.host.partyService.moveScreen(to: tennis.hubs[1].partyService.localID))
+    }
+}
+
+extension MultiplayerTests {
+    /// 11-25: the two-phone choice as the phones show it: the host's picker, the controller's banner, the screen's panel.
+    @MainActor func testTwoPhoneChoiceRenders() async throws {
+        let dir = ProcessInfo.processInfo.environment["STORY_DIR"] ?? NSTemporaryDirectory() + "two-phone"
+        let out = URL(fileURLWithPath: dir); try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        func shoot<V: View>(_ view: V, _ name: String, _ size: CGSize) async throws {
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene); window.frame = CGRect(origin: .zero, size: size)
+            let host = UIHostingController(rootView: view); host.safeAreaRegions = []
+            window.rootViewController = host; window.isHidden = false; host.view.frame = window.bounds
+            defer { window.isHidden = true }
+            try await Task.sleep(for: .milliseconds(400)); host.view.layoutIfNeeded()
+            let format = UIGraphicsImageRendererFormat(); format.scale = 2
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in host.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            try XCTUnwrap(image.pngData()).write(to: out.appendingPathComponent("\(name).png"))
+        }
+        let bg = Color(red: 0.07, green: 0.12, blue: 0.3)
+        let room = try twoPhoneRoom(2); defer { room.close(); room.host.debugLocalPlay(nil) }
+        let host = room.host, friend = room.hubs[1]
+        host.debugLocalPlay(.golf)
+        try await shoot(ZStack(alignment: .bottom) { bg; TwoPhoneScreenPicker(hub: host).padding(.bottom, 18) }, "1-host-picker-each", CGSize(width: 874, height: 402))
+        host.chooseScreen(.thisPhone)
+        try await shoot(ZStack(alignment: .bottom) { bg; TwoPhoneScreenPicker(hub: host).padding(.bottom, 18) }, "2-host-picker-this", CGSize(width: 874, height: 402))
+        host.chooseScreen(.eachPhone)
+        host.chooseScreen(.friend(friend.partyService.localID)); room.tick(); advertise(room); room.tick()
+        try await shoot(HubNearbyBanner(hub: host).padding(14).frame(maxHeight: .infinity, alignment: .top).background(bg), "3-controller-banner", CGSize(width: 402, height: 300))
+        try await shoot(HubCastScreenPanel(hub: friend, sport: .golf), "4-screen-panel", CGSize(width: 402, height: 874))
     }
 }

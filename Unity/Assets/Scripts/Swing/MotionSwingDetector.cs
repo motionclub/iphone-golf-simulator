@@ -119,6 +119,14 @@ namespace GolfArcade.Swing
         /// FullSpeed instead). A putt is a pendulum — a short one is slow and still whole — so the
         /// putter's is judged against its own backstroke.
         public double CommitPerRadian = 0;
+        /// Whether the downswing has to come back through the ball to count. Off (full swings), a
+        /// downswing that never gets there is struck anyway once its time runs out; on (the putter),
+        /// it is cancelled instead: a stroke checked short, or a hand that only drifted back, never putts.
+        public bool MustPassTheBall = false;
+        /// Radians the phone must turn back from the top to start the downswing (0: from BackswingStart,
+        /// 60 % of it and at most 0.15). The putter's is set on its own, so a firmer start threshold
+        /// doesn't make the golfer's downswing begin late.
+        public double DownswingTurnBack = 0;
         /// Whether a pushed downswing strikes the ball thin (full swings). A putt just rolls.
         public bool CanStrikeThin = true;
         /// Rotation speed (rad/s) under which the phone counts as "not swinging" for arming. As
@@ -193,12 +201,16 @@ namespace GolfArcade.Swing
             var fresh = new MotionSwingDetector { FullSpeed = club.MotionFullSpeed() };
             if (club == Shot.GolfClub.Putter)
             {
-                fresh.BackswingStart = 0.09;       // 5°: a tremble or the tap's own jolt at address is not a stroke (the nearest mark, 25 %, is 8.6°)
-                fresh.FullBackswing = 0.6;         // a long putt's stroke: the arms swung well back
+                // (11-23: was 5° to start and 34° for full power — a wobble or a grip shuffle putted, a
+                // degree was feet, and the meter was full long before the swing felt full)
+                fresh.BackswingStart = 0.16;       // 9°: a tremble, a grip shuffle or the tap's own jolt is not a stroke (a 2-footer is ~12°)
+                fresh.FullBackswing = 1.2;         // ~70°: full power is the phone swung well back, a swing that feels full
                 fresh.AlongTheArc = true;
                 fresh.CommitPerRadian = 1.5;       // a pendulum peaks near 4× its arc a second; a push is well under
-                fresh.DownswingSpeed = 0.2;
-                fresh.MinimumSpeed = 0.15;
+                fresh.DownswingSpeed = 0.6;        // the stroke has to come back through on purpose, not drift
+                fresh.MinimumSpeed = 0.7;
+                fresh.MustPassTheBall = true;      // a stroke that stops short of the ball is no putt
+                fresh.DownswingTurnBack = 0.055;   // 3° back from the top starts the stroke through (at DownswingSpeed)
                 fresh.ImpactAngle = 0.005;         // struck as it passes the ball
                 fresh.StillSpeed = 0.06;
                 fresh.ArmSpeed = 0.2;
@@ -221,7 +233,7 @@ namespace GolfArcade.Swing
         void CopyTuning(MotionSwingDetector o)
         {
             BackswingStart = o.BackswingStart; FullBackswing = o.FullBackswing; DownswingSpeed = o.DownswingSpeed;
-            FullSpeed = o.FullSpeed; MinimumSpeed = o.MinimumSpeed; ImpactAngle = o.ImpactAngle; ArmSpeed = o.ArmSpeed; CommitRatio = o.CommitRatio; StrikeOnSlowing = o.StrikeOnSlowing; CanStrikeThin = o.CanStrikeThin; AlongTheArc = o.AlongTheArc; CommitPerRadian = o.CommitPerRadian;
+            FullSpeed = o.FullSpeed; MinimumSpeed = o.MinimumSpeed; ImpactAngle = o.ImpactAngle; ArmSpeed = o.ArmSpeed; CommitRatio = o.CommitRatio; StrikeOnSlowing = o.StrikeOnSlowing; MustPassTheBall = o.MustPassTheBall; DownswingTurnBack = o.DownswingTurnBack; CanStrikeThin = o.CanStrikeThin; AlongTheArc = o.AlongTheArc; CommitPerRadian = o.CommitPerRadian;
             StillSpeed = o.StillSpeed; StillDuration = o.StillDuration; WorldUp = o.WorldUp; PointedDownDegrees = o.PointedDownDegrees;
             CurvePerFaceDegree = o.CurvePerFaceDegree; StartLinePerFaceDegree = o.StartLinePerFaceDegree;
             FaceDeadZoneDegrees = o.FaceDeadZoneDegrees; MaxCurveDegrees = o.MaxCurveDegrees;
@@ -289,7 +301,7 @@ namespace GolfArcade.Swing
                     }
                     // Still hanging and at rest: follow the hands, so address is wherever the
                     // club settles and a small waggle never becomes a backswing. (Not for the
-                    // putter's tiny strokes: its StillSpeed is far below any real stroke.)
+                    // putter's short strokes: its StillSpeed is far below any real stroke.)
                     if (!UseReadyPose && angle <= BackswingStart && isStill && ready) reference = attitude;
                     if (angle <= BackswingStart) return null;
                     Phase = SwingPhase.Backswing;
@@ -313,7 +325,8 @@ namespace GolfArcade.Swing
                     // it is nearer address again while still going back; only turning back down
                     // starts the downswing.
                     bool goingBack = turning > 0;
-                    if (angle < peakAngle - Math.Min(0.15, BackswingStart * 0.6) && speed >= DownswingSpeed && !goingBack)
+                    double turnBack = DownswingTurnBack > 0 ? DownswingTurnBack : Math.Min(0.15, BackswingStart * 0.6);
+                    if (angle < peakAngle - turnBack && speed >= DownswingSpeed && !goingBack)
                     {
                         Phase = SwingPhase.Downswing;
                         peakSpeed = speed;
@@ -345,7 +358,14 @@ namespace GolfArcade.Swing
                             Reset(); return SwingEvent.Cancelled();
                         }
                     }
-                    if (!(UseReadyPose && !AlongTheArc) && !(angle < ImpactAngle || decelerated || time - downswingStart > (StrikeOnSlowing ? 1.2 : 2.0))) return null;
+                    bool timedOut = time - downswingStart > (StrikeOnSlowing || MustPassTheBall ? 1.2 : 2.0);
+                    if (MustPassTheBall && timedOut && !(angle < ImpactAngle || decelerated))
+                    {
+                        Phase = SwingPhase.Address;
+                        Load = 0;
+                        return SwingEvent.Cancelled();
+                    }
+                    if (!(UseReadyPose && !AlongTheArc) && !(angle < ImpactAngle || decelerated || timedOut)) return null;
                     Phase = SwingPhase.Finish;
                     stillSince = null;
                     Load = 0;

@@ -17,6 +17,37 @@ import AVFoundation
         gate.openSettings = { [unowned self] in settingsOpened += 1 }
     }
 
+    // MARK: Local Network up front (11-26)
+
+    /// Adnan: "when someone first downloads and wants to play local play they need to be able to have it allowed already". The first
+    /// run's card: Continue lets iOS ask at once; afterwards local play never asks again.
+    func testTheFirstRunAsksForLocalNetworkUpFront() {
+        var prompted = 0, ran = 0
+        gate.promptLocalNetworkNow = { prompted += 1 }
+        gate.askLocalNetworkUpFront(then: { ran += 1 })
+        XCTAssertEqual(gate.request?.kind, .localNetwork); XCTAssertEqual(gate.request?.stage, .ask, "our card first")
+        XCTAssertEqual(prompted, 0, "Apple's prompt waits for Continue"); XCTAssertEqual(ran, 0)
+        gate.primary()
+        XCTAssertEqual(prompted, 1, "Continue: iOS asks now"); XCTAssertEqual(ran, 1); XCTAssertNil(gate.request)
+        XCTAssertTrue(gate.localPlayAsked, "local play and the Join banner need no card later")
+        var later = 0
+        gate.requireLocalNetwork(then: { later += 1 })
+        XCTAssertEqual(later, 1); XCTAssertNil(gate.request, "the first local match goes straight on")
+        gate.askLocalNetworkUpFront(then: { ran += 1 })
+        XCTAssertEqual(ran, 2); XCTAssertEqual(prompted, 1, "asked once only")
+    }
+
+    func testNotNowAtTheFirstRunAskLeavesItForTheFirstLocalMatch() {
+        var prompted = 0, ran = 0
+        gate.promptLocalNetworkNow = { prompted += 1 }
+        gate.askLocalNetworkUpFront(then: { ran += 1 })
+        gate.cancel()
+        XCTAssertEqual(ran, 1, "the intro carries on"); XCTAssertEqual(prompted, 0)
+        XCTAssertFalse(gate.localPlayAsked)
+        gate.requireLocalNetwork(then: {})
+        XCTAssertEqual(gate.request?.kind, .localNetwork, "the first local match asks, as before")
+    }
+
     // MARK: camera
 
     func testCameraIsAskedWithOurCardFirstThenTheLaunchGoesOn() {

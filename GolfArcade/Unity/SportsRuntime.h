@@ -26,6 +26,8 @@ enum { SportsSampleVersion = 3, SportsSampleValid = 1, SportsSampleDegraded = 2,
 - (void)attachToWindow:(UIWindow*)window;
 /// Unity's view back in Unity's own window (after it was lent to a phone window: the Plaza on a phone with no TV).
 - (void)restoreUnityWindow;
+/// Same, only if Unity's view is lent to `window` (a window about to be dropped).
+- (void)restoreUnityWindowFrom:(UIWindow*)window;
 /// Golf: puts Unity's own phone window (the controller sheet) in front of the app, or hides it again.
 - (void)showUnityOnPhone:(BOOL)visible;
 - (void)send:(NSString*)json;

@@ -77,15 +77,20 @@ struct MultiplayerLoadout: Codable, Equatable, Sendable {
     var hairHex: String? = nil
     var haircut: Int? = nil
     var shoesHex: String? = nil
+    var clubSkin: String? = nil
+    var ballSkin: String? = nil
+    var accessorySkin: String? = nil
+    var tennisAccessorySkin: String? = nil
 
     func valid() -> Bool {
         func hex(_ s: String) -> Bool { s.utf8.count == 6 && s.allSatisfy { $0.isHexDigit && $0.isASCII } }
-        return (shirtHex.map(hex) ?? true) && (shortsHex.map(hex) ?? true) && (hairHex.map(hex) ?? true) && (shoesHex.map(hex) ?? true)
+        func itemID(_ s: String?) -> Bool { s == nil || (s!.utf8.count <= 64 && !s!.isEmpty && s!.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || ".-_".contains($0)) }) }
+        return itemID(clubSkin) && itemID(ballSkin) && itemID(accessorySkin) && itemID(tennisAccessorySkin) && (shirtHex.map(hex) ?? true) && (shortsHex.map(hex) ?? true) && (hairHex.map(hex) ?? true) && (shoesHex.map(hex) ?? true)
             && (haircut.map { (0..<12).contains($0) } ?? true) && (emotes.map(EmoteCatalog.valid) ?? true) && hex(skinHex) && colours.count <= 4 && colours.allSatisfy {
             ["shirt", "shorts", "accent", "racket"].contains($0.key) && hex($0.value)
         } && gear.count <= 3 && gear.allSatisfy { sport, slots in
-            ["tennis", "golf", "bowling"].contains(sport) && slots.count <= 3 && slots.allSatisfy {
-                ["skin", "racket", "club", "shoes"].contains($0.key) && !$0.value.isEmpty && $0.value.utf8.count <= 64
+            ["tennis", "golf", "bowling"].contains(sport) && slots.count <= 5 && slots.allSatisfy {
+                ["skin", "racket", "club", "shoes", "ball", "accessory"].contains($0.key) && !$0.value.isEmpty && $0.value.utf8.count <= 64
             }
         }
     }
@@ -163,6 +168,14 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
         guard step.count <= 32 else { return false }
         if step.hasPrefix("go:") { return Double(step.dropFirst(3)).map(\.isFinite) ?? false }
         if step.hasPrefix("check:") { return Int(step.dropFirst(6)) != nil }
+        // 11-26: the hold-to-fill circle's steps (SportsGlowStep, 11-22/23) were never added here, so the host dropped every one of them,
+        // its own included: on a shared TV no phone ever saw another hold, the circle waited for them forever and setup never finished.
+        if step == "glowDone" { return true }
+        if step.hasPrefix("glow:") {
+            let parts = step.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2 || parts.count == 3, parts[1] == "on" || parts[1] == "off" else { return false }
+            return parts.count == 2 || (Int(parts[2]).map { (0...100).contains($0) } ?? false)
+        }
         return false
     }
     mutating func configure(sport: MultiplayerSport, venue: String) {
@@ -182,6 +195,18 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
         if phase == .lobby && !p.isCastScreen { p.seat = (0..<capacity).first { n in !participants.contains { $0.seat == n } } ?? -1 }
         else { p.seat = -1 }
         participants.append(p); revision += 1
+    }
+    /// 11-26 (Adnan: "it also identifies both ppl as player 1 to the other person"): two phones still on the default name both read as
+    /// "Player 1", so "Waiting for Player 1" could mean either. What the setup shows: a name no one else in the lobby has, as it is; a
+    /// shared default "Player N" as "Player <seat>"; any other shared name with its seat after it. Display only: the lobby keeps the names
+    /// as the phones sent them (following a friend's screen matches by name, HubSession).
+    func displayName(of player: MultiplayerParticipant) -> String {
+        let name = player.name.trimmingCharacters(in: .whitespaces)
+        let shared = participants.contains { $0.id != player.id && $0.name.trimmingCharacters(in: .whitespaces).lowercased() == name.lowercased() }
+        guard shared else { return player.name }
+        let seat = player.seat >= 0 ? player.seat + 1 : (participants.firstIndex { $0.id == player.id } ?? 0) + 1
+        if name.lowercased().hasPrefix("player "), Int(name.dropFirst(7)) != nil { return "Player \(seat)" }
+        return "\(name) \(seat)"
     }
     mutating func assign(_ id: String, seat: Int) throws {
         guard phase == .lobby, (-1..<capacity).contains(seat), let i = participants.firstIndex(where: { $0.id == id }) else {
@@ -251,15 +276,15 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     }
     var startReason: String {
         if phase != .lobby { return "Return to the lobby first" }
-        if let p = participants.first(where: { $0.seat >= 0 && !$0.connected }) { return "Waiting for \(p.name) to reconnect" }
+        if let p = participants.first(where: { $0.seat >= 0 && !$0.connected }) { return "Waiting for \(displayName(of: p)) to reconnect" }
         if hasCastScreen && competitors.isEmpty { return "Join from a phone to play: this phone is the screen" }
         if competitors.count < minimumCompetitors { return "Invite another player to play" }
         if !hasScreenForSport {
             if sharedScreen == true { return "Connect one phone to a TV (AirPlay) to play" }
-            let names = competitors.filter { !$0.hasScreen }.map(\.name).joined(separator: " and ")
+            let names = competitors.filter { !$0.hasScreen }.map { displayName(of: $0) }.joined(separator: " and ")
             return "\(names) must connect a TV (AirPlay), or choose Sharing a TV if you're together"
         }
-        if let p = competitors.first(where: { !$0.ready }) { return "Waiting for \(p.name) to be ready" }
+        if let p = competitors.first(where: { !$0.ready }) { return "Waiting for \(displayName(of: p)) to be ready" }
         return "Everyone is ready"
     }
 }

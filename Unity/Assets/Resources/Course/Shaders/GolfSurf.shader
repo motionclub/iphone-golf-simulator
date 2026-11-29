@@ -45,6 +45,8 @@ Shader "GolfArcade/GolfSurf"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            #include "Assets/Resources/Majestic/MajesticWeather.hlsl" // map-polish weather 11-24: WxAerial (no fog; far aerial perspective)
+
 
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
             CBUFFER_START(UnityPerMaterial)
@@ -112,7 +114,7 @@ Shader "GolfArcade/GolfSurf"
                 half3 colour = tex.rgb * lerp(half3(1, 1, 1), light, _Lit);
                 // fog per FRAGMENT (like URP Lit): a vertex fog factor is clamped at the vertices and goes wrong on big cards
                 half fog = InitializeInputDataFog(float4(i.positionWS, 1), 0);
-                return half4(lerp(colour, MixFog(colour, fog), _FogShare), saturate(alpha));
+                return half4(lerp(colour, WxAerial(MixFog(colour, fog), i.positionWS), _FogShare), saturate(alpha));
             }
             ENDHLSL
         }

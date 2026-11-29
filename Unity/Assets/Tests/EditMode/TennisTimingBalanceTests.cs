@@ -19,7 +19,7 @@ namespace GolfArcade.Tests {
   [Test] public void CenteredContactWinsPaceAndPlacementWithoutUnreturnableStreakSpeed() {
    var clean=TennisRules.AssistedHit(.02f,1,1,.2f,1);
    var scrappy=TennisRules.AssistedHit(.25f,.2f,1,1,1);
-   Assert.Greater(clean.Speed,scrappy.Speed*1.2f);   // 1.4x until 2026-11-11: a flat ball cannot also be a slow one, so a poor contact now gives up less pace in the air and more depth (TennisFlightTests)
+   Assert.Greater(clean.Speed,scrappy.Speed*1.05f);   // 1.2x until 11-28 (TennisRules.PowerPace: a hard swing is a real pace choice)   // 1.4x until 2026-11-11: a flat ball cannot also be a slow one, so a poor contact now gives up less pace in the air and more depth (TennisFlightTests)
    Assert.LessOrEqual(TennisRules.Supercharge(TennisRules.Evaluate(.18f,Vector2.zero,1,1,1,1)).Speed,34f);
    foreach(float aim in new[]{-1f,1f}) foreach(float depth in new[]{0f,1f}) {
     var intended=TennisRules.PlacementTarget(aim,depth);
@@ -103,7 +103,10 @@ namespace GolfArcade.Tests {
     Assert.Greater(straight.speed,mistimed.speed,$"seat {seat} on time is faster");
     // Depth: timing pulls a poor hit short, and (11-17) the swing's power sets how deep a clean one goes, so compare full swings.
     var hardOnTime=OnlineShot(seat,.18f,1f,aim:0); var hardLate=OnlineShot(seat,.03f,1f,aim:0); var softOnTime=OnlineShot(seat,.18f,.2f,aim:0);
-    Assert.Greater(hardOnTime.land.y,hardLate.land.y+.75f,$"seat {seat} on time is deeper");   // a clean ball lands at 9.4 m since 2026-11-11 (10.4 before)
+    // 11-28: a hard swing's depth is its intent and a late one carries long (TennisRules.RiskPush), so timing's depth is compared at a typical swing
+    var typicalOnTime=OnlineShot(seat,.18f,TennisRules.TypicalPower,aim:0); var typicalLate=OnlineShot(seat,.03f,TennisRules.TypicalPower,aim:0);
+    Assert.Greater(typicalOnTime.land.y,typicalLate.land.y+.5f,$"seat {seat} on time is deeper");
+    Assert.Greater(hardLate.land.y,hardOnTime.land.y,$"seat {seat} a late hard swing carries long");   // a clean ball lands at 9.4 m since 2026-11-11 (10.4 before)
     Assert.Greater(hardOnTime.land.y,softOnTime.land.y+1.5f,$"seat {seat} a hard swing lands deeper than a soft one");
     foreach(var shot in new[]{straight,right,left,mistimed}) Assert.IsTrue(TennisRules.BounceIsIn(new Vector3(shot.land.x,TennisRules.BallRadius,shot.land.y)));
     // Past TennisRules.OutTiming it sails out (2026-10-26): long down the middle, wide on a side lane.

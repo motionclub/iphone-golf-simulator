@@ -22,6 +22,25 @@ import UIKit
     override func setUp() async throws { PlaySafeGate.shared.reset() }
     override func tearDown() async throws { PlaySafeGate.shared.reset() }
 
+    // 11-26: right after Welcome, the one-time Local Network ask (so local play is allowed before it's wanted)
+    func testWelcomeIsFollowedByTheLocalNetworkAsk() {
+        let gate = PermissionGate.shared
+        let saved = gate.enforceInTests, savedPrompt = gate.promptLocalNetworkNow
+        gate.reset(); gate.enforceInTests = true
+        var prompted = 0; gate.promptLocalNetworkNow = { prompted += 1 }
+        defer { gate.reset(); gate.enforceInTests = saved; gate.promptLocalNetworkNow = savedPrompt }
+        let (_, store, progress) = fixture()
+        let (f, _) = flow(store, progress)
+        XCTAssertEqual(f.step, .welcome)
+        f.next()
+        XCTAssertEqual(gate.request?.kind, .localNetwork, "our card after Welcome")
+        XCTAssertEqual(f.step, .welcome, "the intro waits for the card")
+        gate.primary()
+        XCTAssertEqual(prompted, 1, "iOS asks now")
+        XCTAssertEqual(f.step, .customize, "then the intro carries on")
+        XCTAssertTrue(gate.localPlayAsked)
+    }
+
     // G1: four tips before PLAY, over the live menu, the same with or without a TV
     func testFreshInstallRunsAShortIntroAsTipsOverTheMenu() {
         for tv in [false, true] {
@@ -68,13 +87,36 @@ import UIKit
         f.back(); XCTAssertEqual(f.step, .customize)
     }
     func testThePlaySafeCardSaysTwoMetresFromTheTV() {
-        XCTAssertEqual(PlaySafeGate.tutorialRows.map(\.sport), OnboardingFlow.lessons)
+        // 11-24: the Tutorial is golf and bowling; tennis's lesson is optional (Training) and a first match shows the calibration guide
+        XCTAssertEqual(PlaySafeGate.tutorialRows.map(\.sport), OnboardingFlow.required)
+        XCTAssertEqual(OnboardingFlow.required, [.golf, .bowling])
         XCTAssertTrue(PlaySafeGate.tutorialRows[0].what.lowercased().contains("putting"))
-        XCTAssertTrue(PlaySafeGate.tutorialRows[1].what.lowercased().contains("calibrate"))
+        XCTAssertEqual(PlaySafeGate.tennisCalibration.count, 3)
+        XCTAssertTrue(PlaySafeGate.tennisCalibration[1].contains("hold the button until the circle fills"))
         XCTAssertTrue(PlaySafeGate.safety.contains { $0.text.contains("2 m (6 ft) back from the TV") })
         XCTAssertTrue(PlaySafeGate.safety.allSatisfy { !$0.text.lowercased().contains("swing hard") }, "App Review 1.4.5: never urge a hard swing")
         for sport in OnboardingFlow.lessons { XCTAssertGreaterThanOrEqual(PlaySafeGate.steps(sport, tvConnected: true).count, 2, sport.rawValue) }
         XCTAssertFalse(PlaySafeGate.steps(.tennis, tvConnected: true).joined().contains("calibration"), "calibration is gone from the game")
+    }
+
+    /// 11-25 (Adnan: "less text intensive ... more concise"): every card is three or four short lines, then Ready.
+    func testTheCardsAreShort() {
+        typealias R = PlaySafeGate.Request
+        let cards: [(R, Bool)] = [
+            (R(sport: .golf, kind: .tutorial, holding: false, onAccept: {}, onDefer: nil), false),
+            (R(sport: .golf, kind: .lesson, holding: false, onAccept: {}, onDefer: nil), false),
+            (R(sport: .bowling, kind: .game, holding: true, onAccept: {}, onDefer: nil), false),
+            (R(sport: .tennis, kind: .game, holding: true, onAccept: {}, onDefer: nil), true),
+            (R(sport: .tennis, kind: .game, holding: true, onAccept: {}, onDefer: nil), false),
+        ]
+        for (r, guide) in cards {
+            let lines = PlaySafeGate.lines(for: r, tv: true, tennisGuide: guide)
+            XCTAssertTrue((3...4).contains(lines.count), "\(r.sport) \(r.kind)")
+            XCTAssertTrue(lines.allSatisfy { $0.text.split(separator: " ").count <= 8 }, "\(r.sport) \(r.kind): a few words a line")
+            XCTAssertTrue(lines.first!.text.contains("2 m"), "stand back first")
+        }
+        XCTAssertTrue(PlaySafeGate.lines(for: cards[3].0, tv: true, tennisGuide: true).contains { $0.text.contains("Point at the TV") }, "the first tennis match says how to calibrate")
+        XCTAssertEqual(PlaySafeGate.lines(for: cards[1].0, tv: false, tennisGuide: false).first?.text, "Clear some space around you", "no TV: golf on the phone")
     }
 
     // G4: a gated sport asks, play the lesson or skip it
@@ -83,10 +125,11 @@ import UIKit
         store.step = .tutorial; store.explicitRun = true; store.sportGate = true
         let (f, log) = flow(store, progress)
         XCTAssertFalse(f.locked, "Play itself is open")
-        for bay in ["bay-tennis-exhibition", "bay-golf-round", "bay-bowling-play", "bay-golf-online", "sport-daily"] { XCTAssertFalse(f.allows(bay), bay) }
+        for bay in ["bay-golf-round", "bay-bowling-play", "bay-golf-online", "sport-daily"] { XCTAssertFalse(f.allows(bay), bay) }
+        XCTAssertTrue(f.allows("bay-tennis-exhibition"), "11-24: tennis never waits for its lesson")
         for open in ["bay-tutorial-golf", "bay-gate-golf", "bay-tutorial-bowling", "look-mirror", "desk-settings", "screen-howto", "board-invite", "mailbox-feedback"] { XCTAssertTrue(f.allows(open), open) }
         XCTAssertTrue(OnboardingFlow.lessons.allSatisfy(f.available), "any lesson, in any order")
-        XCTAssertEqual(f.menuState, #"{"locked":false,"next":"golf","done":[],"deferred":[],"gate":["golf","tennis","bowling"]}"#)
+        XCTAssertEqual(f.menuState, #"{"locked":false,"next":"golf","done":[],"deferred":[],"gate":["golf","bowling"]}"#)
         var opened = 0
         f.lessonFirst("bay-bowling-play") { opened += 1 }
         XCTAssertEqual(PlaySafeGate.shared.request?.sport, .bowling)
@@ -97,7 +140,7 @@ import UIKit
         XCTAssertTrue(f.allows("bay-bowling-play"), "skipped: bowling is open")
         XCTAssertTrue(store.lessonSkipped(.bowling)); XCTAssertFalse(progress.finishedTutorial(.bowling), "skipped is not done")
         XCTAssertEqual(log(), [], "a skip loads nothing")
-        XCTAssertEqual(f.menuState, #"{"locked":false,"next":"golf","done":[],"deferred":[],"gate":["golf","tennis"]}"#)
+        XCTAssertEqual(f.menuState, #"{"locked":false,"next":"golf","done":[],"deferred":[],"gate":["golf"]}"#)
         // Play the lesson
         f.gate(.golf)
         PlaySafeGate.shared.accept()
@@ -105,8 +148,7 @@ import UIKit
         XCTAssertFalse(f.chaining, "a gate's lesson is one lesson, not the whole Tutorial")
         f.completed(.golf)
         XCTAssertEqual(f.celebrating, .golf); XCTAssertNil(PlaySafeGate.shared.request, "no next card after a gate's lesson")
-        // skipping the last gated sport ends the guided part
-        f.lessonFirst("bay-tennis-exhibition"); PlaySafeGate.shared.skipLesson()
+        // golf done and bowling skipped: nothing is gated, and the guided part is over
         XCTAssertEqual(f.step, .done); XCTAssertTrue(OnboardingFlow.lessons.allSatisfy { !f.needsLesson($0) })
     }
     func testPhonesWithoutTheGateKeepEverythingOpen() {
@@ -128,8 +170,8 @@ import UIKit
         XCTAssertFalse(PlaySafeGate.shared.needsCard(.golf), "and the game it loads does not ask again")
     }
 
-    // G2 + G3: PLAY runs the Tutorial, golf → tennis → bowling, each finished lesson offering the next
-    func testTheTutorialRunsAllThreeLessonsInOrder() {
+    // G2 + G3: PLAY runs the Tutorial, golf → bowling (11-24: tennis's lesson is optional), each finished lesson offering the next
+    func testTheTutorialRunsGolfThenBowling() {
         let (_, store, progress) = fixture()
         store.step = .goPlay; store.explicitRun = true; store.sportGate = true
         let (f, log) = flow(store, progress, tv: true)
@@ -140,14 +182,12 @@ import UIKit
         XCTAssertFalse(PlaySafeGate.shared.needsCard(.bowling), "the Tutorial's card covers every sport's safety")
         f.completed(.golf)
         XCTAssertEqual(f.step, .tutorial, "the run carries on")
-        XCTAssertEqual(PlaySafeGate.shared.request?.sport, .tennis, "G3: golf done offers tennis")
-        XCTAssertEqual(PlaySafeGate.shared.request?.note, "Golf done. Next up, tennis (2 of 3)")
+        XCTAssertEqual(PlaySafeGate.shared.request?.sport, .bowling, "G3: golf done offers bowling (tennis is not a Tutorial step)")
+        XCTAssertEqual(PlaySafeGate.shared.request?.note, "Golf done. Next up, bowling (2 of 2)")
         XCTAssertNotNil(PlaySafeGate.shared.request?.onSkip, "each next lesson can be skipped")
         PlaySafeGate.shared.accept()
-        XCTAssertEqual(log().last, "lesson:tennis:0")
-        f.completed(.tennis)
-        XCTAssertEqual(PlaySafeGate.shared.request?.sport, .bowling, "G3: tennis done offers bowling")
-        PlaySafeGate.shared.accept(); f.completed(.bowling)
+        XCTAssertEqual(log().last, "lesson:bowling:0")
+        f.completed(.bowling)
         XCTAssertNil(PlaySafeGate.shared.request)
         XCTAssertEqual(f.step, .done); XCTAssertFalse(f.chaining)
         XCTAssertEqual(f.coach(tv: true)?.id, "unlocked-all")
@@ -159,14 +199,25 @@ import UIKit
         store.step = .tutorial; store.explicitRun = true; store.sportGate = true
         let (f, log) = flow(store, progress, tv: true)
         f.startTutorial(); PlaySafeGate.shared.accept(); f.completed(.golf)
-        PlaySafeGate.shared.skipLesson()
-        XCTAssertTrue(store.lessonSkipped(.tennis))
-        XCTAssertEqual(PlaySafeGate.shared.request?.sport, .bowling, "skipping tennis moves on to bowling")
-        XCTAssertNil(PlaySafeGate.shared.request?.note, "(no 'done' line after a skip)")
+        XCTAssertEqual(PlaySafeGate.shared.request?.sport, .bowling)
         PlaySafeGate.shared.cancel()
         XCTAssertFalse(f.chaining); XCTAssertEqual(f.step, .done, "Later after a lesson ends the guided part")
         XCTAssertFalse(f.allows("bay-bowling-play"), "bowling still asks for its lesson")
+        XCTAssertTrue(f.allows("bay-tennis-exhibition"), "tennis never asks")
         XCTAssertEqual(log(), ["lesson:golf:0"])
+    }
+    /// 11-25 (Adnan: "make sure tutorial is skippable"): Skip tutorial on its card opens every sport, and nothing asks again.
+    func testSkipTutorialOpensEverySport() {
+        let (_, store, progress) = fixture()
+        store.step = .goPlay; store.explicitRun = true; store.sportGate = true
+        let (f, log) = flow(store, progress, tv: true)
+        f.menuScreenChanged("sport")
+        XCTAssertEqual(PlaySafeGate.shared.request?.kind, .tutorial)
+        XCTAssertNotNil(PlaySafeGate.shared.request?.onSkip, "the Tutorial card offers Skip tutorial")
+        PlaySafeGate.shared.skipLesson()
+        XCTAssertNil(PlaySafeGate.shared.request); XCTAssertFalse(f.chaining); XCTAssertEqual(f.step, .done)
+        for bay in ["bay-golf-round", "bay-bowling-play", "bay-tennis-exhibition", "sport-daily"] { XCTAssertTrue(f.allows(bay), bay) }
+        XCTAssertEqual(log(), [], "nothing loads")
     }
     func testNotNowOnTheTutorialCardLeavesEachSportGated() {
         let (_, store, progress) = fixture()
@@ -177,17 +228,14 @@ import UIKit
         XCTAssertEqual(f.coach(tv: true)?.body, "Each one starts with a short lesson, or skip it.")
         XCTAssertFalse(f.allows("bay-golf-round"))
     }
-    func testNoTVPutsTennisOffAndTheTutorialGoesOnToBowling() {
+    func testNoTVTheTutorialNeverStopsForTennis() {
         let (_, store, progress) = fixture()
         store.step = .tutorial; store.explicitRun = true; store.sportGate = true
         let (f, log) = flow(store, progress, tv: false)
         f.startTutorial(); PlaySafeGate.shared.accept(); f.completed(.golf)
-        XCTAssertEqual(PlaySafeGate.shared.request?.sport, .tennis)
-        XCTAssertNotNil(PlaySafeGate.shared.request?.onDefer, "no TV: the tennis card offers to put it off")
-        PlaySafeGate.shared.deferLesson()
-        XCTAssertTrue(store.tennisDeferred)
-        XCTAssertEqual(PlaySafeGate.shared.request?.sport, .bowling, "the Tutorial goes on to bowling")
-        XCTAssertFalse(f.allows("bay-tennis-exhibition"), "tennis still waits for its lesson (or a skip)")
+        XCTAssertEqual(PlaySafeGate.shared.request?.sport, .bowling, "golf done goes straight on to bowling, TV or not")
+        XCTAssertNil(PlaySafeGate.shared.request?.onDefer)
+        XCTAssertTrue(f.allows("bay-tennis-exhibition"), "tennis is open: its first match shows the calibration guide")
         XCTAssertEqual(log(), ["lesson:golf:0"])
     }
     func testASingleLessonEndsOnItsUnlockTip() {
@@ -198,8 +246,8 @@ import UIKit
         f.completed(.golf)
         XCTAssertEqual(f.step, .done)
         XCTAssertEqual(f.coach(tv: true)?.title, "Golf unlocked")
-        XCTAssertTrue(f.allows("bay-golf-round")); XCTAssertFalse(f.allows("bay-tennis-exhibition"))
-        XCTAssertEqual(f.menuState, #"{"locked":false,"next":"tennis","done":["golf"],"deferred":[],"gate":["tennis","bowling"]}"#)
+        XCTAssertTrue(f.allows("bay-golf-round")); XCTAssertTrue(f.allows("bay-tennis-exhibition")); XCTAssertFalse(f.allows("bay-bowling-play"))
+        XCTAssertEqual(f.menuState, #"{"locked":false,"next":"bowling","done":["golf"],"deferred":[],"gate":["bowling"]}"#)
     }
 
     // GATE SAFETY

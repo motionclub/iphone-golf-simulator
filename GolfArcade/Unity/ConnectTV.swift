@@ -100,6 +100,14 @@ final class TVConnect {
 struct ConnectTVSheet: View {
     let request: TVConnect.Request
     @Bindable var connect = TVConnect.shared
+    /// When the sheet came up (the "not in the list?" hint after 20 s).
+    @State private var appeared = Date()
+    /// A phone with a Home button (SE): no bottom inset; Control Center opens from the bottom edge there.
+    static var hasHomeButton: Bool {
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.session.role == .windowApplication }?.windows.first(where: \.isKeyWindow)
+        return UIDevice.current.userInterfaceIdiom == .phone && (window?.safeAreaInsets.bottom ?? 1) == 0
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -107,10 +115,14 @@ struct ConnectTVSheet: View {
                 Text("Your phone stays the controller.").font(MotionBrand.font(.medium, 17)).foregroundStyle(MotionBrand.n300)
                 MirrorDemo().scaleEffect(0.82).frame(maxWidth: .infinity).frame(height: 246)
                 VStack(alignment: .leading, spacing: 12) {
-                    step(1, "Swipe down from the top-right corner")
+                    // (11-26, casual-player run: a phone with a Home button opens Control Center from the bottom)
+                    step(1, Self.hasHomeButton ? "Swipe up from the bottom of the screen" : "Swipe down from the top-right corner")
                     step(2, "Tap Screen Mirroring", icon: "rectangle.on.rectangle")
                     step(3, "Pick your TV")
                 }
+                Text("Your phone and TV need the same Wi-Fi. If the TV shows a code, type it on your phone.")
+                    .font(MotionBrand.font(.medium, 15)).foregroundStyle(MotionBrand.n300).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("tv-connect-wifi")
                 status
                 if request.onPhone != nil {
                     Button { connect.playOnPhone() } label: { Text("Play on this phone") }
@@ -151,7 +163,12 @@ struct ConnectTVSheet: View {
                     .accessibilityIdentifier("tv-connect-done")
             } else {
                 ProgressView().tint(.white)
-                Text("Looking for your TV…").font(MotionBrand.font(.semiBold, 17)).foregroundStyle(MotionBrand.n300)
+                // (after 20 s with no TV: where else to look)
+                TimelineView(.periodic(from: .now, by: 5)) { context in
+                    let long = context.date.timeIntervalSince(appeared) > 20
+                    Text(long ? "Not in the list? Turn on AirPlay in your TV's settings, or restart the TV." : "Looking for your TV…")
+                        .font(MotionBrand.font(.semiBold, 17)).foregroundStyle(MotionBrand.n300).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 0)
         }

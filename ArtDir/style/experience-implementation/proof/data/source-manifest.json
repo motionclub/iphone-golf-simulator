@@ -1,0 +1,98 @@
+{
+  "Unity/Assets/Scripts/Game/GolfGame.cs": {
+    "sha256": "08bdb0caf9ca7a824cce2bfcba8091f89f37bc6b091d967399b41e0109f479dd",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Game/GolfGame.Results.cs": {
+    "sha256": "b7fbbb9967fda846f047e0106498a14a95473de4f6c1aad09252456f329b143c",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Game/GolfGame.Experience.cs": {
+    "sha256": "3b46772324355bcbb35dea666fd3d0a848434faa0c254d4192706813184c9015",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Game/GolfGame.Native.cs": {
+    "sha256": "6bcff7fb864eee1183cf474285f52ef89a9bb97c95c6d72ffded3a87df5b80fc",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Game/NativeSportsSession.cs": {
+    "sha256": "505c7187d1d6fe9880774fe8b69f9c48dbf35d4f1beec647eb330cc0ea8cbc95",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Game/ExperienceTrace.cs": {
+    "sha256": "8f28abfd5406638273fabcb0dbb2148c19c2353e80975003e34e9a70cb95ef56",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Game/ShotEffects.cs": {
+    "sha256": "a75460f75201ecf3b2d513b4f534ba81d310a5f8dd08266f904e82470860fcce",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Game/CameraRig.cs": {
+    "sha256": "1b7924f3c8a3d6959db130d4db84880b2efe98a51a63396efc331d1166ae4b09",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Course/CourseShot.cs": {
+    "sha256": "301d6805061e52ffc9fe1613630089590f238661bdcbdd952b89f253dddfe42b",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/UI/GolfShotHud.cs": {
+    "sha256": "cb3abef9681ea0bfd663037b1154399abb5ed87bc7e86ae662f199bf9826c671",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Tennis/TennisGame.cs": {
+    "sha256": "f5af997f737741642edc593d00e919152dbe9dfcb77f8db872a109046352ca39",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Tennis/TennisGame.Split.cs": {
+    "sha256": "6bf31d50bebb8abf35d18e50ad6c85d604ea16520648a92fed415e1f22605a6c",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Tennis/TennisGame.Versus.cs": {
+    "sha256": "5758c4549cc32387be20ed8ce078ef6f0282ca066aab8c0c325ea5902c0e0d8b",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Tennis/TennisRules.cs": {
+    "sha256": "2c38b388b9931877c2d32a6a7db83d836257b8275b0b1d8853d79075690ee8eb",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Tennis/TennisFx.cs": {
+    "sha256": "6b53c1add7ce689995f8d813f9073166eeecb6c564ae0123997be576540197d1",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Tennis/TennisHud.cs": {
+    "sha256": "6fab04e97af272c243ab6fc8d68774e2c7cbbc3f9b1b61af3743f39d56acb54d",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Tennis/TennisAudioDirector.cs": {
+    "sha256": "728ac8f39f83150345cd8e05fa93256d9a4f8753a2df11f0282adeca1c27450c",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Scripts/Tennis/HeroTennisDriver.cs": {
+    "sha256": "d3d98f8a56409ca7c9ded1fef2f92e7a93f526e61f579f2139bc5a518c2c4ffc",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Resources/Course/swing_trail.json": {
+    "sha256": "313cb1dd7e975bbf9468a7763a15bae6e259a17da4df8e4d8cc1da5820ba6276",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Editor/CurrentGolfSwingFilm.cs": {
+    "sha256": "651bec3bbed9ef9d536a27927402dc390afb9ef0e0b1e3525553ead0c866da56",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Editor/CurrentTennisPointFilm.cs": {
+    "sha256": "aa86cb450e418ba628f6ac05d9085d7772297fc4051f612baaec2f6806fd2872",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Tests/PlayMode/ExperienceFlowTests.cs": {
+    "sha256": "99bbec2b61345cb8c8fff3f7d45f42c89c0880989f672f743c5be0adbab3cfcb",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Tests/EditMode/TennisPolishTests.cs": {
+    "sha256": "1e455a2e15052dcfa35e06c1dad773b78c3519d9698a151d497b65470bbab66f",
+    "scratchMatches": true
+  },
+  "Unity/Assets/Tests/EditMode/ShotModelTests.cs": {
+    "sha256": "f17239d5e3f7d5417bf9a5f6e3b66cc7f3035c982bdc2ddedaedb57d06c65916",
+    "scratchMatches": true
+  }
+}

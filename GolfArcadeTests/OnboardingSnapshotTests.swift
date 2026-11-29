@@ -103,9 +103,9 @@ import SwiftUI
             try await add("lesson", 12, hover: "", caption: tv ? "In game: drive, approach, then putting (it opens on why putting is sensitive)" : "In game on the phone: drive, approach, then putting", phone: "none")
             f.completed(.golf)
             let next = try XCTUnwrap(PlaySafeGate.shared.request)
-            XCTAssertEqual(next.sport, .tennis)
+            XCTAssertEqual(next.sport, .bowling, "11-24: tennis is not a Tutorial step")
             try await save(PlaySafeSheet(request: next), "film/phone-next", CGSize(width: 402, height: 874), wait: 1)
-            try await add("safe", 5, hover: "", caption: "Golf done: tennis next (or skip it)", phone: "phone-next")
+            try await add("safe", 5, hover: "", caption: "Golf done: bowling next (or skip it)", phone: "phone-next")
             PlaySafeGate.shared.skipLesson()
             PlaySafeGate.shared.skipLesson()
             XCTAssertEqual(f.step, .done); XCTAssertEqual(f.coach(tv: tv)?.id, "unlocked-all")
@@ -144,6 +144,27 @@ import SwiftUI
         try await save(PlaySafeSheet(request: .init(sport: .golf, kind: .game, holding: true, onAccept: {}, onDefer: nil)), "v3-07-playsafe-game", phone)
         // 11-21: the whole Tutorial's card, a gated sport's lesson-or-skip, the next lesson in the Tutorial
         try await save(PlaySafeSheet(request: .init(sport: .golf, kind: .tutorial, holding: false, onAccept: {}, onDefer: nil, onCancel: {})), "t21-01-tutorial-card", CGSize(width: 402, height: 1200))
+        // 11-24: a first tennis match (no lesson needed): the safety card with the three-step calibration guide
+        PlaySafeGate.tennisGuideSeen = false
+        try await save(PlaySafeSheet(request: .init(sport: .tennis, kind: .game, holding: true, onAccept: {}, onDefer: nil)), "n24-01-first-tennis-match", CGSize(width: 402, height: 1300))
+        // 11-25: the phone menu is landscape only with no TV: the cards sideways
+        // (an iPhone 17 Pro's insets held sideways, and its Dynamic Island + clock drawn over, to show the card clears them)
+        PlaySafeGate_insets(EdgeInsets(top: 0, leading: 62, bottom: 21, trailing: 62))
+        func onPhone<V: View>(_ v: V, sideways: Bool) -> some View {
+            ZStack(alignment: sideways ? .leading : .top) {
+                v
+                if sideways { Capsule().fill(.black).frame(width: 37, height: 126).padding(.leading, 11) }
+                else { HStack { Text("9:41").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).padding(.leading, 52); Spacer() }.padding(.top, 18)
+                       Capsule().fill(.black).frame(width: 126, height: 37).padding(.top, 11) }
+            }
+        }
+        try await save(onPhone(PlaySafeSheet(request: .init(sport: .golf, kind: .tutorial, holding: false, onAccept: {}, onDefer: nil, onSkip: {}, onCancel: {})), sideways: true), "n25-01-tutorial-landscape", CGSize(width: 874, height: 402))
+        try await save(onPhone(PlaySafeSheet(request: .init(sport: .bowling, kind: .lesson, holding: false, onAccept: {}, onDefer: nil, onSkip: {}, onCancel: {}, note: "Golf done. Next up, bowling (2 of 2)")), sideways: true), "n25-02-next-lesson-landscape", CGSize(width: 874, height: 402))
+        PlaySafeGate.tennisGuideSeen = false
+        try await save(onPhone(PlaySafeSheet(request: .init(sport: .tennis, kind: .game, holding: true, onAccept: {}, onDefer: nil)), sideways: true), "n25-03-first-tennis-landscape", CGSize(width: 874, height: 402))
+        PlaySafeGate_insets(EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0))
+        try await save(onPhone(PlaySafeSheet(request: .init(sport: .golf, kind: .tutorial, holding: false, onAccept: {}, onDefer: nil, onSkip: {}, onCancel: {})), sideways: false), "n25-04-tutorial-portrait", CGSize(width: 402, height: 874))
+        PlaySafeGate_insets(nil)
         try await save(PlaySafeSheet(request: .init(sport: .bowling, kind: .gate, holding: false, onAccept: {}, onDefer: nil, onSkip: {})), "t21-02-gate-bowling", CGSize(width: 402, height: 1200))
         try await save(PlaySafeSheet(request: .init(sport: .tennis, kind: .lesson, holding: false, onAccept: {}, onDefer: nil, onSkip: {}, onCancel: {},
                                                     note: "Golf done. Next up, tennis (2 of 3)")), "t21-03-next-tennis", CGSize(width: 402, height: 1200))
@@ -209,3 +230,5 @@ private struct OverMenu<Content: View>: View {
         .frame(width: 402, height: 874)
     }
 }
+
+@MainActor func PlaySafeGate_insets(_ e: EdgeInsets?) { PlaySafeSheet.insetsOverride = e }

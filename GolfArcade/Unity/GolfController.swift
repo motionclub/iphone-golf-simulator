@@ -94,9 +94,23 @@ private struct GolfControllerText: View {
 
 /// The flick at the end of a look slide (GolfPhoneController.slideLook): quick and mostly vertical, it takes the aerial view all the
 /// way up or back down. `distance` is the travel it needs in the pad's own points. Returns true for up, false for down, nil for no flick.
+/// The wind vane drawn through an aim pad: a shaft with an arrowhead at the top (rotated to the way the wind blows).
+struct GolfPadWindVane: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let shaft = r.width * 0.28, head = min(r.height * 0.3, r.width * 1.1)
+        p.addRoundedRect(in: CGRect(x: r.midX - shaft / 2, y: r.minY + head * 0.8, width: shaft, height: r.height - head * 0.8), cornerSize: CGSize(width: shaft / 2, height: shaft / 2))
+        p.move(to: CGPoint(x: r.midX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + head))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + head))
+        p.closeSubpath()
+        return p
+    }
+}
+
 enum GolfLookFlick {
     static func direction(translation t: CGSize, velocity v: CGSize, distance: CGFloat) -> Bool? {
-        guard abs(t.height) >= distance, abs(t.height) > abs(t.width) * 1.6, abs(v.height) >= 300,
+        guard abs(t.height) >= distance, abs(t.height) > abs(t.width) * 1.6, abs(v.height) >= 200,
               (v.height < 0) == (t.height < 0) else { return nil }
         return t.height < 0
     }
@@ -107,10 +121,12 @@ enum GolfLookFlick {
 /// anything else is aim, for the rest of that drag.
 enum GolfLookSlide {
     enum Axis { case aim, look }
-    static let decideAfter: CGFloat = 14
+    /// (11-24, Adnan: "make sure its easy to fly up with the trackpad, its kinda tough now": 14 pt and 1.6x vertical was too strict,
+    /// a thumb's slide up drifts sideways; the climb was 170 / 110 pt, now 110 / 70)
+    static let decideAfter: CGFloat = 12
     static func axis(translation t: CGSize) -> Axis? {
         guard hypot(t.width, t.height) >= decideAfter else { return nil }
-        return abs(t.height) > abs(t.width) * 1.6 ? .look : .aim
+        return abs(t.height) > abs(t.width) * 1.15 ? .look : .aim
     }
     /// The look (0 at the golfer, 1 the full aerial view) after sliding `dy` points (up is negative) from `start`; `range` points is a
     /// whole climb.
@@ -134,6 +150,10 @@ struct GolfPhoneController: View {
     static let aimPointerGain: CGFloat = 0.0035
     @State private var draggingAim = false
     @State private var lastAimSent = -Double.infinity
+    /// The trackpad's last aim and when it was sent (11-24, Adnan: "you cant move to the right"): a new drag starts from it, not from
+    /// the game's reading, which comes 4 times a second and so put back part of the last drag when the thumb went again at once.
+    @State private var lastPointer: CGVector?
+    @State private var lastPointerAt = -Double.infinity
     /// The aim when the drag began: a flick puts it back, so swiping for the aerial view doesn't also turn the aim.
     @State private var dragStartAim: CGVector?
     /// Slid up on the aim pad (11-20, Adnan: "swiping up on the controller doesnt let you go aerial mode"; 11-23 a slide, not only a
@@ -195,11 +215,12 @@ struct GolfPhoneController: View {
             }
         }
         .statusBarHidden().persistentSystemOverlays(.hidden).preferredColorScheme(.dark)
+        .overlay(alignment: .top) { PartyHoldBanner(session: session) }
         .sheet(isPresented: $session.menuPauseVisible) {
             GamePauseMenu(session: session)
         }
         // (the game drops the aerial look for each new shot; the controller follows)
-        .onChange(of: session.golfPhase) { _, phase in if phase != "Aim" { look = 0 } }
+        .onChange(of: session.golfPhase) { _, phase in if phase != "Aim" { look = 0; lastPointerAt = -.infinity } }
         .onChange(of: session.paused) { _, paused in
             if paused { draggingAim = false; stickOffset = .zero; lastDrag = nil; pointer = nil; dragStartAim = nil; dragAxis = nil }
         }
@@ -227,8 +248,8 @@ struct GolfPhoneController: View {
         }.overlay {
             // (on one shared phone the turn just passes: no reaction panel)
             if let party=reading.party, !party.shared, party.phase == "result" || party.phase == "flight" || !party.myTurn {
-                GolfPartyEmoteControls(session:session,party:party).padding(20).frame(width:424,height:410)
-                    .mapPanel(skin, radius: 26).position(x:232,y:600)
+                GolfPartyEmoteControls(session: session, party: party).padding(20).frame(width: 424)
+                    .mapPanel(skin, radius: 22).position(x: 232, y: 572)
             }
         }.buttonStyle(GolfControllerPressStyle())
     }
@@ -271,6 +292,21 @@ struct GolfPhoneController: View {
         .accessibilityLabel(reading.wind < 0.5 ? "Calm" : "Wind \(Int(reading.wind.rounded())) miles an hour")
     }
 
+    /// The wind's speed (and an arrow its way, in the aim arc's frame) in the corner of an aim pad.
+    private var padWindChip: some View {
+        HStack(spacing: 4) {
+            Image(systemName: reading.wind < 0.5 ? "wind" : "location.north.fill").font(.system(size: 12, weight: .black))
+                .rotationEffect(.degrees(reading.wind < 0.5 ? 0 : reading.aimDegrees + reading.windDegrees))
+            Text(reading.wind < 0.5 ? "CALM" : "\(Int(reading.wind.rounded())) MPH").font(MapFont.bold(13))
+        }
+        .foregroundStyle(skin.ink).padding(.horizontal, 8).frame(height: 26)
+        .background(skin.cream, in: Capsule()).overlay(Capsule().strokeBorder(skin.frame, lineWidth: 2))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(reading.wind < 0.5 ? "Calm" : "Wind \(Int(reading.wind.rounded())) miles an hour")
+        .accessibilityIdentifier("golf-pad-wind")
+    }
+
     private var tvStatus: some View {
         Text(session.multiplayerControllerOnly ? "PARTY" : session.displayConnected ? "TV ON" : "TV OFF").font(MapFont.bold(13))
             .foregroundStyle(.white).frame(width: 72, height: 28)
@@ -307,8 +343,16 @@ struct GolfPhoneController: View {
                 AimArc().stroke(skin.line.opacity(0.8), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [8, 8]))
                     .frame(width: size.width * 0.5, height: size.height * 0.36).offset(y: -size.height * 0.16)
                     .rotationEffect(.degrees(reading.aimDegrees), anchor: .bottom)
-                aimArrow("chevron.up", x: 0, y: -size.height / 2 + 30, label: "Aim up course") { session.aimGolf(across: 0, forward: 1) }
-                aimArrow("chevron.down", x: 0, y: size.height / 2 - 30, label: "Aim down course") { session.aimGolf(across: 0, forward: -1) }
+                // the wind on the pad (11-24, Adnan: "it needs to show the direction of the wind on the trackpad"), in the aim arc's frame
+                if reading.wind >= 0.5 {
+                    GolfPadWindVane().fill(skin.cream.opacity(0.42))
+                        .frame(width: 34, height: min(size.width, size.height) * 0.62)
+                        .rotationEffect(.degrees(reading.aimDegrees + reading.windDegrees))
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+                padWindChip.offset(x: -size.width / 2 + 70, y: -size.height / 2 + 38)
+                aimArrow("chevron.up", x: 0, y: -size.height / 2 + 30, label: "Aim up course") { lastPointerAt = -.infinity; session.aimGolf(across: 0, forward: 1) }
+                aimArrow("chevron.down", x: 0, y: size.height / 2 - 30, label: "Aim down course") { lastPointerAt = -.infinity; session.aimGolf(across: 0, forward: -1) }
                 aimArrow("chevron.left", x: -size.width / 2 + 30, y: 0, label: "Aim left") { nudge(-1) }
                 aimArrow("chevron.right", x: size.width / 2 - 30, y: 0, label: "Aim right") { nudge(1) }
                 // the hole map full screen (2026-11-16, Adnan: a map "ppl can click to expand … make sure thats a thing for airplay mode")
@@ -343,9 +387,9 @@ struct GolfPhoneController: View {
             }
             .contentShape(Rectangle())
             .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .local)
-                .onChanged { drag in padDrag(drag, centre: CGPoint(x: size.width / 2, y: size.height / 2), reach: 110, lookRange: 170, final: false) }
+                .onChanged { drag in padDrag(drag, centre: CGPoint(x: size.width / 2, y: size.height / 2), reach: 110, lookRange: 110, final: false) }
                 .onEnded { drag in
-                    padDrag(drag, centre: CGPoint(x: size.width / 2, y: size.height / 2), reach: 110, lookRange: 170, final: true)
+                    padDrag(drag, centre: CGPoint(x: size.width / 2, y: size.height / 2), reach: 110, lookRange: 110, final: true)
                     // (the TV's menu ring re-arms when the stick comes back to the middle)
                     if canMenu { session.aimGolf(across: 0, forward: 0) }
                     draggingAim = false; stickOffset = .zero; lastDrag = nil; pointer = nil; dragStartAim = nil; dragAxis = nil
@@ -471,6 +515,13 @@ struct GolfPhoneController: View {
             Image(systemName: "chevron.down").font(.system(size: 14, weight: .black)).foregroundStyle(skin.cream).offset(y: 58)
             Image(systemName: "chevron.left").font(.system(size: 14, weight: .black)).foregroundStyle(skin.cream).offset(x: -58)
             Image(systemName: "chevron.right").font(.system(size: 14, weight: .black)).foregroundStyle(skin.cream).offset(x: 58)
+            if reading.wind >= 0.5 {
+                // the wind through the pad: its head and tail show past the thumb
+                GolfPadWindVane().fill(skin.cream.opacity(0.85)).frame(width: 28, height: 118)
+                    .rotationEffect(.degrees(reading.aimDegrees + reading.windDegrees))
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            padWindChip.scaleEffect(0.85).offset(x: -62, y: -66)
             Button {
                 if canMenu { session.selectGolfMenu() }
                 else if session.paused || !session.golfShotReady { session.readyToPlay() }
@@ -483,9 +534,9 @@ struct GolfPhoneController: View {
                 .accessibilityIdentifier("golf-aim-center")
         }.contentShape(Circle())
             .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .local)
-                .onChanged { drag in padDrag(drag, centre: CGPoint(x: 78, y: 78), reach: 48, lookRange: 110, final: false) }
+                .onChanged { drag in padDrag(drag, centre: CGPoint(x: 78, y: 78), reach: 48, lookRange: 70, final: false) }
                 .onEnded { drag in
-                    padDrag(drag, centre: CGPoint(x: 78, y: 78), reach: 48, lookRange: 110, final: true)
+                    padDrag(drag, centre: CGPoint(x: 78, y: 78), reach: 48, lookRange: 70, final: true)
                     if canMenu { session.aimGolf(across: 0, forward: 0) }
                     draggingAim = false; stickOffset = .zero; lastDrag = nil; pointer = nil; dragStartAim = nil; dragAxis = nil
                 })
@@ -542,7 +593,8 @@ struct GolfPhoneController: View {
         let dx = max(-reach, min(reach, location.x - centre.x)), dy = max(-reach, min(reach, location.y - centre.y))
         stickOffset = CGSize(width: dx / reach * 48, height: dy / reach * 48)
         if pointer == nil {
-            let d = reading.direction.map { CGVector(dx: CGFloat($0.x), dy: CGFloat($0.y)) } ?? CGVector(dx: 0, dy: 1)
+            let recent = ProcessInfo.processInfo.systemUptime - lastPointerAt < 1.5
+            let d = (recent ? lastPointer : nil) ?? reading.direction.map { CGVector(dx: CGFloat($0.x), dy: CGFloat($0.y)) } ?? CGVector(dx: 0, dy: 1)
             let n = max(0.001, hypot(d.dx, d.dy)); pointer = CGVector(dx: d.dx / n, dy: d.dy / n)
             if dragStartAim == nil { dragStartAim = pointer }
         }
@@ -555,6 +607,7 @@ struct GolfPhoneController: View {
         if let p = pointer, final || now - lastAimSent >= 1.0 / 60 {
             lastAimSent = now
             session.aimGolf(across: Double(p.dx), forward: Double(p.dy))
+            lastPointer = p; lastPointerAt = now
         }
         if final { pointer = nil }
     }
@@ -596,6 +649,7 @@ struct GolfPhoneController: View {
             .accessibilityIdentifier("golf-\(label.lowercased().replacingOccurrences(of: " ", with: "-"))")
     }
     private func nudge(_ direction: Double) {
+        lastPointerAt = -.infinity
         session.setAim(direction)
         if session.haptics { UISelectionFeedbackGenerator().selectionChanged() }
     }
@@ -668,16 +722,16 @@ extension GolfPhoneController {
     @ViewBuilder private var handheldStateCards: some View {
         if let party = reading.party, !party.shared, party.phase == "result" || party.phase == "flight" || !party.myTurn {
             GolfPartyEmoteControls(session: session, party: party).padding(16)
-                .background(skin.surface.opacity(0.95), in: RoundedRectangle(cornerRadius: 20))
+                .mapPanel(skin, radius: 20)
         } else if session.golfPhase == "Result" {
             GolfShotResultControls(session: session).padding(16)
-                .background(skin.ink.opacity(0.94), in: RoundedRectangle(cornerRadius: 20))
+                .mapPanel(skin, radius: 20)
         } else if session.golfPhase == "RoundDone" {
             HStack(spacing: 12) {
-                if session.holeInOneDay != 0 { DailyShareButton(skin: skin, height: 58).frame(width: 260) }
-                Button(session.golfHasNextHole ? "NEXT HOLE" : TennisMenu.shared.postMatch?.golf != nil ? "FINISH ROUND" : "REMATCH") { session.continueGolfRound() }
-                    .font(GolfControllerStyle.font(26)).padding(.horizontal, 26).padding(.vertical, 14).foregroundStyle(skin.ink)
-                    .background(skin.accent, in: Capsule()).overlay(Capsule().stroke(.white, lineWidth: 3))
+                if session.holeInOneDay != 0 { DailyShareButton(skin: skin, height: 50).frame(maxWidth: 260) }
+                Button { session.continueGolfRound() } label: {
+                    MapActionFace(skin: skin, title: session.golfHasNextHole ? "Next Hole" : TennisMenu.shared.postMatch?.golf != nil ? "Finish Round" : "Rematch", height: 50)
+                }.buttonStyle(.plain).frame(maxWidth: 220)
                     .accessibilityIdentifier("golf-continue")
             }
         } else if let party = reading.party, !party.myTurn, !session.paused {

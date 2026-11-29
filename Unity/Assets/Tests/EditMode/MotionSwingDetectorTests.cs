@@ -25,7 +25,7 @@ namespace GolfArcade.Tests
             var d = new MotionSwingDetector(); d.SetReadyPose(Flat); d.CalibrateFullSwing(1.4, 5);
             d.Configure(GolfClub.Driver); Assert.AreEqual(1.4, d.FullBackswing);
             var speed = d.FullSpeed;
-            d.Configure(GolfClub.Putter); Assert.AreEqual(.6, d.FullBackswing);
+            d.Configure(GolfClub.Putter); Assert.AreEqual(1.2, d.FullBackswing);
             d.Configure(GolfClub.Driver); Assert.AreEqual(1.4, d.FullBackswing); Assert.AreEqual(speed, d.FullSpeed);
         }
         [Test] public void ReadyGripDoesNotDriftWhileTheHandsSettle() {
@@ -344,11 +344,66 @@ namespace GolfArcade.Tests
         {
             var detector = new MotionSwingDetector();
             detector.Configure(GolfClub.Putter);
-            var events = Drive(detector, new[] { (0.6, 0.0), (0.8, 0.14), (0.15, 0.14), (0.8, -0.04) });
+            var events = Drive(detector, new[] { (0.6, 0.0), (0.6, 0.25), (0.15, 0.25), (0.35, -0.06), (0.4, -0.06) });
             var impacts = Impacts(events);
             Assert.AreEqual(1, impacts.Count);
             // a short, unhurried pendulum is a whole stroke: its backstroke is the putt
-            Assert.AreEqual(0.14 / detector.FullBackswing, impacts[0].Power, 0.05);
+            Assert.AreEqual(0.25 / detector.FullBackswing, impacts[0].Power, 0.05);
+        }
+
+        /// The hand easing back a few degrees and drifting forward again (settling the grip, a
+        /// glance at the TV) is not a stroke, however long it goes on.
+        [Test]
+        public void ASlowDriftIsNotAPutt()
+        {
+            var detector = new MotionSwingDetector();
+            detector.Configure(GolfClub.Putter);
+            var legs = new List<(double, double)> { (0.6, 0.0) };
+            for (int i = 0; i < 3; i++) { legs.Add((0.8, 0.14)); legs.Add((0.15, 0.14)); legs.Add((0.8, -0.04)); }
+            legs.Add((0.6, 0.3)); legs.Add((1.2, -0.05));   // and a slow wander well back and through
+            Assert.IsEmpty(Impacts(Drive(detector, legs.ToArray())));
+        }
+
+        /// A backstroke brought partway back and stopped short of the ball is cancelled: the ball is
+        /// struck only when the putter comes through it.
+        [Test]
+        public void AStrokeStoppedShortOfTheBallIsNotAPutt()
+        {
+            var detector = new MotionSwingDetector();
+            detector.Configure(GolfClub.Putter);
+            var events = Drive(detector, new[] { (0.6, 0.0), (0.6, 0.4), (0.15, 0.4), (0.2, 0.1), (2.0, 0.1) });
+            Assert.IsEmpty(Impacts(events));
+            Assert.IsTrue(events.Any(e => e.Kind == SwingEventKind.Cancel));
+        }
+
+        /// Full power takes a full putting swing: the phone swung well back (~70°). The old
+        /// 34° stroke that used to max the meter is about half of it now.
+        [Test]
+        public void AFullPuttTakesABigSwing()
+        {
+            double Putt(double back)
+            {
+                var d = new MotionSwingDetector(); d.Configure(GolfClub.Putter);
+                var hits = Impacts(Drive(d, new[] { (0.6, 0.0), (0.6, back), (0.15, back), (0.35, -0.08), (0.4, -0.08) }));
+                Assert.AreEqual(1, hits.Count);
+                return hits[0].Power;
+            }
+            Assert.AreEqual(0.5, Putt(0.6), 0.05, "a 34° stroke is half the meter");
+            Assert.AreEqual(1.0, Putt(1.2), 1e-9, "a ~70° swing is the whole putter");
+            Assert.AreEqual(1.0, Putt(1.6), 1e-9, "never more than the whole putter");
+            Assert.Less(Putt(0.3), Putt(0.6)); Assert.Less(Putt(0.6), Putt(0.9)); Assert.Less(Putt(0.9), Putt(1.2));
+        }
+
+        /// A couple of degrees of backstroke on a 10-foot putt is under 2 feet of roll, not 3-4.
+        [Test]
+        public void TwoDegreesOnATenFooterIsUnderTwoFeet()
+        {
+            var d = new MotionSwingDetector(); d.Configure(GolfClub.Putter);
+            double load = Math.Sqrt(10.0 / (GolfClub.Putter.DistanceYards(1) * 3));
+            double back = load * d.FullBackswing, more = back + 2 * Math.PI / 180;
+            double feet = GolfClub.Putter.DistanceYards(load) * 3, further = GolfClub.Putter.DistanceYards(more / d.FullBackswing) * 3;
+            Assert.AreEqual(10, feet, 0.01);
+            Assert.Less(further - feet, 2.0);
         }
 
         /// Holding the phone at address with a hand's tremble — a degree or two, back and forth —
@@ -374,7 +429,7 @@ namespace GolfArcade.Tests
             var events = Drive(detector, new[] { (0.6, 0.0), (0.6, 0.3), (0.1, 0.3), (0.1, 0.06), (0.6, -0.06), (0.4, -0.06) });
             var impacts = Impacts(events);
             Assert.AreEqual(1, impacts.Count);
-            Assert.Greater(impacts[0].TempoSeconds, 0.85, "not struck where the stroke slowed (0.8 s in), but as it passed the ball");
+            Assert.Greater(impacts[0].TempoSeconds, 0.7, "not struck where the stroke slowed (0.5 s in), but as it passed the ball");
             Assert.AreEqual(0.3 / detector.FullBackswing, impacts[0].Power, 0.06, "the backstroke is the putt");
         }
 
@@ -399,8 +454,8 @@ namespace GolfArcade.Tests
         {
             var smooth = new MotionSwingDetector(); smooth.Configure(GolfClub.Putter);
             var pushed = new MotionSwingDetector(); pushed.Configure(GolfClub.Putter);
-            double full = Impacts(Drive(smooth, new[] { (0.6, 0.0), (0.6, 0.3), (0.1, 0.3), (0.3, -0.05), (0.5, -0.05) }))[0].Power;
-            double push = Impacts(Drive(pushed, new[] { (0.6, 0.0), (0.6, 0.3), (0.1, 0.3), (1.2, -0.05), (0.5, -0.05) }))[0].Power;
+            double full = Impacts(Drive(smooth, new[] { (0.6, 0.0), (0.6, 0.8), (0.1, 0.8), (0.4, -0.05), (0.5, -0.05) }))[0].Power;
+            double push = Impacts(Drive(pushed, new[] { (0.6, 0.0), (0.6, 0.8), (0.1, 0.8), (1.1, -0.05), (0.5, -0.05) }))[0].Power;
             Assert.Less(push, full * 0.8);
         }
 

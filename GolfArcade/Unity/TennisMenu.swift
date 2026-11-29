@@ -985,7 +985,7 @@ extension TennisMenu {
         case "lk-shoes": lockerOpenRange("accent", from: id)
         case "lk-body": lockerEdit { $0.standardFemale.toggle() }
         case "lk-hand": lockerEdit { $0.handedness = $0.handedness == .left ? .right : .left }
-        case "lk-back": lockerEdit { $0.backCarry = $0.backCarry == .bag ? .racket : .bag }   // MENU HERO: racket / golf bag on the back
+        case "lk-back": lockerEdit { $0.backCarry = $0.backCarry == .bag ? .racket : $0.backCarry == .racket ? .nothing : .bag }   // MENU HERO: racket / golf bag / nothing on the back
         case "lk-shuffle": lockerShuffle()
         case "lk-revert": lockerRevert(); if screen == .online(.clothes) { show(.online(.lobby)) }
         case "lk-done":

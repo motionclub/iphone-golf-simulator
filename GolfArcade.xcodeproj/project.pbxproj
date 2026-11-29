@@ -46,6 +46,7 @@
 		14B75D59206D28178BEE7E73 /* RecordingServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86B9AC63E907C9C6BCF64F0A /* RecordingServiceTests.swift */; };
 		1528FA38B531AA0DD81C07D5 /* load-golf-magma-male.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5FFC1C326E37F26F16C73436 /* load-golf-magma-male.jpg */; };
 		15A587E7FA48EF0AACE867ED /* MatchHero_Female_skin_mask.png in Resources */ = {isa = PBXBuildFile; fileRef = B0960DEF46AD3D015350BBF9 /* MatchHero_Female_skin_mask.png */; };
+		15BAC30038D448F5AD39EC5A /* NativeGolfEquipment_slugger_Iron.json in Resources */ = {isa = PBXBuildFile; fileRef = AB5BC03B806F0CFCC8148A3F /* NativeGolfEquipment_slugger_Iron.json */; };
 		15D66022475381DCBA5385DD /* skin-title-tennis-volcano.png in Resources */ = {isa = PBXBuildFile; fileRef = 5F0A3A3A4956846C04315767 /* skin-title-tennis-volcano.png */; };
 		166368C57563F6280CD6D014 /* pop.wav in Resources */ = {isa = PBXBuildFile; fileRef = F8C3D058EC10C5FAD6F69E67 /* pop.wav */; };
 		17054F6B41BF0DF5D5C21BA7 /* MatchHero_KitV2_Tennis_Female_ShoeL_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = CFCAF8E30FD76394ED019779 /* MatchHero_KitV2_Tennis_Female_ShoeL_M.ktx */; };
@@ -54,6 +55,7 @@
 		19330597EF4017A4F7EC4F0A /* load-boxing-final-bell.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 7428206076F09F2CF374A1E0 /* load-boxing-final-bell.jpg */; };
 		193E242EAC0859050954C7C3 /* map-bowling-rooftop.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 8EE1A9EE38263087CF418FE9 /* map-bowling-rooftop.jpg */; };
 		19F8EDEC236FC548C6A3A674 /* HowToGIF.swift in Sources */ = {isa = PBXBuildFile; fileRef = 472D6DEDD2AA3430649740F5 /* HowToGIF.swift */; };
+		1A0E36842581C3E71B0279B7 /* Cosmetic_leather.png in Resources */ = {isa = PBXBuildFile; fileRef = D1E66B645ECECCBB6E45D261 /* Cosmetic_leather.png */; };
 		1B5A554ADA614C986D6DF991 /* ClubEnvironmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0DD250E7AAF7A09A1B5DB3F /* ClubEnvironmentTests.swift */; };
 		1B9F40116EBECA6A0437EEFB /* Rubik.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 45CE66401D1A0F712363CAED /* Rubik.ttf */; };
 		1BE0AA2B8F263A60B28D4EF4 /* MatchHero_KitV2_Bowling_Male_Bottom_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = EBEB4BDAB53313F45AFFF42A /* MatchHero_KitV2_Bowling_Male_Bottom_M.ktx */; };
@@ -87,6 +89,7 @@
 		2FF85774A17690FB95EB2B72 /* map-golf-wildisles.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5AD100C92031F2455FD235B2 /* map-golf-wildisles.jpg */; };
 		306E9405808B2E197026B37F /* MatchHero_KitV2_Tennis_Male_SockR_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 7A8A468F93EBEB27DB4F7025 /* MatchHero_KitV2_Tennis_Male_SockR_M.ktx */; };
 		30A9EF4390B249CBAA1CC815 /* PostMatchSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5982062EFCF79577523C54D /* PostMatchSnapshotTests.swift */; };
+		30DC6985E4CA0D0515C977B0 /* ball_melon.png in Resources */ = {isa = PBXBuildFile; fileRef = B2B8589E4CDA1D90E02170B6 /* ball_melon.png */; };
 		31022E9FD57542F140ED9AF5 /* MenuPointerMathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F58317263CB61F9B9D7A836 /* MenuPointerMathTests.swift */; };
 		316EB781F123A2B345153DB0 /* MatchHero_KitV2_Tennis_Female_Top_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 9C9D4FFC855AC759C5803A90 /* MatchHero_KitV2_Tennis_Female_Top_N.ktx */; };
 		317E88CFD9C91789925599B9 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 930351E9A6535E31AE18B690 /* PrivacyInfo.xcprivacy */; };
@@ -110,6 +113,7 @@
 		3B8848949DB1E2326CE49718 /* Progression.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28AD673714488E4AEDD11F08 /* Progression.swift */; };
 		3BE06AF686DC2F1071AD324D /* TennisMenuViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19070D2DFBE5FCAC23DCAB46 /* TennisMenuViews.swift */; };
 		3D99FFD1B5EB50954526A871 /* MatchHero_KitV2_Tennis_Male_Top_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = EB7D7464D78D75B99575B3FB /* MatchHero_KitV2_Tennis_Male_Top_N.ktx */; };
+		3EDFD9FB393B7EB846341040 /* ball_orbit.png in Resources */ = {isa = PBXBuildFile; fileRef = A2604115F490A7486B682518 /* ball_orbit.png */; };
 		41E67507432A8E0FFE07B728 /* MatchHero_Acc_Female_golf_glove_Glove_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 3DC7FC1053A1FEDE348AC981 /* MatchHero_Acc_Female_golf_glove_Glove_N.ktx */; };
 		42553F21E5A6BAF8C1893FCC /* tick.wav in Resources */ = {isa = PBXBuildFile; fileRef = BE32090F2C8CA92B079BF393 /* tick.wav */; };
 		43990A714E432ABF367EA807 /* MatchHero_Acc_Male_golf_glove_Glove_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 6F0338EE3ED03BABFF6FF959 /* MatchHero_Acc_Male_golf_glove_Glove_N.ktx */; };
@@ -131,8 +135,11 @@
 		4C17B8ACD9506C9533F46915 /* ClubDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC90D5DC2257100347B76E05 /* ClubDesign.swift */; };
 		4C960B458196DBB02ECCA0A9 /* Analytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = E52D69CA6B4F857EDB88FED4 /* Analytics.swift */; };
 		4DDBA4C47E6DE0CC8B052A3A /* skin-event-golf-cliffside.png in Resources */ = {isa = PBXBuildFile; fileRef = BCC85712306A4B3665A94D52 /* skin-event-golf-cliffside.png */; };
+		4FF847AED61694A2E6709A58 /* NativeGolfEquipment_hockey_Putter.json in Resources */ = {isa = PBXBuildFile; fileRef = 057EFB0CA78520F88A367307 /* NativeGolfEquipment_hockey_Putter.json */; };
+		510D4B17E751FAA61CF0CECF /* NativeGolfEquipment_balloon_Putter.json in Resources */ = {isa = PBXBuildFile; fileRef = 185DE65C2E6927A5A9BBAEB2 /* NativeGolfEquipment_balloon_Putter.json */; };
 		512C2BBA679D6C99425744CD /* MatchHero_KitV2_Bowling_Female_ShoeL_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 38E85B7F79ED6E1A22A0C15B /* MatchHero_KitV2_Bowling_Female_ShoeL_N.ktx */; };
 		516E538245828BB088DEEDD6 /* FriendsLobbyProofTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF138DC52311CDE58A183A43 /* FriendsLobbyProofTests.swift */; };
+		51A75C3C3472F5AF3A4FA299 /* Cosmetic_metal.png in Resources */ = {isa = PBXBuildFile; fileRef = A3549E723C360382CC370617 /* Cosmetic_metal.png */; };
 		520690D402AD3B1200B329FF /* skin-event-tennis-volcano.png in Resources */ = {isa = PBXBuildFile; fileRef = 2845F89FE8003EEAE7B2F15B /* skin-event-tennis-volcano.png */; };
 		520A0ECEC101156C79FE53B9 /* load-golf-magma-female.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3B9B18E0F15C208046F4794E /* load-golf-magma-female.jpg */; };
 		522BDDFE6A10C8AA3622D8C9 /* howto-bowling.gif in Resources */ = {isa = PBXBuildFile; fileRef = 1BF369178C5D652044AAF7EF /* howto-bowling.gif */; };
@@ -141,6 +148,7 @@
 		54AB4C5E4D5DC8FF9BD22C6B /* MatchHero_KitV2_Bowling_Male_Top_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = E396EBAEDF85EC6B1D22C379 /* MatchHero_KitV2_Bowling_Male_Top_N.ktx */; };
 		570DE228005B40A17F496F87 /* MatchHero_Acc_Female_tennis_cap_Cap_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = B6DC2B809346C91A94E33A30 /* MatchHero_Acc_Female_tennis_cap_Cap_M.ktx */; };
 		5721A06E6E6337A3A9D4A178 /* BowlingKitHero_Female.json in Resources */ = {isa = PBXBuildFile; fileRef = F2D50AC8D4D45B7697319A28 /* BowlingKitHero_Female.json */; };
+		5A0C21D804E6EFE1D3BACEF2 /* TVLinkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39197FBC451C0DC57B7553FA /* TVLinkMonitor.swift */; };
 		5ACD25BF87A19EA874B9D465 /* MatchHero_KitV2_Bowling_Male_SockL_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = A019421771A005344BB34DA4 /* MatchHero_KitV2_Bowling_Male_SockL_N.ktx */; };
 		5B417E0676661738DFAB7D7B /* AnalyticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81D1DFB3598250197785C6E9 /* AnalyticsTests.swift */; };
 		5C31BF0091FB437F4B97A132 /* Kanit-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 382F1AF4043FD9B72875E748 /* Kanit-SemiBold.ttf */; };
@@ -157,12 +165,14 @@
 		64F2E54367E5142143003904 /* RecordingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FED112A63C0AD87BA25107C /* RecordingService.swift */; };
 		64F606F0161D7C1B7B5902D2 /* PartyJoinCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A6F86382ACEB06D3165F7A4 /* PartyJoinCoordinator.swift */; };
 		65560B4227D2438C23DF9E64 /* course-golf-magma.jpg in Resources */ = {isa = PBXBuildFile; fileRef = E1FDA1B8B3CB83F110C32CED /* course-golf-magma.jpg */; };
+		6559AFC9A3A22ACBCEC3C393 /* CallWatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD847D695E8D0BD1DF7EBC3C /* CallWatcherTests.swift */; };
 		65695EAC2A6816143E06AE86 /* HubRoomTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F1EDCB3D4058E4DAFABC50F /* HubRoomTransport.swift */; };
 		65BA8654EF8ABCC000387CEB /* MatchHero_Acc_Female_tennis_cap_Cap_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 521E8B49396D310C62D25CF6 /* MatchHero_Acc_Female_tennis_cap_Cap_N.ktx */; };
 		661769DC6A83CAE6635F1918 /* MatchHero_Male.lzfse in Resources */ = {isa = PBXBuildFile; fileRef = B5ED88AD57A8A92CC3638967 /* MatchHero_Male.lzfse */; };
 		6876EA8646D4419702F9244B /* MatchHero_KitV2_Bowling_Male_ShoeL_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 67A6A27BC1B0890E7D30F951 /* MatchHero_KitV2_Bowling_Male_ShoeL_M.ktx */; };
 		692504CA7DFA7EFC8D9FBEEB /* MatchHero_KitV2_Golf_Female_Top_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 184139748787CB262FB0CF34 /* MatchHero_KitV2_Golf_Female_Top_N.ktx */; };
 		6A232912553457E71DEC22DB /* skin-card-golf-magma.png in Resources */ = {isa = PBXBuildFile; fileRef = 5EDD4559AE59AE11FB4FA095 /* skin-card-golf-magma.png */; };
+		6A2F1126FD4FAC488B0FC173 /* NativeGolfEquipment_slugger_Driver.json in Resources */ = {isa = PBXBuildFile; fileRef = 98F903BF59621F580F69B831 /* NativeGolfEquipment_slugger_Driver.json */; };
 		6B21D67CA09A3FF31B08EA13 /* FriendChallenge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F315B357B4D84F60895E33B8 /* FriendChallenge.swift */; };
 		6BC99A1EABF060DDFA4FDAE5 /* PartySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 925417F5CB23FE04AC914B4C /* PartySettingsView.swift */; };
 		6D8AFCEDDB6895EACE16A89B /* GolfKitHero_Male.json in Resources */ = {isa = PBXBuildFile; fileRef = D7CA25065A19890FDA844540 /* GolfKitHero_Male.json */; };
@@ -172,6 +182,8 @@
 		70B9AA39F32D9693893DADD9 /* course-golf-wildisles.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 812BD0567BECC87B0C5BA2B2 /* course-golf-wildisles.jpg */; };
 		71336A55E59ED50605C362F3 /* MatchHero_KitV2_Bowling_Female_Top_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = E51D39AE1F2498499D2BD74E /* MatchHero_KitV2_Bowling_Female_Top_N.ktx */; };
 		71535ABFB469775F671CF0EE /* load-baseball-plate-catch.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 86D5B843AA7C6E80E6B91E7B /* load-baseball-plate-catch.jpg */; };
+		7192CD135679443FDB260C88 /* PlaySafeLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B87367CC32A58E588015D319 /* PlaySafeLayoutTests.swift */; };
+		71D3CC32A4AF8F1E98BCD71A /* Cosmetic_woven.png in Resources */ = {isa = PBXBuildFile; fileRef = 976BCA2351D4566344B011B8 /* Cosmetic_woven.png */; };
 		726C20023D7EE4B84EA29666 /* load-tennis-rooftop-serve.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 4024C708E470A19012896E63 /* load-tennis-rooftop-serve.jpg */; };
 		72824AA6285EA2E73E55F026 /* PlaySafe.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1532C0A54325301DF43D69C /* PlaySafe.swift */; };
 		72F976349915DC766E3D6D55 /* map-golf-cliffside.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 7D1FAE0BA21F15D513E9264F /* map-golf-cliffside.jpg */; };
@@ -195,6 +207,7 @@
 		8341DBADB959EB28BBFA0084 /* MatchHero_Acc_Male_golf_bag_Bag_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = AEB6C9BCC70533D01C4D09AD /* MatchHero_Acc_Male_golf_bag_Bag_M.ktx */; };
 		83467280F5CE524AF37C93C3 /* LockerColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C321109CF944904C57C6724 /* LockerColors.swift */; };
 		835EAC0FC364E4DC1D41ED24 /* DailyShareText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 731EC9447ABB993F65E43DD3 /* DailyShareText.swift */; };
+		84B7398ED7D1C0DB4596F0C6 /* NativeGolfEquipment_hockey_Wedge.json in Resources */ = {isa = PBXBuildFile; fileRef = 79F3F888523E3716552F7CBA /* NativeGolfEquipment_hockey_Wedge.json */; };
 		85637F90B5252621E328D933 /* CharacterModelPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C4264E5E71347F714B8387 /* CharacterModelPreview.swift */; };
 		8572A005ED502516648E534C /* MatchHero_Female.json in Resources */ = {isa = PBXBuildFile; fileRef = D91D3063429E01D33CD7A0DF /* MatchHero_Female.json */; };
 		8716CB414FE9113417D30AB8 /* SportsIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8611C505A6CE741A074E4A5B /* SportsIntegrationTests.swift */; };
@@ -210,9 +223,11 @@
 		8BEFB874F7CCB41203CC0268 /* MatchHero_KitV2_Golf_Female_Bottom_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = FADC4FE6FBD65100D158F95C /* MatchHero_KitV2_Golf_Female_Bottom_M.ktx */; };
 		8C2807B86E09E2D12F6DB87A /* RacketFeel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B961E1442F17B8CC48F1D5F5 /* RacketFeel.swift */; };
 		8C3E86FD2AAA8898744668C2 /* Kanit-BoldItalic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 486A9AF136FF4B901AD91911 /* Kanit-BoldItalic.ttf */; };
+		8F32AC8FF3313F0B72890578 /* TVLinkMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C54DF27A720EC9C108DD58FF /* TVLinkMonitorTests.swift */; };
 		8F3F333938B8C9201C35964F /* ClubHubLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83688562E372EED68FDC7AA9 /* ClubHubLive.swift */; };
 		8F5FB11CDA3A79D5DC612016 /* map-bowling-crater.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 280D6392397D6B1EAF96C6BC /* map-bowling-crater.jpg */; };
 		906F82EF48571FB379633C86 /* MatchHero_KitV2_Tennis_Female_Top_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 2F8C0FA621E7A671ECB7F976 /* MatchHero_KitV2_Tennis_Female_Top_M.ktx */; };
+		91EF2CC970AD6E4606019866 /* NativeGolfEquipment_balloon_Iron.json in Resources */ = {isa = PBXBuildFile; fileRef = 141672F39238E4E247939F7A /* NativeGolfEquipment_balloon_Iron.json */; };
 		93155FB2AF1F3D4CD32A7B3C /* load-tennis-resort-forehand.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 721A9585D6A4C1B5E447B7AF /* load-tennis-resort-forehand.jpg */; };
 		944941FE3D667F44595FE49F /* map-golf-magma.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 795B27A17887214193976EC5 /* map-golf-magma.jpg */; };
 		947EA1291A8D75A376E14389 /* TennisPlayViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DA4592868B9D73C7CA26077 /* TennisPlayViews.swift */; };
@@ -236,11 +251,16 @@
 		9F9FB7E4184A96684F330DAB /* NewMenuSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C6FE8A1372C641EAD02997C /* NewMenuSnapshotTests.swift */; };
 		A20E8B695D954B234C283C50 /* DailyShareClips.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8334888A5027D9452F131181 /* DailyShareClips.swift */; };
 		A2F7ED926BDB7D2D6D298098 /* MatchHero_KitV2_Bowling_Female_Bottom_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 1FFB7AAC2C83A156D4CBCBFB /* MatchHero_KitV2_Bowling_Female_Bottom_N.ktx */; };
+		A375B5DC9CB5A32EE28B7358 /* NativeGolfEquipment_candy_Putter.json in Resources */ = {isa = PBXBuildFile; fileRef = 294A2083E9183313A6675097 /* NativeGolfEquipment_candy_Putter.json */; };
 		A39B3854B09D18FA9FA171BD /* HowToCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4643DA1708919E1F8DCFA3B /* HowToCards.swift */; };
 		A3BF7736ECD7DFD302FE2331 /* MenuBetaUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D80F3E63CDE631FD102EC3E /* MenuBetaUITests.swift */; };
 		A3D43C59F39DA29FE30F566A /* MatchHero_Male_golden.lzfse in Resources */ = {isa = PBXBuildFile; fileRef = F73F9042B72F70415D187A0B /* MatchHero_Male_golden.lzfse */; };
+		A3D4DAAF8886E94B2BAA0200 /* ball_checker.png in Resources */ = {isa = PBXBuildFile; fileRef = 4A90A3A8222809EBD88B787E /* ball_checker.png */; };
+		A4F5A739696641BFBEC07271 /* Cosmetic_wood.png in Resources */ = {isa = PBXBuildFile; fileRef = 483D9809F3BA9A9CA2035ECE /* Cosmetic_wood.png */; };
 		A50C6783DEFD457572B29DFE /* MatchHero_KitV2_Tennis_Female_Bottom_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = CBDAAA423FF65D5B25783703 /* MatchHero_KitV2_Tennis_Female_Bottom_M.ktx */; };
 		A532B4657E46D0BBB26102EE /* SportsDelayProbeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBD2BCF2AE5A5DF6CD7AFD07 /* SportsDelayProbeTests.swift */; };
+		A5F99C4C206BE5F090FA8542 /* NativeGolfEquipment_balloon_Wedge.json in Resources */ = {isa = PBXBuildFile; fileRef = C3EE2C508FDAED7BB00D9924 /* NativeGolfEquipment_balloon_Wedge.json */; };
+		A636F03A80E85D689CB64A63 /* NativeGolfEquipment_candy_Driver.json in Resources */ = {isa = PBXBuildFile; fileRef = 3DCE9BE1BED6BE57CD337AAB /* NativeGolfEquipment_candy_Driver.json */; };
 		A746A67DA1D576FC25B1150E /* skin-plate-tennis-resort.png in Resources */ = {isa = PBXBuildFile; fileRef = F3052B3074D09F3407AF4530 /* skin-plate-tennis-resort.png */; };
 		A7FABF0FA45F79E2A740119E /* MatchHero_KitV2_Tennis_Female_Bottom_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 24FE3F4BED04C1734DDC566E /* MatchHero_KitV2_Tennis_Female_Bottom_N.ktx */; };
 		A8D97336B09032FE7913DBB2 /* load-golf-cliffside-female.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A658B87B4CFD179130D0FD83 /* load-golf-cliffside-female.jpg */; };
@@ -250,9 +270,11 @@
 		AD47CA914AFB3977390A069D /* MatchHero_KitV2_Tennis_Male_Bottom_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 93DCF69A6B64EB19C483AC73 /* MatchHero_KitV2_Tennis_Male_Bottom_N.ktx */; };
 		ADCB8A62647C76C9488CE5E5 /* GolfKitHero_Female.json in Resources */ = {isa = PBXBuildFile; fileRef = 7C0C48F2387B3B3669ADFC70 /* GolfKitHero_Female.json */; };
 		ADEBB6AB4C39A73CC5EAC5C7 /* GolfTapSwingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20C1C55B13FDF74A6CD51DA0 /* GolfTapSwingTests.swift */; };
+		AE31040BFA7A839FA732AFC6 /* ball_sunset.png in Resources */ = {isa = PBXBuildFile; fileRef = 0B4EC152453DFAAB773388BC /* ball_sunset.png */; };
 		AFF8D5C30FA839AA14EB2B36 /* MatchHero_KitV2_Tennis_Male_ShoeR_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 1BA4AD87B50D94CC877C66F1 /* MatchHero_KitV2_Tennis_Male_ShoeR_M.ktx */; };
 		B15F04A92538A057EF45FC74 /* RivalLooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBFBD430673F6BAFFCAE0C9F /* RivalLooks.swift */; };
 		B1E193014C864FC8D2E91078 /* KtxAliases.json in Resources */ = {isa = PBXBuildFile; fileRef = 2C3900ADD424060E3C7CE9AC /* KtxAliases.json */; };
+		B2C6AAA62B94BE88593294DC /* NativeGolfEquipment_hockey_Iron.json in Resources */ = {isa = PBXBuildFile; fileRef = FBF178AA7F190772862B3144 /* NativeGolfEquipment_hockey_Iron.json */; };
 		B2F82E3A41121B1554CB0348 /* MatchHero_Male_Rig.lzfse in Resources */ = {isa = PBXBuildFile; fileRef = F275F4DBB075EF1036A55EB5 /* MatchHero_Male_Rig.lzfse */; };
 		B3B38177BB4DF77A699D659C /* ClubHubTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECD09DF8795F916C646C71E6 /* ClubHubTests.swift */; };
 		B45560A3BAED9005D150A258 /* LocalMultiplayerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28AF710FE8A57EBCF1D59349 /* LocalMultiplayerTransport.swift */; };
@@ -280,8 +302,10 @@
 		C28C5F31E1E59D9DF9E20F37 /* MatchHero_Female_skin_pigment.png in Resources */ = {isa = PBXBuildFile; fileRef = 01D33C28D705037F9AB99401 /* MatchHero_Female_skin_pigment.png */; };
 		C3C7C3C079BE445DA0E19994 /* TennisCalibrationTV.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F13A4CE9B71401A8486BA57 /* TennisCalibrationTV.swift */; };
 		C490F3CB90AE931850665610 /* PartyJoinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0E95976BA56E7A65677AA14 /* PartyJoinTests.swift */; };
+		C4D086B35985A50C1854783B /* NativeGolfEquipment_balloon_Driver.json in Resources */ = {isa = PBXBuildFile; fileRef = 43263EEA44E37BFAACF600EF /* NativeGolfEquipment_balloon_Driver.json */; };
 		C5372800AA82049C4B7928B6 /* ClubHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCE5825175C3C9E6CFC66FF6 /* ClubHub.swift */; };
 		C538441A53900851243DF794 /* load-boxing-beachside-exchange.jpg in Resources */ = {isa = PBXBuildFile; fileRef = F0CA2748A4E854DA0727D3D7 /* load-boxing-beachside-exchange.jpg */; };
+		C639977C5D4E417FC7C6998D /* NativeGolfEquipment_hockey_Driver.json in Resources */ = {isa = PBXBuildFile; fileRef = DF529E130F5A53B5C05379F8 /* NativeGolfEquipment_hockey_Driver.json */; };
 		C67F128DECE1C485455137A2 /* MatchHero_KitV2_Bowling_Female_ShoeL_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 290D988099FB760E9E01AAE5 /* MatchHero_KitV2_Bowling_Female_ShoeL_M.ktx */; };
 		C9A28B8F8184232573918CFF /* load-boxing-corner-reset.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A1147CDDBB715EE50A5139AA /* load-boxing-corner-reset.jpg */; };
 		CB5830213DB65B338EC97E8B /* MatchHero_KitV2_Tennis_Female_ShoeR_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = A8F9CB7BA6FA0413597E4BA9 /* MatchHero_KitV2_Tennis_Female_ShoeR_N.ktx */; };
@@ -296,6 +320,7 @@
 		D32E82604CFD66B3138CF31B /* HubControllerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09C65B6030D6CEB7B85068C8 /* HubControllerView.swift */; };
 		D33AECF593D1FB81CBCEDBE4 /* MatchHero_KitV2_Tennis_Male_ShoeL_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 85E84000E2583664576967C8 /* MatchHero_KitV2_Tennis_Male_ShoeL_N.ktx */; };
 		D391C54B27DE6E7420372667 /* skin-card-golf-cliffside.png in Resources */ = {isa = PBXBuildFile; fileRef = 7490C782DB62E094F93B2091 /* skin-card-golf-cliffside.png */; };
+		D3F11DE4950322FB71CB31EB /* NativeGolfEquipment_slugger_Putter.json in Resources */ = {isa = PBXBuildFile; fileRef = E30CEE35BF7A027B5D9F6E01 /* NativeGolfEquipment_slugger_Putter.json */; };
 		D41F998CA6DBB57DDAC62BA0 /* course-golf-wildisles.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 4273AA5E7D1D79FB91E344DF /* course-golf-wildisles.mp4 */; };
 		D54B28EF300E3E272348B8E3 /* LockerStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2C4C065BB1FF8435F137C84 /* LockerStudio.swift */; };
 		D647501C883BE041A44F292B /* Club_locker.json in Resources */ = {isa = PBXBuildFile; fileRef = 9E041E0D61D5CB1FCDA3CFA5 /* Club_locker.json */; };
@@ -316,6 +341,7 @@
 		E121ED28601F88E0BFB1CED5 /* island-campaign.png in Resources */ = {isa = PBXBuildFile; fileRef = B37C725D9AB24960CD78316A /* island-campaign.png */; };
 		E1A27DB94DD92BEE83A6FC50 /* BowlingKitHero_Male.json in Resources */ = {isa = PBXBuildFile; fileRef = 17F43F492D46AD1F9E571670 /* BowlingKitHero_Male.json */; };
 		E2D24BB58578C4EE6476711A /* skin-event-golf-magma.png in Resources */ = {isa = PBXBuildFile; fileRef = 626BBDCF20AE431BA4232E02 /* skin-event-golf-magma.png */; };
+		E34A0276BF6899B1B4D56479 /* MainHangSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07EECBB7D44F2F5A30AF6854 /* MainHangSampler.swift */; };
 		E4BFD6B689C64C32AF8B1838 /* GolfController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8136A19084A776D6D2CE5DC /* GolfController.swift */; };
 		E4C4F5413BE1E4E9D94650F6 /* MatchHero_KitV2_Bowling_Female_ShoeR_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = A1A626CF38103D767885C9E6 /* MatchHero_KitV2_Bowling_Female_ShoeR_M.ktx */; };
 		E6E382B9C56CBA602AAA36C6 /* PostGameTV.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0F0A3FDFD484A74F8590F59 /* PostGameTV.swift */; };
@@ -325,10 +351,12 @@
 		E85B805F9556AF010841320B /* MatchHero_KitV2_Bowling_Female_SockL_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 42F79D71FED94593F10DA925 /* MatchHero_KitV2_Bowling_Female_SockL_M.ktx */; };
 		EAE67979B3D9EBF81FDF8EB8 /* IslandKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E26E9D10CE797F682AACB58 /* IslandKit.swift */; };
 		EB485BFCB4AE85E3E1FD3F62 /* OnboardingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FC14A21F68EB90B4D01C4AC /* OnboardingStore.swift */; };
+		EB5D7019CCA4E575970AB21F /* NativeGolfEquipment_candy_Iron.json in Resources */ = {isa = PBXBuildFile; fileRef = E09E88206D28360FEE07A2BD /* NativeGolfEquipment_candy_Iron.json */; };
 		EBA3BC67E9344E6E08B6EEC8 /* skin-call-fault.png in Resources */ = {isa = PBXBuildFile; fileRef = 5818805CB9D9AEABA84438F2 /* skin-call-fault.png */; };
 		EC75E66C4C5304015090AC01 /* map-volcano.jpg in Resources */ = {isa = PBXBuildFile; fileRef = AAED1102C90BEEDC47DE4834 /* map-volcano.jpg */; };
 		ED67C0C5506CC76CB6728FDD /* skin-plate-golf-wildisles.png in Resources */ = {isa = PBXBuildFile; fileRef = C46CCDD5CAD1F6291E1D3A5E /* skin-plate-golf-wildisles.png */; };
 		ED6CE7868E7DF46CC60A0A67 /* UIOverhaulSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 765A03AFE426C9D9D7DE0CDD /* UIOverhaulSnapshotTests.swift */; };
+		ED7AC435AF1D69810AE76586 /* NativeGolfEquipment_slugger_Wedge.json in Resources */ = {isa = PBXBuildFile; fileRef = 0C4B67679A5F6586F936FE4B /* NativeGolfEquipment_slugger_Wedge.json */; };
 		ED983EE1076FD86E7B4E3FA4 /* MatchHero_KitV2_Bowling_Female_Bottom_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 2678A7C3B4A8A20B6FAF8AAF /* MatchHero_KitV2_Bowling_Female_Bottom_M.ktx */; };
 		EDAA70E0641E558EAB8A439D /* MatchHero_KitV3_FabricAtlas.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 728285D6819E7BCB9A5F6B3E /* MatchHero_KitV3_FabricAtlas.ktx */; };
 		EDAFCD0FF8C2F8221FFEFA67 /* skin-call-ace.png in Resources */ = {isa = PBXBuildFile; fileRef = 066FB4BEFDBDC961E82A3787 /* skin-call-ace.png */; };
@@ -346,6 +374,7 @@
 		F5FAD4086519B0411C64C62F /* BowlingKitHero_Male_Rig.lzfse in Resources */ = {isa = PBXBuildFile; fileRef = 7A36BE3333D8E61FD46BB891 /* BowlingKitHero_Male_Rig.lzfse */; };
 		F637D4ECC12CD0F41A5F9A03 /* MatchHero_Acc_Female_golf_bag_Bag_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 4C4CA63281E4536C57C3645B /* MatchHero_Acc_Female_golf_bag_Bag_M.ktx */; };
 		F7BA33547389F76D9EC83C3C /* MatchHero_KitV2_Tennis_Male_Bottom_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = ED4B9FB5F0D253BFC803498A /* MatchHero_KitV2_Tennis_Male_Bottom_M.ktx */; };
+		F831B7FCB019F8572A612F57 /* NativeGolfEquipment_candy_Wedge.json in Resources */ = {isa = PBXBuildFile; fileRef = 93E9665853016E0FB7F8D1FD /* NativeGolfEquipment_candy_Wedge.json */; };
 		F8369780FF90177343464377 /* MatchHero_Acc_Male_golf_glove_Glove_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 9AB7126A466BB67B29D0E16D /* MatchHero_Acc_Male_golf_glove_Glove_M.ktx */; };
 		F883FE25314CF5C6F753C11D /* BowlingKitHero_Male.lzfse in Resources */ = {isa = PBXBuildFile; fileRef = 6E485D11E857AE5FF5415DAA /* BowlingKitHero_Male.lzfse */; };
 		F8B18301299F8A2C791E5512 /* MatchHero_KitV2_Bowling_Male_ShoeR_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 8DB1B322710C67B651B51E26 /* MatchHero_KitV2_Bowling_Male_ShoeR_M.ktx */; };
@@ -381,15 +410,19 @@
 		0095414A5AE08BC6C6391E0B /* skin-call-out.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "skin-call-out.png"; sourceTree = "<group>"; };
 		01D33C28D705037F9AB99401 /* MatchHero_Female_skin_pigment.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = MatchHero_Female_skin_pigment.png; sourceTree = "<group>"; };
 		024D452F6899BE96269542FE /* DailyHoleInOne.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyHoleInOne.swift; sourceTree = "<group>"; };
+		057EFB0CA78520F88A367307 /* NativeGolfEquipment_hockey_Putter.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_hockey_Putter.json; sourceTree = "<group>"; };
 		05A8BFC577419C87512AD8A1 /* Inter-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Inter-Regular.ttf"; sourceTree = "<group>"; };
 		066FB4BEFDBDC961E82A3787 /* skin-call-ace.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "skin-call-ace.png"; sourceTree = "<group>"; };
 		0752087F5E9B33FE33B62B88 /* skin-plate-golf-cliffside.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "skin-plate-golf-cliffside.png"; sourceTree = "<group>"; };
+		07EECBB7D44F2F5A30AF6854 /* MainHangSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainHangSampler.swift; sourceTree = "<group>"; };
 		07F768F5DD6DE3CF4C79E917 /* Kanit-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Kanit-Medium.ttf"; sourceTree = "<group>"; };
 		09C65B6030D6CEB7B85068C8 /* HubControllerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubControllerView.swift; sourceTree = "<group>"; };
 		09E246F15A7E41335F127346 /* MatchHero_KitV2_Golf_Female_ShoeR_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Golf_Female_ShoeR_M.ktx; sourceTree = "<group>"; };
 		0A580368EAB1EE7F71B7FE0B /* GolfArcadeTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = GolfArcadeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A94C7413A3629C39F4E5F7F /* MatchHero_KitV2_Golf_Male_GloveR_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Golf_Male_GloveR_N.ktx; sourceTree = "<group>"; };
 		0B1EEAF1AEEF536A760F6320 /* Club_locker.lzfse */ = {isa = PBXFileReference; path = Club_locker.lzfse; sourceTree = "<group>"; };
+		0B4EC152453DFAAB773388BC /* ball_sunset.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = ball_sunset.png; sourceTree = "<group>"; };
+		0C4B67679A5F6586F936FE4B /* NativeGolfEquipment_slugger_Wedge.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_slugger_Wedge.json; sourceTree = "<group>"; };
 		0C7A19AEC61859A9B753B439 /* MatchHero_KitV2_Bowling_Male_SockL_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Bowling_Male_SockL_M.ktx; sourceTree = "<group>"; };
 		0CE2987A0883B1BCE38D8429 /* whoosh.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = whoosh.wav; sourceTree = "<group>"; };
 		0F8B4667292F3314DBBB1DD9 /* MatchHero_KitV2_Bowling_Female_ShoeR_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Bowling_Female_ShoeR_N.ktx; sourceTree = "<group>"; };
@@ -398,11 +431,13 @@
 		10C844F1D0B37A6D7E4973C5 /* MatchHero_KitV2_FabricAtlas.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_FabricAtlas.ktx; sourceTree = "<group>"; };
 		12BF6AED855E71C5C71BDED9 /* course-golf-cliffside.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "course-golf-cliffside.jpg"; sourceTree = "<group>"; };
 		132025AE92F50B087185FDC5 /* BowlingMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BowlingMenuTests.swift; sourceTree = "<group>"; };
+		141672F39238E4E247939F7A /* NativeGolfEquipment_balloon_Iron.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_balloon_Iron.json; sourceTree = "<group>"; };
 		159DAD610352558063E95EF4 /* TennisQuickStartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TennisQuickStartTests.swift; sourceTree = "<group>"; };
 		15E434DE16AF2B8DCF41D6EB /* MatchHero_KitV2_Tennis_Male_SockR_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Tennis_Male_SockR_N.ktx; sourceTree = "<group>"; };
 		17F43F492D46AD1F9E571670 /* BowlingKitHero_Male.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = BowlingKitHero_Male.json; sourceTree = "<group>"; };
 		184139748787CB262FB0CF34 /* MatchHero_KitV2_Golf_Female_Top_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Golf_Female_Top_N.ktx; sourceTree = "<group>"; };
 		184839A5A448242EB097F55B /* OnboardingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingUITests.swift; sourceTree = "<group>"; };
+		185DE65C2E6927A5A9BBAEB2 /* NativeGolfEquipment_balloon_Putter.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_balloon_Putter.json; sourceTree = "<group>"; };
 		1865F947AAC8B18A058EE30A /* LockerMirrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockerMirrorTests.swift; sourceTree = "<group>"; };
 		18803BF1D13428904D13922C /* SportsScreenFinderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportsScreenFinderTests.swift; sourceTree = "<group>"; };
 		19070D2DFBE5FCAC23DCAB46 /* TennisMenuViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TennisMenuViews.swift; sourceTree = "<group>"; };
@@ -429,6 +464,7 @@
 		28AD673714488E4AEDD11F08 /* Progression.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Progression.swift; sourceTree = "<group>"; };
 		28AF710FE8A57EBCF1D59349 /* LocalMultiplayerTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMultiplayerTransport.swift; sourceTree = "<group>"; };
 		290D988099FB760E9E01AAE5 /* MatchHero_KitV2_Bowling_Female_ShoeL_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Bowling_Female_ShoeL_M.ktx; sourceTree = "<group>"; };
+		294A2083E9183313A6675097 /* NativeGolfEquipment_candy_Putter.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_candy_Putter.json; sourceTree = "<group>"; };
 		2C0AC5AC56F344BC3AC290A0 /* GolfArcadeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GolfArcadeTests.swift; sourceTree = "<group>"; };
 		2C3900ADD424060E3C7CE9AC /* KtxAliases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = KtxAliases.json; sourceTree = "<group>"; };
 		2E64CAB00DCC5B46DE973AC2 /* LoadingModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadingModel.swift; sourceTree = "<group>"; };
@@ -449,6 +485,7 @@
 		37F52BA65D7E3206F8850F3B /* howto-golf.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = "howto-golf.gif"; sourceTree = "<group>"; };
 		382F1AF4043FD9B72875E748 /* Kanit-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Kanit-SemiBold.ttf"; sourceTree = "<group>"; };
 		38E85B7F79ED6E1A22A0C15B /* MatchHero_KitV2_Bowling_Female_ShoeL_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Bowling_Female_ShoeL_N.ktx; sourceTree = "<group>"; };
+		39197FBC451C0DC57B7553FA /* TVLinkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVLinkMonitor.swift; sourceTree = "<group>"; };
 		3921C701A90D91552F525BA9 /* howto-tennis.gif */ = {isa = PBXFileReference; lastKnownFileType = image.gif; path = "howto-tennis.gif"; sourceTree = "<group>"; };
 		3AAA3E54E53DAD06326E8C7F /* HubSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubSession.swift; sourceTree = "<group>"; };
 		3B9A51CC824CF894C5378D4E /* MatchHero_KitV2_Golf_Female_Top_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Golf_Female_Top_M.ktx; sourceTree = "<group>"; };
@@ -456,6 +493,7 @@
 		3CEC2248031BCAD62FAEF4DF /* MapSkin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapSkin.swift; sourceTree = "<group>"; };
 		3D27DA00BEB00AD25CA9C38D /* load-golf-cliffside-male.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-golf-cliffside-male.jpg"; sourceTree = "<group>"; };
 		3DC7FC1053A1FEDE348AC981 /* MatchHero_Acc_Female_golf_glove_Glove_N.ktx */ = {isa = PBXFileReference; path = MatchHero_Acc_Female_golf_glove_Glove_N.ktx; sourceTree = "<group>"; };
+		3DCE9BE1BED6BE57CD337AAB /* NativeGolfEquipment_candy_Driver.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_candy_Driver.json; sourceTree = "<group>"; };
 		3E0F123A4E9B30C393528953 /* OnboardingSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSnapshotTests.swift; sourceTree = "<group>"; };
 		3FED112A63C0AD87BA25107C /* RecordingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingService.swift; sourceTree = "<group>"; };
 		4024C708E470A19012896E63 /* load-tennis-rooftop-serve.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-tennis-rooftop-serve.jpg"; sourceTree = "<group>"; };
@@ -463,15 +501,18 @@
 		406C52B66C8932DED17CB568 /* VoiceCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCodec.swift; sourceTree = "<group>"; };
 		4273AA5E7D1D79FB91E344DF /* course-golf-wildisles.mp4 */ = {isa = PBXFileReference; path = "course-golf-wildisles.mp4"; sourceTree = "<group>"; };
 		42F79D71FED94593F10DA925 /* MatchHero_KitV2_Bowling_Female_SockL_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Bowling_Female_SockL_M.ktx; sourceTree = "<group>"; };
+		43263EEA44E37BFAACF600EF /* NativeGolfEquipment_balloon_Driver.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_balloon_Driver.json; sourceTree = "<group>"; };
 		43755527CE7E6D0892DFF83D /* MatchHero_Acc_Female_golf_bag_Bag_N.ktx */ = {isa = PBXFileReference; path = MatchHero_Acc_Female_golf_bag_Bag_N.ktx; sourceTree = "<group>"; };
 		4464239EB26D32786AF35073 /* ClubCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClubCloud.swift; sourceTree = "<group>"; };
 		448C39D07275CDC8238C2BBD /* MatchHero_KitV2_Golf_Male_GloveR_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Golf_Male_GloveR_M.ktx; sourceTree = "<group>"; };
 		45CE66401D1A0F712363CAED /* Rubik.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Rubik.ttf; sourceTree = "<group>"; };
 		472D6DEDD2AA3430649740F5 /* HowToGIF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HowToGIF.swift; sourceTree = "<group>"; };
+		483D9809F3BA9A9CA2035ECE /* Cosmetic_wood.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Cosmetic_wood.png; sourceTree = "<group>"; };
 		486A9AF136FF4B901AD91911 /* Kanit-BoldItalic.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Kanit-BoldItalic.ttf"; sourceTree = "<group>"; };
 		4991D8CA7F6E6BF73F6AF357 /* Club_locker_Albedo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Club_locker_Albedo.png; sourceTree = "<group>"; };
 		49BB0E4D1C6950EDFEFAC2C8 /* ConnectTV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectTV.swift; sourceTree = "<group>"; };
 		4A6F86382ACEB06D3165F7A4 /* PartyJoinCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyJoinCoordinator.swift; sourceTree = "<group>"; };
+		4A90A3A8222809EBD88B787E /* ball_checker.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = ball_checker.png; sourceTree = "<group>"; };
 		4B9B8D09F5AFAFE3671FD54E /* MatchHero_KitV2_Tennis_Male_Top_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Tennis_Male_Top_M.ktx; sourceTree = "<group>"; };
 		4BC8EB9B22748C90608C448A /* SportsSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportsSession.swift; sourceTree = "<group>"; };
 		4C4CA63281E4536C57C3645B /* MatchHero_Acc_Female_golf_bag_Bag_M.ktx */ = {isa = PBXFileReference; path = MatchHero_Acc_Female_golf_bag_Bag_M.ktx; sourceTree = "<group>"; };
@@ -536,6 +577,7 @@
 		795B27A17887214193976EC5 /* map-golf-magma.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "map-golf-magma.jpg"; sourceTree = "<group>"; };
 		796B68D1474085908DEF295A /* MultiplayerModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiplayerModels.swift; sourceTree = "<group>"; };
 		79C260656ED0B1F63EE3926C /* skin-title-golf-cliffside.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "skin-title-golf-cliffside.png"; sourceTree = "<group>"; };
+		79F3F888523E3716552F7CBA /* NativeGolfEquipment_hockey_Wedge.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_hockey_Wedge.json; sourceTree = "<group>"; };
 		7A36BE3333D8E61FD46BB891 /* BowlingKitHero_Male_Rig.lzfse */ = {isa = PBXFileReference; path = BowlingKitHero_Male_Rig.lzfse; sourceTree = "<group>"; };
 		7A8A468F93EBEB27DB4F7025 /* MatchHero_KitV2_Tennis_Male_SockR_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Tennis_Male_SockR_M.ktx; sourceTree = "<group>"; };
 		7A99D47A0B95C59A1EBDC83E /* PartyChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyChat.swift; sourceTree = "<group>"; };
@@ -581,14 +623,17 @@
 		930351E9A6535E31AE18B690 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		93AECC7A9D30E634D014E1E5 /* load-baseball-first-base-lead.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-baseball-first-base-lead.jpg"; sourceTree = "<group>"; };
 		93DCF69A6B64EB19C483AC73 /* MatchHero_KitV2_Tennis_Male_Bottom_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Tennis_Male_Bottom_N.ktx; sourceTree = "<group>"; };
+		93E9665853016E0FB7F8D1FD /* NativeGolfEquipment_candy_Wedge.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_candy_Wedge.json; sourceTree = "<group>"; };
 		946B29E3659B4781D6A3ADEB /* MenuSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuSetup.swift; sourceTree = "<group>"; };
 		94B3DADB6913F9E5E154D9A1 /* OFL-Inter.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-Inter.txt"; sourceTree = "<group>"; };
 		95C8294D357E6154A0644842 /* DailyShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyShare.swift; sourceTree = "<group>"; };
 		96CAAFBF1F6195AA476C59D2 /* skin-plate-golf-magma.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "skin-plate-golf-magma.png"; sourceTree = "<group>"; };
 		96E257AF42E3EDD125BCFD60 /* MatchHero_Acc_Male_golf_cap_Cap_M.ktx */ = {isa = PBXFileReference; path = MatchHero_Acc_Male_golf_cap_Cap_M.ktx; sourceTree = "<group>"; };
 		97558F473182067BD6B1E4B0 /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; path = Localizable.strings; sourceTree = "<group>"; };
+		976BCA2351D4566344B011B8 /* Cosmetic_woven.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Cosmetic_woven.png; sourceTree = "<group>"; };
 		98956C4EF6D64AC526669C21 /* PartySafety.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartySafety.swift; sourceTree = "<group>"; };
 		98A41B74046F4FD6F82FD8A8 /* MatchHeroLockerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchHeroLockerTests.swift; sourceTree = "<group>"; };
+		98F903BF59621F580F69B831 /* NativeGolfEquipment_slugger_Driver.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_slugger_Driver.json; sourceTree = "<group>"; };
 		9A7BB9EC163B681742C36599 /* onboarding-plaza.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "onboarding-plaza.jpg"; sourceTree = "<group>"; };
 		9AB7126A466BB67B29D0E16D /* MatchHero_Acc_Male_golf_glove_Glove_M.ktx */ = {isa = PBXFileReference; path = MatchHero_Acc_Male_golf_glove_Glove_M.ktx; sourceTree = "<group>"; };
 		9B042935DA8D402CB88E702E /* LockerCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockerCatalog.swift; sourceTree = "<group>"; };
@@ -605,7 +650,9 @@
 		A1147CDDBB715EE50A5139AA /* load-boxing-corner-reset.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-boxing-corner-reset.jpg"; sourceTree = "<group>"; };
 		A1532C0A54325301DF43D69C /* PlaySafe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaySafe.swift; sourceTree = "<group>"; };
 		A1A626CF38103D767885C9E6 /* MatchHero_KitV2_Bowling_Female_ShoeR_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Bowling_Female_ShoeR_M.ktx; sourceTree = "<group>"; };
+		A2604115F490A7486B682518 /* ball_orbit.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = ball_orbit.png; sourceTree = "<group>"; };
 		A2C4C065BB1FF8435F137C84 /* LockerStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockerStudio.swift; sourceTree = "<group>"; };
+		A3549E723C360382CC370617 /* Cosmetic_metal.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Cosmetic_metal.png; sourceTree = "<group>"; };
 		A5CEBC515F2C3F0ECC6078B1 /* SportsRuntime.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = SportsRuntime.mm; sourceTree = "<group>"; };
 		A5D944C10476E71B037FD354 /* OnboardingTV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingTV.swift; sourceTree = "<group>"; };
 		A658B87B4CFD179130D0FD83 /* load-golf-cliffside-female.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-golf-cliffside-female.jpg"; sourceTree = "<group>"; };
@@ -616,6 +663,7 @@
 		A8F9CB7BA6FA0413597E4BA9 /* MatchHero_KitV2_Tennis_Female_ShoeR_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Tennis_Female_ShoeR_N.ktx; sourceTree = "<group>"; };
 		A922D224E8204A57CA12DA1D /* gameplay-tennis-skyscraper.mp4 */ = {isa = PBXFileReference; path = "gameplay-tennis-skyscraper.mp4"; sourceTree = "<group>"; };
 		AAED1102C90BEEDC47DE4834 /* map-volcano.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "map-volcano.jpg"; sourceTree = "<group>"; };
+		AB5BC03B806F0CFCC8148A3F /* NativeGolfEquipment_slugger_Iron.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_slugger_Iron.json; sourceTree = "<group>"; };
 		AC90D5DC2257100347B76E05 /* ClubDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClubDesign.swift; sourceTree = "<group>"; };
 		AD254343AA3C7523777E13A6 /* .gitkeep */ = {isa = PBXFileReference; path = .gitkeep; sourceTree = "<group>"; };
 		AE5C73D0672AF366395D9682 /* SportProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportProgress.swift; sourceTree = "<group>"; };
@@ -623,6 +671,7 @@
 		B0960DEF46AD3D015350BBF9 /* MatchHero_Female_skin_mask.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = MatchHero_Female_skin_mask.png; sourceTree = "<group>"; };
 		B18375514DF6E47AF8012E23 /* HandheldFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandheldFrame.swift; sourceTree = "<group>"; };
 		B232CE6E3C8012BBE2703FC5 /* FriendsSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendsSource.swift; sourceTree = "<group>"; };
+		B2B8589E4CDA1D90E02170B6 /* ball_melon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = ball_melon.png; sourceTree = "<group>"; };
 		B2D32604D7AA56400118E27E /* MultiplayerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiplayerService.swift; sourceTree = "<group>"; };
 		B37C725D9AB24960CD78316A /* island-campaign.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "island-campaign.png"; sourceTree = "<group>"; };
 		B38AC5DC621E9CFC97531A61 /* MatchHero_Male.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MatchHero_Male.json; sourceTree = "<group>"; };
@@ -630,6 +679,7 @@
 		B4E7B353CCCDC6C447C240CB /* GameCenterTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCenterTransport.swift; sourceTree = "<group>"; };
 		B5ED88AD57A8A92CC3638967 /* MatchHero_Male.lzfse */ = {isa = PBXFileReference; path = MatchHero_Male.lzfse; sourceTree = "<group>"; };
 		B6DC2B809346C91A94E33A30 /* MatchHero_Acc_Female_tennis_cap_Cap_M.ktx */ = {isa = PBXFileReference; path = MatchHero_Acc_Female_tennis_cap_Cap_M.ktx; sourceTree = "<group>"; };
+		B87367CC32A58E588015D319 /* PlaySafeLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaySafeLayoutTests.swift; sourceTree = "<group>"; };
 		B8736F54EE4BC390890F8F40 /* MatchHero_KitV2_Golf_Female_ShoeR_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Golf_Female_ShoeR_N.ktx; sourceTree = "<group>"; };
 		B961E1442F17B8CC48F1D5F5 /* RacketFeel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RacketFeel.swift; sourceTree = "<group>"; };
 		BCB69558ADA4FE35ACE3E233 /* course-golf-magma.mp4 */ = {isa = PBXFileReference; path = "course-golf-magma.mp4"; sourceTree = "<group>"; };
@@ -647,8 +697,10 @@
 		C21B4FF463DF0B80E65C7765 /* load-tennis-volcano-backhand.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-tennis-volcano-backhand.jpg"; sourceTree = "<group>"; };
 		C2B4614B41B84D25FE01A5FE /* BowlingKitHero_Female.lzfse */ = {isa = PBXFileReference; path = BowlingKitHero_Female.lzfse; sourceTree = "<group>"; };
 		C3DB076C3AF2FF3357495982 /* skin-event-golf-wildisles.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "skin-event-golf-wildisles.png"; sourceTree = "<group>"; };
+		C3EE2C508FDAED7BB00D9924 /* NativeGolfEquipment_balloon_Wedge.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_balloon_Wedge.json; sourceTree = "<group>"; };
 		C46CCDD5CAD1F6291E1D3A5E /* skin-plate-golf-wildisles.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "skin-plate-golf-wildisles.png"; sourceTree = "<group>"; };
 		C4E0662022F7766EA5846B37 /* MenuBetaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBetaTests.swift; sourceTree = "<group>"; };
+		C54DF27A720EC9C108DD58FF /* TVLinkMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVLinkMonitorTests.swift; sourceTree = "<group>"; };
 		C5982062EFCF79577523C54D /* PostMatchSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostMatchSnapshotTests.swift; sourceTree = "<group>"; };
 		C6A552E3950C5D9A10AB0179 /* MatchHero_KitV2_Bowling_Male_ShoeL_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Bowling_Male_ShoeL_N.ktx; sourceTree = "<group>"; };
 		C8F32C58E99A8E9CBAAB0A38 /* load-boxing-center-footwork.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-boxing-center-footwork.jpg"; sourceTree = "<group>"; };
@@ -668,6 +720,7 @@
 		D0F0A3FDFD484A74F8590F59 /* PostGameTV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostGameTV.swift; sourceTree = "<group>"; };
 		D14AEE8BDA725F5CE11EFDCD /* PartyVoiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyVoiceTests.swift; sourceTree = "<group>"; };
 		D17265F8E8FC7530C21F1D3C /* MatchHero_OriginalEye_RelativeSclera.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = MatchHero_OriginalEye_RelativeSclera.png; sourceTree = "<group>"; };
+		D1E66B645ECECCBB6E45D261 /* Cosmetic_leather.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Cosmetic_leather.png; sourceTree = "<group>"; };
 		D3139C6DF4DD0C2F6A0AFB30 /* PointClips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointClips.swift; sourceTree = "<group>"; };
 		D4643DA1708919E1F8DCFA3B /* HowToCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HowToCards.swift; sourceTree = "<group>"; };
 		D51453D2016C98EF53D1F99A /* GolfArcade-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "GolfArcade-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -682,11 +735,14 @@
 		DC096284E84493C305CE54F4 /* DailyShareComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyShareComposer.swift; sourceTree = "<group>"; };
 		DD963D9DF29E446937AF8FF4 /* MatchHeroData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchHeroData.swift; sourceTree = "<group>"; };
 		DEA8909F576ED0A96F8F4521 /* MatchHero_KitV2_Bowling_Male_SockR_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Bowling_Male_SockR_M.ktx; sourceTree = "<group>"; };
+		DF529E130F5A53B5C05379F8 /* NativeGolfEquipment_hockey_Driver.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_hockey_Driver.json; sourceTree = "<group>"; };
 		DFD36FE4C2303E77A6FA9F77 /* MSBrand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MSBrand.swift; sourceTree = "<group>"; };
+		E09E88206D28360FEE07A2BD /* NativeGolfEquipment_candy_Iron.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_candy_Iron.json; sourceTree = "<group>"; };
 		E0A637EC791332C2F330FAAB /* load-bowling-crater.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-bowling-crater.jpg"; sourceTree = "<group>"; };
 		E0E95976BA56E7A65677AA14 /* PartyJoinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyJoinTests.swift; sourceTree = "<group>"; };
 		E1FDA1B8B3CB83F110C32CED /* course-golf-magma.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "course-golf-magma.jpg"; sourceTree = "<group>"; };
 		E2E2B9C4FEDB7051C0E3FBA4 /* load-baseball-warning-track.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-baseball-warning-track.jpg"; sourceTree = "<group>"; };
+		E30CEE35BF7A027B5D9F6E01 /* NativeGolfEquipment_slugger_Putter.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_slugger_Putter.json; sourceTree = "<group>"; };
 		E396EBAEDF85EC6B1D22C379 /* MatchHero_KitV2_Bowling_Male_Top_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Bowling_Male_Top_N.ktx; sourceTree = "<group>"; };
 		E3F501F901D94226FE686989 /* TennisStory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TennisStory.swift; sourceTree = "<group>"; };
 		E4B3FA6E49E4D111746E6C6F /* UIOverhaulLoadingFilmTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIOverhaulLoadingFilmTests.swift; sourceTree = "<group>"; };
@@ -725,10 +781,12 @@
 		F9CC014149CADE4EB1EFFD67 /* MatchHero_KitV2_Golf_Male_Bottom_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Golf_Male_Bottom_M.ktx; sourceTree = "<group>"; };
 		FA5558586FBFA876CFE87B7B /* MatchHero_KitV2_Golf_Male_Top_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Golf_Male_Top_M.ktx; sourceTree = "<group>"; };
 		FADC4FE6FBD65100D158F95C /* MatchHero_KitV2_Golf_Female_Bottom_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Golf_Female_Bottom_M.ktx; sourceTree = "<group>"; };
+		FBF178AA7F190772862B3144 /* NativeGolfEquipment_hockey_Iron.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NativeGolfEquipment_hockey_Iron.json; sourceTree = "<group>"; };
 		FBFBD430673F6BAFFCAE0C9F /* RivalLooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RivalLooks.swift; sourceTree = "<group>"; };
 		FCC73D413A43AC7846611060 /* GolfKitHero_Male_golden.lzfse */ = {isa = PBXFileReference; path = GolfKitHero_Male_golden.lzfse; sourceTree = "<group>"; };
 		FCE5825175C3C9E6CFC66FF6 /* ClubHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClubHub.swift; sourceTree = "<group>"; };
 		FD76B426E94F9A3309525CBA /* SportsHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportsHome.swift; sourceTree = "<group>"; };
+		FD847D695E8D0BD1DF7EBC3C /* CallWatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallWatcherTests.swift; sourceTree = "<group>"; };
 		FE08B16F5213A2CFDCAF9D00 /* skin-call-deuce.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "skin-call-deuce.png"; sourceTree = "<group>"; };
 		FE43BA304A8DD3C0ABF1DD1C /* HubProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubProtocol.swift; sourceTree = "<group>"; };
 		FEDEBD013876B15E2181E74A /* MatchHero_Acc_Male_tennis_cap_Cap_M.ktx */ = {isa = PBXFileReference; path = MatchHero_Acc_Male_tennis_cap_Cap_M.ktx; sourceTree = "<group>"; };
@@ -903,6 +961,7 @@
 				1C321109CF944904C57C6724 /* LockerColors.swift */,
 				A2C4C065BB1FF8435F137C84 /* LockerStudio.swift */,
 				2FA0C980A369515451973FD5 /* LockerTV.swift */,
+				07EECBB7D44F2F5A30AF6854 /* MainHangSampler.swift */,
 				3CEC2248031BCAD62FAEF4DF /* MapSkin.swift */,
 				DD963D9DF29E446937AF8FF4 /* MatchHeroData.swift */,
 				D523C78ECE9E264427706474 /* MatchHeroMotion.swift */,
@@ -936,6 +995,7 @@
 				19070D2DFBE5FCAC23DCAB46 /* TennisMenuViews.swift */,
 				6DA4592868B9D73C7CA26077 /* TennisPlayViews.swift */,
 				E3F501F901D94226FE686989 /* TennisStory.swift */,
+				39197FBC451C0DC57B7553FA /* TVLinkMonitor.swift */,
 			);
 			path = Unity;
 			sourceTree = "<group>";
@@ -1059,12 +1119,20 @@
 		CFBEB2E659D13EC358060998 /* CharacterAssets */ = {
 			isa = PBXGroup;
 			children = (
+				4A90A3A8222809EBD88B787E /* ball_checker.png */,
+				B2B8589E4CDA1D90E02170B6 /* ball_melon.png */,
+				A2604115F490A7486B682518 /* ball_orbit.png */,
+				0B4EC152453DFAAB773388BC /* ball_sunset.png */,
 				21F5B46D2DD4ED2E9DEA70CF /* BowlingKitHero_Female_Rig.lzfse */,
 				F2D50AC8D4D45B7697319A28 /* BowlingKitHero_Female.json */,
 				C2B4614B41B84D25FE01A5FE /* BowlingKitHero_Female.lzfse */,
 				7A36BE3333D8E61FD46BB891 /* BowlingKitHero_Male_Rig.lzfse */,
 				17F43F492D46AD1F9E571670 /* BowlingKitHero_Male.json */,
 				6E485D11E857AE5FF5415DAA /* BowlingKitHero_Male.lzfse */,
+				D1E66B645ECECCBB6E45D261 /* Cosmetic_leather.png */,
+				A3549E723C360382CC370617 /* Cosmetic_metal.png */,
+				483D9809F3BA9A9CA2035ECE /* Cosmetic_wood.png */,
+				976BCA2351D4566344B011B8 /* Cosmetic_woven.png */,
 				E8625AA301EC880D90A72E62 /* GolfKitHero_Female_Rig.lzfse */,
 				7C0C48F2387B3B3669ADFC70 /* GolfKitHero_Female.json */,
 				3716045CDAA98564D0D1B6B5 /* GolfKitHero_Female.lzfse */,
@@ -1163,7 +1231,23 @@
 				BD84FD78C58EDBE75CB3E538 /* MatchHero_OriginalEye_RelativeIris.png */,
 				D17265F8E8FC7530C21F1D3C /* MatchHero_OriginalEye_RelativeSclera.png */,
 				F5A4AA45FA5E629B87575B4F /* MatchHero_OriginalSeam_RelativeSkinPigment.png */,
+				43263EEA44E37BFAACF600EF /* NativeGolfEquipment_balloon_Driver.json */,
+				141672F39238E4E247939F7A /* NativeGolfEquipment_balloon_Iron.json */,
+				185DE65C2E6927A5A9BBAEB2 /* NativeGolfEquipment_balloon_Putter.json */,
+				C3EE2C508FDAED7BB00D9924 /* NativeGolfEquipment_balloon_Wedge.json */,
+				3DCE9BE1BED6BE57CD337AAB /* NativeGolfEquipment_candy_Driver.json */,
+				E09E88206D28360FEE07A2BD /* NativeGolfEquipment_candy_Iron.json */,
+				294A2083E9183313A6675097 /* NativeGolfEquipment_candy_Putter.json */,
+				93E9665853016E0FB7F8D1FD /* NativeGolfEquipment_candy_Wedge.json */,
+				DF529E130F5A53B5C05379F8 /* NativeGolfEquipment_hockey_Driver.json */,
+				FBF178AA7F190772862B3144 /* NativeGolfEquipment_hockey_Iron.json */,
+				057EFB0CA78520F88A367307 /* NativeGolfEquipment_hockey_Putter.json */,
+				79F3F888523E3716552F7CBA /* NativeGolfEquipment_hockey_Wedge.json */,
 				8B38214877A0FD78D95C2983 /* NativeGolfEquipment_Iron.json */,
+				98F903BF59621F580F69B831 /* NativeGolfEquipment_slugger_Driver.json */,
+				AB5BC03B806F0CFCC8148A3F /* NativeGolfEquipment_slugger_Iron.json */,
+				E30CEE35BF7A027B5D9F6E01 /* NativeGolfEquipment_slugger_Putter.json */,
+				0C4B67679A5F6586F936FE4B /* NativeGolfEquipment_slugger_Wedge.json */,
 			);
 			path = CharacterAssets;
 			sourceTree = "<group>";
@@ -1212,6 +1296,7 @@
 				50BC40A3A6E8910ADE2BEBB9 /* AimCalibrationTests.swift */,
 				81D1DFB3598250197785C6E9 /* AnalyticsTests.swift */,
 				132025AE92F50B087185FDC5 /* BowlingMenuTests.swift */,
+				FD847D695E8D0BD1DF7EBC3C /* CallWatcherTests.swift */,
 				F0DD250E7AAF7A09A1B5DB3F /* ClubEnvironmentTests.swift */,
 				ECD09DF8795F916C646C71E6 /* ClubHubTests.swift */,
 				37DC107D6A46FD6241BB3E1B /* DailyHoleInOneTests.swift */,
@@ -1240,6 +1325,7 @@
 				E0E95976BA56E7A65677AA14 /* PartyJoinTests.swift */,
 				D14AEE8BDA725F5CE11EFDCD /* PartyVoiceTests.swift */,
 				F275B9D891A8439613F0B625 /* PermissionGateTests.swift */,
+				B87367CC32A58E588015D319 /* PlaySafeLayoutTests.swift */,
 				6EF8FA149FED4CFB0819673C /* PointClipsTests.swift */,
 				C5982062EFCF79577523C54D /* PostMatchSnapshotTests.swift */,
 				86B9AC63E907C9C6BCF64F0A /* RecordingServiceTests.swift */,
@@ -1250,6 +1336,7 @@
 				33FF88FD92B1D699BE1AD29F /* TennisCampaignTests.swift */,
 				5A6191C13068D5A7289FCE8A /* TennisMenuSnapshotTests.swift */,
 				159DAD610352558063E95EF4 /* TennisQuickStartTests.swift */,
+				C54DF27A720EC9C108DD58FF /* TVLinkMonitorTests.swift */,
 				E4B3FA6E49E4D111746E6C6F /* UIOverhaulLoadingFilmTests.swift */,
 				765A03AFE426C9D9D7DE0CDD /* UIOverhaulSnapshotTests.swift */,
 				CB561ABC83994A37474E706E /* VisualOverhaulNativeTests.swift */,
@@ -1372,6 +1459,10 @@
 				D647501C883BE041A44F292B /* Club_locker.json in Resources */,
 				E00F603FE5F9E66F4E645696 /* Club_locker.lzfse in Resources */,
 				0FF1C8DAE635DA0081E1B576 /* Club_locker_Albedo.png in Resources */,
+				1A0E36842581C3E71B0279B7 /* Cosmetic_leather.png in Resources */,
+				51A75C3C3472F5AF3A4FA299 /* Cosmetic_metal.png in Resources */,
+				A4F5A739696641BFBEC07271 /* Cosmetic_wood.png in Resources */,
+				71D3CC32A4AF8F1E98BCD71A /* Cosmetic_woven.png in Resources */,
 				39A241EE0723F28BDD625D0B /* Fredoka-Bold.ttf in Resources */,
 				2C603911CF86D61A01F49782 /* Fredoka-SemiBold.ttf in Resources */,
 				ADCB8A62647C76C9488CE5E5 /* GolfKitHero_Female.json in Resources */,
@@ -1483,12 +1574,32 @@
 				DA5F875E19CFC4F16D66CBBA /* MatchHero_OriginalEye_RelativeSclera.png in Resources */,
 				7944D3590FFF57A35627FC15 /* MatchHero_OriginalSeam_RelativeSkinPigment.png in Resources */,
 				328BAEFFAB03041BF39AD435 /* NativeGolfEquipment_Iron.json in Resources */,
+				C4D086B35985A50C1854783B /* NativeGolfEquipment_balloon_Driver.json in Resources */,
+				91EF2CC970AD6E4606019866 /* NativeGolfEquipment_balloon_Iron.json in Resources */,
+				510D4B17E751FAA61CF0CECF /* NativeGolfEquipment_balloon_Putter.json in Resources */,
+				A5F99C4C206BE5F090FA8542 /* NativeGolfEquipment_balloon_Wedge.json in Resources */,
+				A636F03A80E85D689CB64A63 /* NativeGolfEquipment_candy_Driver.json in Resources */,
+				EB5D7019CCA4E575970AB21F /* NativeGolfEquipment_candy_Iron.json in Resources */,
+				A375B5DC9CB5A32EE28B7358 /* NativeGolfEquipment_candy_Putter.json in Resources */,
+				F831B7FCB019F8572A612F57 /* NativeGolfEquipment_candy_Wedge.json in Resources */,
+				C639977C5D4E417FC7C6998D /* NativeGolfEquipment_hockey_Driver.json in Resources */,
+				B2C6AAA62B94BE88593294DC /* NativeGolfEquipment_hockey_Iron.json in Resources */,
+				4FF847AED61694A2E6709A58 /* NativeGolfEquipment_hockey_Putter.json in Resources */,
+				84B7398ED7D1C0DB4596F0C6 /* NativeGolfEquipment_hockey_Wedge.json in Resources */,
+				6A2F1126FD4FAC488B0FC173 /* NativeGolfEquipment_slugger_Driver.json in Resources */,
+				15BAC30038D448F5AD39EC5A /* NativeGolfEquipment_slugger_Iron.json in Resources */,
+				D3F11DE4950322FB71CB31EB /* NativeGolfEquipment_slugger_Putter.json in Resources */,
+				ED7AC435AF1D69810AE76586 /* NativeGolfEquipment_slugger_Wedge.json in Resources */,
 				2BE0C9D8BC2593380C46FB1D /* OFL-Fredoka.txt in Resources */,
 				FBF5112E6781CB0D21782532 /* OFL-Inter.txt in Resources */,
 				1FFB854F753F3439263F5027 /* OFL-Kanit.txt in Resources */,
 				52E568DAB0973BEAA2941EF3 /* OFL-Rubik.txt in Resources */,
 				317E88CFD9C91789925599B9 /* PrivacyInfo.xcprivacy in Resources */,
 				1B9F40116EBECA6A0437EEFB /* Rubik.ttf in Resources */,
+				A3D4DAAF8886E94B2BAA0200 /* ball_checker.png in Resources */,
+				30DC6985E4CA0D0515C977B0 /* ball_melon.png in Resources */,
+				3EDFD9FB393B7EB846341040 /* ball_orbit.png in Resources */,
+				AE31040BFA7A839FA732AFC6 /* ball_sunset.png in Resources */,
 				273CBAF15184183816782D82 /* club-entrance.png in Resources */,
 				2FC8925970F5E5D18A9F7BCA /* club-terrace.png in Resources */,
 				F2A9CFBA8D825A56A7748892 /* course-golf-cliffside.jpg in Resources */,
@@ -1629,6 +1740,7 @@
 				D54B28EF300E3E272348B8E3 /* LockerStudio.swift in Sources */,
 				143261606B0270C9767C376D /* LockerTV.swift in Sources */,
 				7E9465C80AC3641F26696557 /* MSBrand.swift in Sources */,
+				E34A0276BF6899B1B4D56479 /* MainHangSampler.swift in Sources */,
 				D8752B430CBE81BC40E7BA4E /* MapSkin.swift in Sources */,
 				D01A4C216354D3328731286E /* MatchHeroData.swift in Sources */,
 				9A3C22575E348ECD4578AB88 /* MatchHeroMotion.swift in Sources */,
@@ -1671,6 +1783,7 @@
 				17DF6DA0FE5557A3B2D27919 /* SportsSession.swift in Sources */,
 				96AEB85B79D7387FEE898AA2 /* SteeringFilter.swift in Sources */,
 				00CB205F461B2BE44468F31F /* SwingMetrics.swift in Sources */,
+				5A0C21D804E6EFE1D3BACEF2 /* TVLinkMonitor.swift in Sources */,
 				C3C7C3C079BE445DA0E19994 /* TennisCalibrationTV.swift in Sources */,
 				12AFA3D5FAAC3AE8B45A3DC7 /* TennisCampaign.swift in Sources */,
 				BF1C344C505215BFEF0FFEC1 /* TennisMapScreen.swift in Sources */,
@@ -1701,6 +1814,7 @@
 				27C40CE930368F213F7EDF23 /* AimCalibrationTests.swift in Sources */,
 				5B417E0676661738DFAB7D7B /* AnalyticsTests.swift in Sources */,
 				2ADF0F054C0F32FB23614A1C /* BowlingMenuTests.swift in Sources */,
+				6559AFC9A3A22ACBCEC3C393 /* CallWatcherTests.swift in Sources */,
 				1B5A554ADA614C986D6DF991 /* ClubEnvironmentTests.swift in Sources */,
 				B3B38177BB4DF77A699D659C /* ClubHubTests.swift in Sources */,
 				7045775794CD54AA96E5F8D4 /* DailyHoleInOneTests.swift in Sources */,
@@ -1729,6 +1843,7 @@
 				C490F3CB90AE931850665610 /* PartyJoinTests.swift in Sources */,
 				0B83FD24E5BE9988F820F6AE /* PartyVoiceTests.swift in Sources */,
 				2F19FFD0F808CA99089CED04 /* PermissionGateTests.swift in Sources */,
+				7192CD135679443FDB260C88 /* PlaySafeLayoutTests.swift in Sources */,
 				0C83D797D535FB42C7FB0387 /* PointClipsTests.swift in Sources */,
 				30A9EF4390B249CBAA1CC815 /* PostMatchSnapshotTests.swift in Sources */,
 				14B75D59206D28178BEE7E73 /* RecordingServiceTests.swift in Sources */,
@@ -1736,6 +1851,7 @@
 				1DC6B7D91400F7552D4DB2C9 /* SportsGlowTests.swift in Sources */,
 				8716CB414FE9113417D30AB8 /* SportsIntegrationTests.swift in Sources */,
 				B6B49B38BB3753DF7FF39E82 /* SportsScreenFinderTests.swift in Sources */,
+				8F32AC8FF3313F0B72890578 /* TVLinkMonitorTests.swift in Sources */,
 				AA90E98FB45C9EE9DF479CA0 /* TennisCampaignTests.swift in Sources */,
 				BD7477CE7F1EC70CBC795EE9 /* TennisMenuSnapshotTests.swift in Sources */,
 				F083A76C9E52033C53C159BD /* TennisQuickStartTests.swift in Sources */,

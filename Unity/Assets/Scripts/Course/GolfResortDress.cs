@@ -19,6 +19,7 @@ namespace GolfArcade.Course
         readonly Dictionary<Mesh,Mesh> painted = new();
         Material[] palette;
         Material botanical;
+        GolfLeafCards leafCards;   // map-polish 11-24: photo leaf cards on the crowns (Wild Isles)
         Color[] paletteColors;
         Hole hole;
         int plants, triangles;
@@ -57,7 +58,7 @@ namespace GolfArcade.Course
                     owner.templates[mf.name]=new Template{mesh=mf.sharedMesh,toRoot=kit.transform.worldToLocalMatrix*mf.transform.localToWorldMatrix,paletteSlots=slots};
                 }
             if(owner.templates.Count==0){Debug.LogError("Golf botanical kit requires readable meshes");done(owner);yield break;}
-            owner.InstallTempleCanopyCandidate();owner.CreateMaterials();
+            owner.InstallTempleCanopyCandidate();owner.CreateMaterials();owner.leafCards=GolfLeafCards.For(hole);if(owner.leafCards==null)Shader.SetGlobalFloat("_GolfLeafCore",0);
             var markers=owner.ReplaceMarkersSteps();while(markers.MoveNext())yield return .2f*markers.Current;
             yield return .2f;
             owner.ScatterRough();yield return .4f;
@@ -220,6 +221,7 @@ namespace GolfArcade.Course
 
         void Add(string kind,Vector3 point,Vector3 scale,float angle,Material overrideMaterial=null)
         {
+            if(!overrideMaterial&&WildPalms.Take(transform,hole,kind,point,scale,angle)){plants++;return;}   // wildisles2: real coconut palms
             if(!templates.TryGetValue(kind,out var template))return;
             var asset=PrepareAsset(kind,template,scale,!overrideMaterial);
             // 10-19: a boulder set against a cliff face or on a slope comes down until it touches (RockGrounding)
@@ -239,6 +241,7 @@ namespace GolfArcade.Course
                 if(!batches.TryGetValue(key,out var batch)){batch=new Batch{material=material,lodKind=lod?kind:null,instanced=instanced};batches.Add(key,batch);}
                 batch.pieces.Add(new CombineInstance{mesh=asset,subMeshIndex=sub,transform=matrix});triangles+=cost;
             }
+            if(leafCards!=null&&!overrideMaterial&&GolfLeafCards.Wants(kind))leafCards.Add(kind,asset,matrix,scale);
             plants++;
             // the bluffs at the cliff foot and the boulders are rock the ball lands on (10-28): RockGround makes them ground
             if(kind.StartsWith("BLUFF")||kind=="BOULDER"){
@@ -446,13 +449,18 @@ namespace GolfArcade.Course
             }
         }
 
+        /// map-polish meadow pass 2: with the realism pass on, Meadow trees are built by GolfMeadowRealism (branching
+        /// trees with photo-leaf clumps); the spots are handed over instead of placing the kit OAK. GOLF_MEADOW_TREES=0 = kit.
+        static bool RealTrees=>GolfHoleRealism.Enabled&&System.Environment.GetEnvironmentVariable("GOLF_MEADOW_NATURE")!="0"&&System.Environment.GetEnvironmentVariable("GOLF_MEADOW_TREES")!="0";
+        void Oak(Vector3 point,Vector3 scale,float angle){if(RealTrees)GolfMeadowRealism.RecordTree(hole.Number,point,scale.y,scale.x);else Add("OAK",point,scale,angle);}
         void DressMeadow()
         {
+            if(RealTrees)GolfMeadowRealism.BeginTrees(hole.Number);
             var rng=new System.Random(9171+hole.Number);
             foreach(var r in GetComponentsInChildren<MeshRenderer>()){
                 if(r.name!="Trunk")continue;
                 var b=r.bounds;float h=b.size.y*2;
-                Add("OAK",new Vector3(b.center.x,b.min.y,b.center.z),new Vector3(h*.35f,h*.98f,h*.35f),(float)rng.NextDouble()*360);
+                Oak(new Vector3(b.center.x,b.min.y,b.center.z),new Vector3(h*.35f,h*.98f,h*.35f),(float)rng.NextDouble()*360);
                 r.enabled=false;
             }
             foreach(var r in GetComponentsInChildren<MeshRenderer>())if(r.name=="Crown")r.enabled=false;
@@ -461,13 +469,15 @@ namespace GolfArcade.Course
             for(int i=1;i<hole.Centerline.Length;i++){
                 var a=hole.Centerline[i-1];var b=hole.Centerline[i];double dx=b.X-a.X,dz=b.D-a.D,len=a.DistanceTo(b);
                 if(len<1)continue;
+                bool real=GolfHoleRealism.Enabled;   // map-polish meadow 11-24: no candy flower beds, no shrub every 8 yd (a hedge nobody plants)
                 for(double s=2;s<len;s+=8)foreach(int side in new[]{-1,1}){
+                    if(real&&rng.NextDouble()>.3){rng.NextDouble();rng.NextDouble();continue;}
                     float x=(float)(a.X+dx*s/len-dz/len*side*(edge-6+rng.NextDouble()*3));
                     float z=(float)(a.D+dz*s/len+dx/len*side*(edge-6+rng.NextDouble()*3));
                     float width=1.6f+(float)rng.NextDouble()*1.1f;
                     Add("SHRUB_"+(cluster++%2),new Vector3(x,0,z),new Vector3(width,1.4f,width),(float)rng.NextDouble()*360);
-                    if(cluster%2==0)Add("FLOWER_CORAL",new Vector3(x+.7f,0,z+.3f),Vector3.one*1.15f,(float)rng.NextDouble()*360);
-                    if(cluster%3==0)Add("FLOWER_GOLD",new Vector3(x-.6f,0,z-.4f),Vector3.one*.90f,(float)rng.NextDouble()*360);
+                    if(!real&&cluster%2==0)Add("FLOWER_CORAL",new Vector3(x+.7f,0,z+.3f),Vector3.one*1.15f,(float)rng.NextDouble()*360);
+                    if(!real&&cluster%3==0)Add("FLOWER_GOLD",new Vector3(x-.6f,0,z-.4f),Vector3.one*.90f,(float)rng.NextDouble()*360);
                 }
                 // Independent orchard/woodland groups occupy the countryside
                 // beyond the exact rough boundary, rather than a repeated hedge.
@@ -477,7 +487,7 @@ namespace GolfArcade.Course
                         float x=(float)(a.X+dx*orchardAlong/len-dz/len*side*lateral),z=(float)(a.D+dz*orchardAlong/len+dx/len*side*lateral);
                         if(hole.DistanceFromCenterline(new CoursePoint(x,z))<edge+18)continue;
                         float height=9.5f+(float)rng.NextDouble()*4.5f,radius=3.9f+(float)rng.NextDouble()*1.8f;
-                        Add("OAK",new Vector3(x,GolfMeadowWorld.Height(hole,x,z)-.12f,z),new Vector3(radius,height,radius),(float)rng.NextDouble()*360);
+                        Oak(new Vector3(x,GolfMeadowWorld.Height(hole,x,z)-.12f,z),new Vector3(radius,height,radius),(float)rng.NextDouble()*360);
                     }
                 }
             }
@@ -491,7 +501,7 @@ namespace GolfArcade.Course
                 if(hole.DistanceFromCenterline(new CoursePoint(at.x,at.z))<edge+18)continue;
                 at.y=GolfMeadowWorld.Height(hole,at.x,at.z)-.12f;
                 float height=10+(float)rng.NextDouble()*4,radius=4.2f+(float)rng.NextDouble()*1.6f;
-                Add("OAK",at,new Vector3(radius,height,radius),(float)rng.NextDouble()*360);
+                Oak(at,new Vector3(radius,height,radius),(float)rng.NextDouble()*360);
             }
             GolfMeadowWorld.Apply(gameObject,hole);
         }
@@ -518,6 +528,7 @@ namespace GolfArcade.Course
                 // camera nears them); the small cells still let the view frustum cull them.
                 MakeBatch(transform,name+"_"+batch.lodKind+"_NEAR",batch.pieces,batch.material);
             }
+            leafCards?.Build(transform,meshes,materials);
         }
         void OnDestroy(){foreach(var mesh in meshes)if(mesh)Destroy(mesh);foreach(var m in materials)if(m)Destroy(m);}
     }

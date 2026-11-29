@@ -600,6 +600,7 @@ namespace GolfArcade.Game
                 default: a = new Color(0.62f, 0.9f, 0.4f); b = new Color(0.45f, 0.75f, 0.3f); break;
             }
             GolfArcade.EnvironmentArt.EnvironmentFx.Landing(lie,ref a,ref b);
+            GolfArcade.Course.WildIslesRealism.Landing(lie, ref a, ref b);   // wildisles2: snow and desert dust, not grass
             int count = Mathf.RoundToInt(10 + 14 * strength);
             for (int i = 0; i < count; i++)
             {

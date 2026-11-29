@@ -12,6 +12,7 @@ namespace GolfArcade.EnvironmentArt
         public static int Revision {get; private set;}
         public static void Set(bool fog,Vector3 observer)
         {
+            if(GolfArcade.Majestic.WeatherRealism.NoFog)fog=false;   // map-polish weather 11-24: no fog, so nothing is hidden by it
             if(Fog!=fog || (Observer-observer).sqrMagnitude>.01f){Fog=fog;Observer=observer;Revision++;}
             Shader.SetGlobalVector("_DreamObserver",new Vector4(Observer.x,Observer.y,Observer.z,Fog?1:0));
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MotionSports.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -274,273 +275,199 @@ namespace GolfArcade.UI
         }
     }
 
-    /// A hole or the round finished: Adnan's results screen (his ClubResultsScreen) on the Island Sports Club
-    /// system. The course dimmed under the lagoon, what finished in caps, the headline huge in sun yellow
-    /// ("Birdie!", "3 under par"), the card on a cream slab — hole, par, you (a sun disc round a birdie, a
-    /// coral square round a bogey) — the total against par, the round's stats on small cream cards, and the
-    /// way on: NEXT HOLE (the sun slab) while there is one, PLAY AGAIN (cream), MAIN MENU (quiet). It rises in
-    /// over the course, shrunk to fit a short screen.
+    /// The venue's scorebook for handheld rounds, multiplayer rounds, and Daily Hole in One.
     public sealed class RoundCard
     {
         public readonly RectTransform Root;
         public HoldButton PlayAgain { get; private set; }
         public HoldButton Menu { get; private set; }
-        /// Null on the round's last hole.
         public HoldButton NextHole { get; private set; }
 
         public struct Highlight { public string Icon, Title, Value; }
-
-        /// A row on the card for each golfer in a round with others: their name in their colour
-        /// and their strokes per hole. Without them the card has the one YOU row and the total.
         public struct Row
         {
-            public string Name; public Color Color; public int?[] Strokes;
-            /// Text for each hole instead of strokes (a contest's "12 ft", "285 yd"), or null.
+            public string Name;
+            public Color Color;
+            public int?[] Strokes;
+            /// A contest may supply points or measurements in place of strokes.
             public string[] Cells;
         }
 
-        /// What PLAY AGAIN says (NEXT ROUND in the Open).
-        readonly string againLabel;
+        const float Width = 1160, Inset = 28, Inner = Width - 2 * Inset;
+        static readonly Vector2 Center = new(.5f, .5f);
 
-        public RoundCard(Transform parent, string title, string headline, int[] holes, int[] pars, int?[] strokes, int total, int toPar, Highlight[] highlights, bool nextHole, Row[] players = null, string againLabel = null, bool showTotal = true)
+        public RoundCard(Transform parent, string title, string headline, int[] holes, int[] pars, int?[] strokes,
+            int total, int toPar, Highlight[] highlights, bool nextHole, Row[] players = null, string againLabel = null,
+            bool showTotal = true, MapSkin skin = null, bool showRoundActions = true)
         {
-            this.againLabel = againLabel ?? "Play again";
-            bool clear = GlassKit.ClearStyle;
-            players ??= new[] { new Row { Name = "You", Color = Club.Sun, Strokes = strokes } };
-            bool solo = players.Length == 1;
-            int tableRows = 2 + players.Length;
-            const float W = 980;
-            float y = 0;
-            // the course under the lagoon; touches stop here
-            var sheet = UiKit.Panel(parent, "Scorecard", Club.Deep(clear ? 0.30f : 0.72f), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, false);
-            Root = sheet.rectTransform;
-            var card = Club.Box(Root, "Round card", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(W, 1200));
-            var f = card;
-            float inner = W;
+            skin ??= MapSkin.Golf(null);
+            players ??= new[] { new Row { Name = string.IsNullOrEmpty(MapSkin.LocalName) ? "Player" : MapSkin.LocalName, Color = skin.Accent, Strokes = strokes } };
+            Root = BrandUi.Layer(parent, "Scorecard", new Color(.025f, .07f, .12f, .38f)).rectTransform;
+            var fit = Club.Box(Root, "Scorebook fit", Center, Center, Center, Vector2.zero, new Vector2(Width, 0));
+            var sheet = Club.Fill(fit, "Round card");
+            skin.CardSurface(sheet, "Scorebook", 44, true);
+            var header = BrandUi.Box(sheet, "Header", Inset, Inset, Inner, 132);
+            skin.CardSurface(header, "Header surface", 28);
+            TextAt(header, "Title", title.ToUpperInvariant(), 26, 10, Inner - 52, 42, 29, BrandUi.SemiBold, skin.Cream);
+            TextAt(header, "Headline", headline ?? ToParWords(toPar), 26, 43, Inner - 52, 76, 65, BrandUi.ExtraBoldItalic, skin.Accent);
 
-            // what finished, and the headline
-            Text Chunk(Transform to, string name, string text, int size, Color fill, TextAnchor anchor)
+            float y = Inset + 158;
+            // Cap each group at nine holes so values remain legible on an upright phone.
+            for (int from = 0; from < holes.Length; from += 9)
             {
-                var t = UiKit.Chunky(to, name, size, fill, GlassKit.Ink, Mathf.Clamp(size * .075f, 2f, 6f)); t.text = text; t.alignment = anchor; t.horizontalOverflow = HorizontalWrapMode.Overflow;
-                return t;
-            }
-            var what = clear ? Chunk(f, "Title", title.ToUpperInvariant(), 40, Color.white, TextAnchor.MiddleLeft) : Club.Words(f, "Title", title.ToUpperInvariant(), Club.Caps, 40, Club.White(0.8f), TextAnchor.UpperLeft);
-            Top(what.rectTransform, y, 50); y -= 58;
-            var head = clear ? Chunk(f, "Headline", headline ?? ToParWords(toPar), 150, GlassKit.Gold, TextAnchor.MiddleLeft) : Club.Words(f, "Headline", headline ?? ToParWords(toPar), Club.Display, 150, Club.Sun, TextAnchor.UpperLeft, 18);
-            Icons.Fit(head, 80, 150);
-            Top(head.rectTransform, y, 170); y -= 170 + 26;
-
-            // the card: a cream slab, or two on a round of more than nine holes (the front nine over the back nine)
-            int n = holes.Length;
-            int per = n <= 9 ? n : (n + 1) / 2;
-            for (int from = 0; from < Mathf.Max(1, n); from += Mathf.Max(1, per))
-            {
-                int to = Mathf.Min(n, from + per);
-                const float rowH = 92, labelW = 170;
-                float colW = Mathf.Min(140, (inner - 48 - labelW) / Mathf.Max(1, per));
-                float tableH = tableRows * rowH + 36;
-                var slab = Club.Box(f, "Card", new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, y), new Vector2(0, tableH));
-                Transform tt = slab;
-                if (!clear)
-                {
-                    var bas = Club.Paint(slab, "Base", Club.CreamDeep, 60); bas.rectTransform.offsetMin = new Vector2(0, -18); bas.rectTransform.offsetMax = new Vector2(0, -18);
-                    var face = Club.Paint(slab, "Face", Club.Cream, 60);
-                    var strip = Club.Paint(face.transform, "Strip", Club.Green);
-                    face.gameObject.AddComponent<Mask>().showMaskGraphic = true;
-                    strip.rectTransform.anchorMin = new Vector2(0, 1); strip.rectTransform.offsetMin = new Vector2(0, -18);
-                    tt = face.transform;
-                }
-                float left = -inner / 2 + 24;
-                Text Cell(string text, float x, float yy, float w, int size, Color c, Font font = null)
-                {
-                    var l = UiKit.Label(tt, "Cell", size, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, yy), new Vector2(w, rowH), font ?? Club.Title, false);
-                    l.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-                    l.text = text; l.color = c; l.raycastTarget = false;
-                    if (clear)
-                    {
-                        // the clear style's lettering: dark ink on the cream becomes white, with the club card's outline
-                        l.font = UiKit.Display; l.color = c == Club.Muted ? Color.white : c.grayscale < .5f ? Color.white : c;
-                        l.horizontalOverflow = HorizontalWrapMode.Overflow; GlassKit.Outline(l);
-                    }
-                    return l;
-                }
-                Image Mark(float x, float yy, Color c, bool round, float size)
-                {
-                    var m = UiKit.Panel(tt, "Mark", c, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, yy), new Vector2(size, size));
-                    m.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-                    if (round) { m.sprite = UiKit.Circle; m.type = Image.Type.Simple; }
-                    m.raycastTarget = false; return m;
-                }
-                float r0 = (tableRows * rowH) / 2 - rowH / 2 - 9, r1 = r0 - rowH;
-                if (clear)
-                    for (int k = 0; k < tableRows - 1; k++)
-                    {
-                        float ry = r0 - rowH * k - rowH / 2;
-                        foreach (var (off, h, col) in new[] { (3f, 8f, new Color(GlassKit.Ink.r, GlassKit.Ink.g, GlassKit.Ink.b, .6f)), (0f, 4f, Color.white) })
-                        {
-                            var rule = UiKit.Panel(tt, "Rule", col, new Vector2(.5f, .5f), new Vector2(.5f, .5f), new Vector2(0, ry - off), new Vector2(inner - 48, h), false);
-                            rule.rectTransform.pivot = new Vector2(.5f, .5f); rule.raycastTarget = false;
-                        }
-                    }
-                Cell("HOLE", left + labelW / 2, r0, labelW, 34, Club.Muted, Club.Caps);
-                Cell("PAR", left + labelW / 2, r1, labelW, 34, Club.Muted, Club.Caps);
-                for (int i = from; i < to; i++)
-                {
-                    float x = left + labelW + 12 + colW * (i - from + 0.5f);
-                    if (!clear) Mark(x, r0, Club.Ink, true, 62);
-                    Cell($"{holes[i]}", x, r0, colW, 32, Color.white, Club.Caps);
-                    Cell($"{pars[i]}", x, r1, colW, 42, Club.Ink);
-                }
-                for (int p = 0; p < players.Length; p++)
-                {
-                    float r2 = r1 - rowH * (p + 1);
-                    if (!clear)
-                    {
-                        var band = UiKit.Panel(tt, players[p].Name, players[p].Color, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(left + labelW / 2, r2), new Vector2(labelW, rowH - 14));
-                        band.rectTransform.pivot = new Vector2(0.5f, 0.5f); band.sprite = UiKit.Circle; band.type = Image.Type.Sliced; band.raycastTarget = false;
-                    }
-                    var name = Cell(players[p].Name, left + labelW / 2, r2, labelW - 24, 38, clear ? players[p].Color : Club.Ink);
-                    Icons.Fit(name, 18, 38);
-                    for (int i = from; i < to; i++)
-                    {
-                        float x = left + labelW + 12 + colW * (i - from + 0.5f);
-                        if (players[p].Cells != null)
-                        {
-                            var cell = Cell(i < players[p].Cells.Length ? players[p].Cells[i] ?? "–" : "–", x, r2, colW, 32, Club.Ink);
-                            Icons.Fit(cell, 16, 32);
-                        }
-                        else if (i < players[p].Strokes.Length && players[p].Strokes[i] is int st)
-                        {
-                            int d = st - pars[i];
-                            if (d < 0 && clear) { var ring = Mark(x, r2, GlassKit.Gold, true, 70); ring.sprite = UiKit.RingOf(128, 9); ring.color = UiKit.Hex("D7F044"); }
-                            else if (d < 0) Mark(x, r2, Club.Sun, true, 70);
-                            else if (d > 0) Mark(x, r2, d == 1 ? Club.Coral : UiKit.Hex("C23A2E"), false, 64);
-                            Cell($"{st}", x, r2, colW, 46, d > 0 ? Color.white : clear && d < 0 ? GlassKit.Gold : Club.Ink);
-                        }
-                        else Cell("–", x, r2, colW, 46, Club.Muted);
-                    }
-                }
-                y -= tableH + 18 + 26;
+                int count = Math.Min(9, holes.Length - from);
+                DrawTable(sheet, skin, y, from, count, holes, pars, players);
+                y += 46 + players.Length * 58 + 52 + 18;
             }
 
-            // the total, and against par (with others, the standings are the tiles below)
-            // (a card scored in points, the Daily Hole in One's, has its total in the headline: no strokes against par)
-            if (solo && showTotal) AddTotal(f, ref y, total, toPar);
-
-            AddRest(f, y, inner, highlights, nextHole, card, parent, W);
-            Club.Enter(card, 0);
-        }
-
-        static void Top(RectTransform rt, float y, float h)
-        {
-            rt.anchorMin = new Vector2(0, 1); rt.anchorMax = new Vector2(1, 1); rt.pivot = new Vector2(0.5f, 1);
-            rt.anchoredPosition = new Vector2(0, y); rt.sizeDelta = new Vector2(0, h);
-        }
-
-        void AddTotal(RectTransform f, ref float y, int total, int toPar)
-        {
-            var row = Club.Box(f, "Total", new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, y), new Vector2(0, 110));
-            bool clear = GlassKit.ClearStyle;
-            if (!clear) { Club.Paint(row, "Fill", Club.Deep(0.85f), 40); Club.Paint(row, "Edge", Club.White(0.14f), 40, true); }
-            var tl = Club.Words(row, "Label", "Total", Club.Title, 56, Color.white, TextAnchor.MiddleLeft);
-            tl.rectTransform.offsetMin = new Vector2(40, 0);
-            var tv = Club.Words(row, "Value", $"{total}", Club.Display, 90, Color.white, TextAnchor.MiddleRight);
-            tv.rectTransform.offsetMax = new Vector2(-40, 0);
-            if (clear) { foreach (var t in new[] { tl, tv }) { t.font = UiKit.Display; GlassKit.Outline(t); } tv.color = GlassKit.Gold; }
-            var chip = Club.Box(row, "To par", new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-170, 0), new Vector2(170, 70));
-            var ci = chip.gameObject.AddComponent<Image>(); ci.sprite = UiKit.Circle; ci.type = Image.Type.Sliced; ci.raycastTarget = false;
-            ci.color = clear ? (toPar > 0 ? Club.Coral : Color.clear) : toPar < 0 ? Club.Sun : toPar == 0 ? Club.Cream : Club.Coral;
-            var cv = Club.Words(chip, "Text", GolfArcade.Course.Scorecard.FormatToPar(toPar), Club.Title, 44, clear ? (toPar < 0 ? UiKit.Hex("D7F044") : Color.white) : toPar > 0 ? Color.white : Club.Ink, TextAnchor.MiddleCenter);
-            if (clear) { cv.font = UiKit.Display; GlassKit.Outline(cv); }
-            y -= 110 + 26;
-        }
-
-        void AddRest(RectTransform f, float y, float inner, Highlight[] highlights, bool nextHole, RectTransform card, Transform parent, float W)
-        {
-            // the round's stats, three to a row, on small cream cards
-            float hw = (inner - 2 * 18) / 3f;
-            const float tileH = 156, tileGap = 22;
-            for (int i = 0; i < highlights.Length; i++)
+            if (players.Length == 1 && showTotal)
             {
-                var h = highlights[i];
-                int col = i % 3;
-                float ty = y - (i / 3) * (tileH + tileGap);
-                var tile = Club.Box(f, $"Highlight {i}", new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-inner / 2 + hw / 2 + col * (hw + tileGap - 9), ty), new Vector2(hw, tileH));
-                bool clear = GlassKit.ClearStyle;
-                if (!clear)
-                {
-                    var tb = Club.Paint(tile, "Base", Club.CreamDeep, 40); tb.rectTransform.offsetMin = new Vector2(0, -10); tb.rectTransform.offsetMax = new Vector2(0, -10);
-                    Club.Paint(tile, "Face", Club.Cream, 40);
-                }
-                else
-                {
-                    var rim = UiKit.Panel(tile, "Disc rim", Color.white, new Vector2(0, 1), new Vector2(0, 1), new Vector2(50, -50), new Vector2(76, 76));
-                    rim.sprite = UiKit.Circle; rim.type = Image.Type.Simple; rim.raycastTarget = false; rim.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-                }
-                var disc = UiKit.Panel(tile, "Disc", clear ? UiKit.Hex("2A84E6") : Club.Ink, new Vector2(0, 1), new Vector2(0, 1), new Vector2(50, -50), new Vector2(64, 64));
-                disc.sprite = UiKit.Circle; disc.type = Image.Type.Simple; disc.raycastTarget = false; disc.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-                Icons.Place(disc.transform, h.Icon, clear ? Color.white : Club.Sun, new Vector2(0.5f, 0.5f), Vector2.zero, 38);
-                var ht = Club.Words(tile, "Title", h.Title.ToUpperInvariant(), Club.Caps, 22, Club.Muted, TextAnchor.MiddleLeft);
-                ht.rectTransform.anchorMin = new Vector2(0, 1); ht.rectTransform.anchorMax = new Vector2(1, 1); ht.rectTransform.pivot = new Vector2(0, 0.5f);
-                ht.rectTransform.anchoredPosition = new Vector2(92, -50); ht.rectTransform.sizeDelta = new Vector2(-104, 56);
-                if (clear) { ht.font = UiKit.Display; ht.color = Color.white; GlassKit.Outline(ht); }
-                Icons.Fit(ht, 15, 22);
-                var hv = Club.Words(tile, "Value", h.Value, Club.Title, 50, Club.Ink, TextAnchor.MiddleCenter);
-                hv.rectTransform.anchorMin = new Vector2(0, 0); hv.rectTransform.anchorMax = new Vector2(1, 0); hv.rectTransform.pivot = new Vector2(0.5f, 0);
-                hv.rectTransform.anchoredPosition = new Vector2(0, 14); hv.rectTransform.sizeDelta = new Vector2(-20, 66);
-                if (clear) { hv.font = UiKit.Display; hv.color = GlassKit.Gold; GlassKit.Outline(hv); }
-                Icons.Fit(hv, 26, 50);
+                var totals = BrandUi.Box(sheet, "Total", Inset, y, Inner, 62);
+                Club.Paint(totals, "Fill", Color.Lerp(skin.Cream, skin.Frame, .55f), 18);
+                TextAt(totals, "Strokes", $"{total} strokes", 20, 0, Inner / 2, 62, 38, BrandUi.ExtraBold, skin.Ink);
+                TextAt(totals, "To par", GolfArcade.Course.Scorecard.FormatToPar(toPar), Inner / 2, 0,
+                    Inner / 2 - 20, 62, 38, BrandUi.ExtraBold, skin.Ink, TextAnchor.MiddleRight);
+                y += 78;
             }
-            int rows = (highlights.Length + 2) / 3;
-            y -= rows * tileH + Mathf.Max(0, rows - 1) * tileGap + 40;
 
-            // the way on
-            HoldButton Button(string name, string text, Club.Style style, float size, float x, float w, string art)
+            if (highlights != null && highlights.Length > 0)
             {
-                var b = Club.Button(f, name, text, style, size, null, art);
-                FocusItem.Mark(b, style == Club.Style.Primary);
-                if (GlassKit.ClearStyle) ClearButton(b, style);
-                var rt = (RectTransform)b.transform;
-                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1); rt.pivot = new Vector2(0.5f, 1);
-                rt.anchoredPosition = new Vector2(x, y); rt.sizeDelta = new Vector2(w, 140);
-                return b;
+                const float gap = 12, height = 100;
+                int columns = Math.Min(3, highlights.Length);
+                float width = (Inner - (columns - 1) * gap) / columns;
+                for (int i = 0; i < highlights.Length; i++)
+                {
+                    var item = highlights[i];
+                    var tile = BrandUi.Box(sheet, "Highlight " + i, Inset + i % columns * (width + gap), y + i / columns * (height + gap), width, height);
+                    Club.Paint(tile, "Fill", Color.Lerp(skin.Cream, skin.Top, .09f), 18);
+                    Icons.Place(tile, item.Icon, skin.Ink, new Vector2(0, .5f), new Vector2(38, 0), 34);
+                    TextAt(tile, "Label", item.Title.ToUpperInvariant(), 68, 7, width - 78, 36, 24, BrandUi.SemiBold, skin.Ink);
+                    TextAt(tile, "Value", item.Value, 68, 40, width - 78, 52, 37, BrandUi.ExtraBold, skin.Ink);
+                }
+                y += ((highlights.Length + columns - 1) / columns) * (height + gap);
             }
-            float bw = (inner - 24) / 2f;
             if (nextHole)
             {
-                NextHole = Button("Next hole", "Next hole", Club.Style.Primary, 28, 0, inner, "play");
-                y -= 140 + 34;
-                PlayAgain = Button("Play again", againLabel, Club.Style.Secondary, 20, -bw / 2 - 12, bw, null);
+                NextHole = Button("Next hole", "Next hole", Inset, Inner, true);
+                y += 84;
             }
-            else PlayAgain = Button("Play again", againLabel, Club.Style.Primary, 22, -bw / 2 - 12, bw, null);
-            Menu = Button("Main menu", "Main menu", Club.Style.Quiet, 20, bw / 2 + 12, bw, null);
-            y -= 140 + 30;
-            card.sizeDelta = new Vector2(W, -y);
+            if (showRoundActions)
+            {
+                float half = (Inner - 14) / 2;
+                PlayAgain = Button("Play again", againLabel ?? "Play again", Inset, half, !nextHole);
+                Menu = Button("Main menu", "Main menu", Inset + half + 14, half, false);
+                y += 84;
+            }
+            fit.sizeDelta = new Vector2(Width, y + Inset);
+            fit.gameObject.AddComponent<RoundCardFit>().Apply();
+            Club.Enter(sheet, 0);
 
-            // as small as a short screen needs
-            float room = parent is RectTransform area && area.rect.height > 0 ? area.rect.height - 60 : -y;
-            card.localScale = Vector3.one * Mathf.Min(1f, room / -y);
+            HoldButton Button(string name, string label, float x, float w, bool primary)
+            {
+                const float height = 70;
+                var slot = BrandUi.Box(sheet, name + " slot", x, y, w, height);
+                var button = skin.Action(slot, name, primary, height, out var face);
+                ((RectTransform)button.transform).sizeDelta = new Vector2(w, height);
+                TextAt(face, "Title", label, 16, 0, w - 32, height, 38, BrandUi.ExtraBoldItalic, skin.Ink, TextAnchor.MiddleCenter);
+                FocusItem.Mark(button, primary);
+                return button;
+            }
         }
 
-        /// The clear style's button: the way on is a gold slab with dark lettering, the others blue with white outlined lettering,
-        /// all in the one face (Rubik ExtraBold) like every other word in the round.
-        static void ClearButton(HoldButton b, Club.Style style)
+        static void DrawTable(Transform sheet, MapSkin skin, float y, int from, int count, int[] holes, int[] pars, Row[] players)
         {
-            bool gold = style == Club.Style.Primary;
-            var face = gold ? GlassKit.Gold : UiKit.Hex("2A84E6"); var baseColor = gold ? UiKit.Hex("C99A1C") : UiKit.Hex("1557B8");
-            b.Fill.color = face; b.RestColor = face; b.PressedColor = face;
-            var bas = b.transform.Find("Base"); if (bas) bas.GetComponent<Image>().color = baseColor;
-            foreach (var t in b.GetComponentsInChildren<Text>(true))
+            const float nameW = 228, headH = 46, parH = 52, rowH = 58;
+            float cellW = (Inner - nameW) / count;
+            var table = BrandUi.Box(sheet, "Hole scores", Inset, y, Inner, headH + parH + players.Length * rowH);
+            Club.Paint(table, "Paper", Color.Lerp(skin.Cream, Color.white, .45f), 19);
+            var headings = BrandUi.Box(table, "Column headings", 0, 0, Inner, headH);
+            Club.Paint(headings, "Tint", Color.Lerp(skin.Cream, skin.Top, .17f), 16);
+            TextAt(headings, "Hole", "HOLE", 22, 0, nameW - 22, headH, 25, BrandUi.SemiBold, skin.Ink);
+            TextAt(table, "Par", "PAR", 22, headH, nameW - 22, parH, 25, BrandUi.SemiBold, skin.Ink);
+            for (int c = 0; c < count; c++)
             {
-                t.font = UiKit.Display;
-                if (gold) t.color = ThemeService.Current.buttonText;
-                else { t.color = Color.white; GlassKit.Outline(t); }
+                float x = nameW + c * cellW;
+                Cell(headings, holes[from + c].ToString(), x, 0, headH, 26, BrandUi.SemiBold);
+                Cell(table, pars[from + c].ToString(), x, headH, parH, 29, BrandUi.Medium);
             }
+            for (int r = 0; r < players.Length; r++)
+            {
+                var player = players[r];
+                var row = BrandUi.Box(table, "Player " + r, 0, headH + parH + r * rowH, Inner, rowH);
+                if (r % 2 == 0) Club.Paint(row, "Tint", Color.Lerp(skin.Cream, skin.Top, .08f), 12);
+                var mark = BrandUi.Box(row, "Player color", 14, 14, 7, 30);
+                Club.Paint(mark, "Color", player.Color, 4);
+                TextAt(row, "Player", player.Name, 32, 0, nameW - 40, rowH, 34, BrandUi.SemiBold, skin.Ink);
+                for (int c = 0; c < count; c++)
+                {
+                    int i = from + c;
+                    float x = nameW + c * cellW;
+                    string value = "–";
+                    if (player.Cells != null)
+                    {
+                        if (i < player.Cells.Length) value = player.Cells[i] ?? "–";
+                    }
+                    else if (player.Strokes != null && i < player.Strokes.Length && player.Strokes[i] is int n)
+                    {
+                        int delta = n - pars[i];
+                        float badge = Mathf.Min(cellW - 10, 44);
+                        if (delta != 0)
+                        {
+                            var chip = BrandUi.Box(row, "To par marker", x + (cellW - badge) / 2, 8, badge, 42);
+                            Club.Paint(chip, "Tint", delta < 0 ? Color.Lerp(skin.Cream, skin.Accent, .48f) : UiKit.Hex("FFD2BF"), delta < 0 ? 21 : 11);
+                        }
+                        value = n.ToString();
+                    }
+                    Cell(row, value, x, 0, rowH, 33, BrandUi.ExtraBold);
+                }
+            }
+
+            void Cell(Transform parent, string value, float x, float top, float height, int size, Font font) =>
+                TextAt(parent, "Cell", value, x + 3, top, cellW - 6, height, size, font, skin.Ink, TextAnchor.MiddleCenter);
+        }
+
+        static Text TextAt(Transform root, string name, string text, float x, float y, float w, float h, int size, Font font,
+            Color color, TextAnchor align = TextAnchor.MiddleLeft)
+        {
+            var label = Club.Words(BrandUi.Box(root, name, x, y, w, h), "Text", text, font, size, color, align);
+            Icons.Fit(label, Mathf.Min(15, size), size);
+            return label;
         }
 
         public static string ToParWords(int toPar) => toPar == 0 ? "Even par" : toPar < 0 ? $"{-toPar} under par" : $"{toPar} over par";
+        public void Destroy()
+        {
+            if (!Root) return;
+            Root.gameObject.SetActive(false);
+            UnityEngine.Object.Destroy(Root.gameObject);
+        }
+    }
 
-        public void Destroy() { if (Root) UnityEngine.Object.Destroy(Root.gameObject); }
+    sealed class RoundCardFit : MonoBehaviour
+    {
+        Canvas canvas;
+        void LateUpdate() => Apply();
+
+        internal void Apply()
+        {
+            var content = (RectTransform)transform;
+            var area = (RectTransform)content.parent;
+            var size = area.rect.size;
+            if (OffscreenSize.Override is Vector2Int capture)
+            {
+                if (!canvas) canvas = GetComponentInParent<Canvas>();
+                if (canvas) size = (Vector2)capture / Mathf.Max(.1f, canvas.scaleFactor);
+            }
+            if (size.x <= 0 || size.y <= 0) return;
+            // Handheld has its own SwiftUI action at the bottom and a clear lane for the unlock at the top.
+            bool portrait = size.x < size.y;
+            bool handheld = Hud.ReservedBottom > 0 && portrait;
+            float margin = handheld ? 166 : portrait ? 36 : size.y * .22f;
+            float width = portrait ? size.x - 52 : size.x * .64f;
+            float scale = Mathf.Clamp(Mathf.Min(width / content.rect.width,
+                (size.y - 2 * margin) / content.rect.height), .1f, 2f);
+            content.localScale = Vector3.one * scale;
+        }
     }
 
     /// A card arriving: in from a little under its size with an overshoot, over a quarter of a

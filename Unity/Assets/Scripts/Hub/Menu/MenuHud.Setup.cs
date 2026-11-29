@@ -452,8 +452,9 @@ namespace GolfArcade.Hub.Menu
             if (setupMode != "bay-bowling-pass") setupMode = "bay-golf-pass";
             setupSport = setupMode == "bay-bowling-pass" ? "bowling" : "golf";
             ResetSetup();
-            Send("menuSet", "players|" + players);
+            // (the setup first, then its count: the phone files a change under the setup that is open, MenuSetup.set)
             Send("menuSetup", setupMode);
+            Send("menuSet", "players|" + players);
             Go(Setup);
         }
     }

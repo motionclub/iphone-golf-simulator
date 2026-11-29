@@ -20,7 +20,7 @@ namespace GolfArcade.Game
         /// Who a figure looks like: the player's comes from GolferStyle; a spectator has its own.
         public struct Look
         {
-            public string ModelPath, HairMesh;
+            public string ModelPath, HairMesh, ClubSkin, AccessorySkin;
             public Color Skin, Hair;
             /// The polo and the trousers, where they differ from the studio's golf kit (teal and
             /// sand); null keeps the kit.
@@ -29,7 +29,7 @@ namespace GolfArcade.Game
             public HeroLook? Hero;
             public static Look Player => new()
             {
-                ModelPath = GolferStyle.ModelPath, HairMesh = GolferStyle.HairMesh,
+                ModelPath = GolferStyle.ModelPath, HairMesh = GolferStyle.HairMesh, ClubSkin = PartyCosmetics.ClubSkin, AccessorySkin = PartyCosmetics.AccessorySkin,
                 Skin = GolferStyle.SkinColor, Hair = GolferStyle.HairColor,
                 Shirt = GolferStyle.ShirtColor, Trousers = GolferStyle.TrousersColor,
                 Hero = GolferStyle.UseHero ? GolferStyle.Hero : null,
@@ -374,9 +374,10 @@ namespace GolfArcade.Game
             var json = Resources.Load<TextAsset>(path + "_clips");
             if (json)
                 foreach (var info in JsonUtility.FromJson<ClipSet>(json.text).clips) landmarks[info.name] = info;
-            heroFigure = HeroGolfer.Build(transform, look.Hero.Value);
+            heroFigure = HeroGolfer.Build(transform, look.Hero.Value, look.ClubSkin);
             if (heroFigure == null) { Debug.LogWarning($"{path} is not in the build"); return false; }
             var model = modelGo = heroFigure.Root;
+            GolfArcade.Tennis.HeroAccessories.For(model.GetComponent<GolfArcade.Tennis.MatchHeroLook>())?.SetFinish(look.AccessorySkin);
             model.transform.localPosition = Vector3.zero;
             baseRot = Quaternion.Euler(0, HeroYaw, 0);
             model.transform.localRotation = baseRot;
@@ -537,6 +538,7 @@ namespace GolfArcade.Game
         void Evaluate()
         {
             graph.Evaluate();
+            GolfArcade.Tennis.HeroFingerRig.Apply(heroLook);   // NATURAL FINGERS 11-23: her finger joints (the clips key the old ones)
             poseTransition?.Apply();
             if (phase == 4 && (clipName == "Wave" || clipName == "Intro_Wave")) poseSafety?.RelaxWaveWrist();
             if (phase != 4)
@@ -562,7 +564,12 @@ namespace GolfArcade.Game
                 GolfArcade.Tennis.HeroGripPolish.ApplyGrip(heroFigure.Root.GetComponent<GolfArcade.Tennis.MatchHeroLook>());
             // EMPTY HANDS 2026-11-12: with no club in the hands (an emote, walk / run, the idle after an emote, a spectator) the clip's
             // racket-grip fingers and wrist give way to a relaxed hand (a fist the clip makes stays a fist). See HeroHands.
-            if (heroFigure != null && !ClubShown()) GolfArcade.Tennis.HeroHands.Empty(heroFigure.Root.GetComponent<GolfArcade.Tennis.MatchHeroLook>(), 1f);
+            // EVERYDAY 11-23 (audit B5): eased over the arms' own crossfade (.25 s) instead of switched with the club's visibility, so the hands
+            // no longer snap from relaxed to the grip (or back) in one frame when the club appears at the next lie or leaves for an emote
+            float wantEmpty = ClubShown() ? 0 : 1;
+            if (!Application.isPlaying || Time.deltaTime <= 0) emptyHands = wantEmpty;
+            else if (Time.frameCount != emptyFrame) { emptyHands = Mathf.MoveTowards(emptyHands, wantEmpty, Time.deltaTime / .25f); emptyFrame = Time.frameCount; }   // (Evaluate runs twice a frame)
+            if (heroFigure != null && emptyHands > .001f) GolfArcade.Tennis.HeroHands.Empty(heroFigure.Root.GetComponent<GolfArcade.Tennis.MatchHeroLook>(), Mathf.SmoothStep(0, 1, emptyHands));
             if (phase != 4) swingClearance?.SeparateHands();
             poseSafety?.Apply(phase != 4);
             // Grip separation and wrist safety can choose the swing's raised elbow plane.
@@ -954,6 +961,7 @@ namespace GolfArcade.Game
 
         /// A club mesh is showing (in the hands): only then do the hands grip.
         bool ClubShown() { foreach (var c in clubMeshes.Values) if (c && c.activeSelf) return true; return false; }
+        float emptyHands = 1; int emptyFrame = -1;   // EVERYDAY 11-23: HeroHands' share (1 = relaxed, no club), eased
         public bool Perform(string move, float startAt = 0f, bool loop = true)
         {
             if (!hasModel || !clips.TryGetValue(move, out var c)) return false;
@@ -1004,7 +1012,17 @@ namespace GolfArcade.Game
                 if (!smr) continue;
                 var grip = System.Array.Find(modelGo.GetComponentsInChildren<Transform>(true), t => t.name == "Club");
                 var baked = new Mesh();
-                smr.BakeMesh(baked, false);
+                // Contact/clearance follows the original club even when a balloon or bat is drawn.
+                // The cosmetic silhouette must never retune the authored swing arc or grip target.
+                var visualMesh = smr.sharedMesh; var visualBones = smr.bones;
+                var reference = heroFigure != null && heroFigure.EquipmentSkin != "standard" ? PartyCosmetics.ContactReference(heroFemale, smr.name) : null;
+                try {
+                    if (reference) {
+                        smr.sharedMesh = reference.sharedMesh;
+                        smr.bones = System.Array.ConvertAll(reference.bones, bone => heroFigure.Bones[bone.name]);
+                    }
+                    smr.BakeMesh(baked, false);
+                } finally { smr.sharedMesh = visualMesh; smr.bones = visualBones; }
                 var origin = grip ? smr.transform.InverseTransformPoint(grip.position) : Vector3.zero;
                 Vector3 far = Vector3.zero; float best = -1;
                 foreach (var v in baked.vertices) { float d = (v - origin).sqrMagnitude; if (d > best) { best = d; far = v; } }

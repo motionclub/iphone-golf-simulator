@@ -738,6 +738,7 @@ struct OnlineGameCenterSheet: UIViewControllerRepresentable {
 struct MultiplayerMatchOverlay: View {
     var menu = TennisMenu.shared
     var compact = true
+    var showsLeave = true
     private var service: MultiplayerService { menu.online.service }
     /// What the other players are doing that this player is waiting on, if anything.
     private func notice(for p: MultiplayerParticipant, in lobby: MultiplayerLobby) -> String? {
@@ -757,18 +758,41 @@ struct MultiplayerMatchOverlay: View {
     }
     var body: some View {
         if let lobby = service.lobby, [.loading,.calibrating,.playing,.interrupted].contains(lobby.phase) {
-            VStack(alignment:.leading,spacing:8) {
-                // (tennis setup is drawn on the TV by TennisSetupTVView, in its own window: SportsDisplays.showTennisSetupOnTV)
-                HStack {
-                    if service.localSeat < 0 { IslandNotice(text:"Watching",compact:compact) }
-                    Spacer()
-                    IslandLobbyRow(title:"Leave",icon:"arrow.left",id:"net-leave",menu:menu,compact:compact).frame(width:compact ? 150 : 190)
+            let notices = lobby.participants.filter { notice(for: $0, in: lobby) != nil }
+            let spectator = service.localSeat < 0
+            if showsLeave || spectator || !notices.isEmpty || service.lastError != nil {
+                VStack(alignment:.leading,spacing:8) {
+                    // (tennis setup is drawn on the TV by TennisSetupTVView, in its own window: SportsDisplays.showTennisSetupOnTV)
+                    if showsLeave || spectator {
+                        HStack {
+                            if spectator {
+                                Text("Watching").font(MapFont.semi(15)).foregroundStyle(MapSkin.current.cream)
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .background(MapSkin.current.ink, in: Capsule())
+                            }
+                            Spacer()
+                            if showsLeave {
+                                IslandLobbyRow(title:"Leave",icon:"arrow.left",id:"net-leave",menu:menu,compact:compact).frame(width:compact ? 150 : 190)
+                            }
+                        }
+                    }
+                    ForEach(notices, id: \.id) { p in
+                        if let message = notice(for: p, in: lobby) {
+                            MapStatusCard(skin: .current, title: message) {
+                                let icon = p.status == .gone ? "person.fill.xmark" : p.connected ? "pause.fill" : "wifi.exclamationmark"
+                                Image(systemName: icon).font(.system(size: 14, weight: .semibold))
+                            }
+                        }
+                    }
+                    if let error = service.lastError {
+                        MapStatusCard(skin: .current, title: error) {
+                            Image(systemName: "exclamationmark").font(.system(size: 14, weight: .semibold))
+                        }
+                    }
                 }
-                ForEach(lobby.participants.filter { notice(for:$0,in:lobby) != nil },id:\.id) { p in
-                    IslandNotice(text:notice(for:p,in:lobby) ?? "",compact:compact)
-                }
-                if let error = service.lastError { IslandNotice(text:error,compact:compact) }
-            }.padding(compact ? 12 : 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(compact ? 12 : 24)
+            }
         }
     }
 }

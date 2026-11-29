@@ -300,9 +300,8 @@ namespace GolfArcade.UI
             minimapHolder.localScale = Vector3.one * s;
             meterRect.localScale = Vector3.one * held;
             faceDial.transform.localScale = Vector3.one * held;
-            // (the clear style draws its words straight on the picture, so they are bigger than the badges they replace)
-            strikePopup.Size = held * (GlassKit.ClearStyle ? 1.5f : 1f);
-            landingBadge.Size = Mathf.Lerp(1f, s, 0.5f) * (GlassKit.ClearStyle ? 1.4f : 1f);
+            strikePopup.Size = held;
+            landingBadge.Size = Mathf.Lerp(1f, s, 0.5f);
             bannerGroup.transform.localScale = Vector3.one * held;
             foreach (var b in new[] { AimLeft, AimRight, ClubUp, ClubDown, SwingHold }) b.transform.localScale = Vector3.one * held;
         }
@@ -339,14 +338,16 @@ namespace GolfArcade.UI
         /// The card after a hole or the round (option A): `title` over it, `headline` on its
         /// ribbon (null: the round against par), the round's stats in tiles, and NEXT HOLE when
         /// `nextHole`.
-        public void ShowScorecard(GolfArcade.Course.Scorecard card, string title, string headline, RoundCard.Highlight[] highlights, bool nextHole, RoundCard.Row[] players = null, string againLabel = null, bool showTotal = true)
+        public void ShowScorecard(GolfArcade.Course.Scorecard card, string title, string headline, RoundCard.Highlight[] highlights, bool nextHole, RoundCard.Row[] players = null, string againLabel = null, bool showTotal = true, bool showRoundActions = true)
         {
             HideScorecard();
             var holes = card.Course.Holes;
             var numbers = new int[holes.Length]; var pars = new int[holes.Length]; var strokes = new int?[holes.Length];
             for (int i = 0; i < holes.Length; i++) { numbers[i] = holes[i].PlayNumber; pars[i] = holes[i].Par; strokes[i] = card.StrokesOn(i); }
-            roundCard = new RoundCard(safeArea, title, headline, numbers, pars, strokes, card.Total, card.ToPar, highlights, nextHole, players, againLabel, showTotal);
+            var skin = card.Course.Key == GolfArcade.Game.DailyHoleInOne.CourseKey ? Skin : MapSkin.Golf(card.Course.Key);
+            roundCard = new RoundCard(safeArea, title, headline, numbers, pars, strokes, card.Total, card.ToPar, highlights, nextHole, players, againLabel, showTotal, skin, showRoundActions);
             roundCard.Root.SetAsLastSibling();
+            if (unlockToast && unlockToast.gameObject.activeSelf) unlockToast.transform.SetAsLastSibling();
             PlayAgain = roundCard.PlayAgain; RoundMenu = roundCard.Menu; NextHole = roundCard.NextHole;
         }
 
@@ -975,7 +976,17 @@ namespace GolfArcade.UI
 
         /// The hole, for the controller sheet (the scoreboard has it on the phone HUD).
         /// The shot HUD in a course's colours and pieces (UI OVERHAUL 11-15).
-        public void ApplyMapSkin(MapSkin skin) { if (simple) simple.ApplySkin(skin); }
+        public MapSkin Skin { get; private set; } = MapSkin.Golf(null);
+        public void ApplyMapSkin(MapSkin skin)
+        {
+            Skin = skin;
+            if (simple) simple.ApplySkin(skin);
+            strikePopup.ApplySkin(skin);
+            landingBadge.ApplySkin(skin);
+            if (noticeFace) skin.DressCard(noticeFace);
+            if (noticeText) noticeText.color = skin.Cream;
+            if (unlockToast) unlockToast.ApplySkin(skin);
+        }
         public void SetHole(int number, int par, double yards, string picture = null, string name = null)
         {
             lastHole = (number, par, yards, name);
@@ -1116,6 +1127,7 @@ namespace GolfArcade.UI
         public bool BadgeShowing => landingBadge && landingBadge.gameObject.activeSelf;
 
         RectTransform noticePill;
+        Image noticeFace;
         Text noticeText;
         float noticeUntil;
 
@@ -1126,13 +1138,15 @@ namespace GolfArcade.UI
             if (string.IsNullOrEmpty(text)) { if (noticePill) noticePill.gameObject.SetActive(false); return; }
             if (!noticePill)
             {
-                noticePill = UiKit.Pill(safeArea, "Notice", UiKit.ArcadeBlueDeep, new Vector2(0.5f, 1), new Vector2(0, -330), new Vector2(820, 84), out var fill, 4f);
-                noticeText = UiKit.Label(fill.transform, "Text", 32, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, UiKit.Display, false);
-                noticeText.rectTransform.offsetMin = new Vector2(24, 0); noticeText.rectTransform.offsetMax = new Vector2(-24, 0);
-                noticeText.color = Color.white;
+                var top = new Vector2(.5f, 1);
+                noticePill = Club.Box(safeArea, "Notice", top, top, top, new Vector2(0, -368), new Vector2(720, 70));
+                noticeFace = Skin.CardSurface(noticePill, "Notice surface", 34);
+                noticeText = Club.Words(noticeFace.transform, "Text", "", MotionSports.Brand.BrandUi.SemiBold, 32, Skin.Cream, TextAnchor.MiddleCenter);
+                noticeText.rectTransform.offsetMin = new Vector2(24, 0);
+                noticeText.rectTransform.offsetMax = new Vector2(-24, 0);
                 Icons.Fit(noticeText, 18, 32);
-                foreach (var g in noticePill.GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
             }
+            noticePill.sizeDelta = new Vector2(Mathf.Clamp(safeArea.rect.width - 48, 320, 720), 70);
             noticeText.text = text.ToUpperInvariant();
             noticePill.gameObject.SetActive(true);
             noticePill.SetAsLastSibling();
@@ -1148,6 +1162,7 @@ namespace GolfArcade.UI
         public void ShowUnlocks(System.Collections.Generic.IEnumerable<(string who, Profile.Reward reward)> rewards)
         {
             if (!unlockToast) unlockToast = UnlockToast.Create(safeArea);
+            unlockToast.ApplySkin(Skin);
             unlockToast.Announce(rewards);
         }
         /// The reward on show, for the tests.
@@ -1156,7 +1171,15 @@ namespace GolfArcade.UI
         TwistReveal twistReveal;
         Callout callout;
         /// The round's twists dealt, card by card (UI/RoundEventsHud.cs): over the first hole's opening.
-        public TwistReveal TwistReveal => twistReveal ? twistReveal : twistReveal = TwistReveal.Create(safeArea);
+        public TwistReveal TwistReveal
+        {
+            get
+            {
+                if (!twistReveal) twistReveal = TwistReveal.Create(safeArea);
+                twistReveal.Skin = Skin;
+                return twistReveal;
+            }
+        }
         public void HideTwists() { if (twistReveal) twistReveal.Hide(); }
 
         /// The weather turning or the wind gusting before a shot, stamped like a landing: `word` on
@@ -1171,7 +1194,7 @@ namespace GolfArcade.UI
         public void ShowCallout(string word, Color color)
         {
             if (!callout) callout = Callout.Create(safeArea);
-            callout.Show(word, color);
+            callout.Show(word, color, Skin);
         }
 
         /// The round's conditions in the HUD's corner: today's weather and the twists.

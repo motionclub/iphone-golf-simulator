@@ -3,6 +3,23 @@ import SwiftUI
 /// The app's root. The phone is always a controller: with no match on it drives the menu (on the TV, or on the phone's own screen
 /// with no TV), and during a match it is the racket or the golf controller. Nothing else takes the phone's screen: no lobby
 /// screens, no old menus, no Game Center sheets.
+/// 11-24: the phone's loading screen upright, or the TV's layout scaled to fit when the phone is sideways (no TV: loading is landscape only).
+struct SidewaysAwareLoading: View {
+    let menu: TennisMenu
+    var body: some View {
+        GeometryReader { g in
+            if g.size.height >= g.size.width { LoadingScreen(menu: menu, compact: true) }
+            else {
+                ZStack {
+                    Club.lagoonDeep
+                    LoadingScreen(menu: menu, compact: false).frame(width: 1280, height: 720)
+                        .scaleEffect(min(g.size.width / 1280, g.size.height / 720))
+                }.frame(width: g.size.width, height: g.size.height)
+            }
+        }.ignoresSafeArea()
+    }
+}
+
 struct SportsHome: View {
     @State private var session = SportsSession.shared
     @State private var menu = TennisMenu.shared
@@ -15,6 +32,12 @@ struct SportsHome: View {
     /// Exit Game in an online match: Leave game or Leave party, with what each does (never one tap that ends a friend's game).
     @State private var leavingOnline = false
     @Environment(\.scenePhase) private var scenePhase
+    private var showsExitBar: Bool {
+        session.active && session.sport != "golf" && !(session.phonePlay && session.loading.finished)
+    }
+    private var showsOnlineMatchOverlay: Bool {
+        session.active && session.multiplayerMatchID != nil && !session.showsOnlineTennisSetup && hub.matchOver == nil && session.loading.finished
+    }
     // (the screen on its own: one long chain inside body is too much for the type checker in Xcode 26.2)
     @ViewBuilder private var screen: some View {
         // hosting tennis for a friend's phone nearby (the menu's "Tennis with a friend nearby"), over any menu
@@ -26,7 +49,7 @@ struct SportsHome: View {
         // an online match is over: its result is on the TV, the phone takes everyone back to the Plaza
         else if session.multiplayerMatchID != nil && hub.matchOver != nil { HubMatchOverPanel(hub: hub) }
         else if session.showsOnlineTennisSetup { TennisRacketController(session: session) }
-        else if session.active && (!session.loading.finished || (session.sport == "golf" && !session.ready)) { LoadingScreen(menu: menu, compact: true) }
+        else if session.active && (!session.loading.finished || (session.sport == "golf" && !session.ready)) { SidewaysAwareLoading(menu: menu) }
         else if session.active && session.castScreen { CastScreenOverlay(session: session) }
         // the end of the game, stepped from here while the TV shows it (tennis; golf and bowling with a TV)
         else if session.active && (session.finishedMatch != nil || (session.postGameStage != nil && session.postGameBoard != nil)) {
@@ -64,8 +87,19 @@ struct SportsHome: View {
         .overlay(alignment: .top) {
             if session.active && session.multiplayerCasting && !session.castScreen && hub.partyService.screenAway { CastScreenAwayBanner().padding(.horizontal, 14).padding(.top, 58) }
         }
+        // the TV is what holds the picture back (its Wi-Fi, a TV slow to take AirPlay, a warm phone): one tip, once per TV (TVLinkMonitor)
+        .overlay(alignment: .top) {
+            if session.displayConnected, let tip = TVLinkMonitor.shared.tip { TVLinkTipBanner(tip: tip).padding(.horizontal, 14).padding(.top, 58) }
+        }
         // a friend's phone nearby is hosting tennis: "Join <name>'s tennis game?", one tap joins (over any menu; never in a match)
         .overlay(alignment: .top) { if !session.active { HubNearbyBanner(hub: hub).padding(.horizontal, 14).padding(.top, 58) } }
+        // two phones: the host picks which phone is the screen (no TV; a TV is the screen otherwise)
+        .overlay(alignment: .bottom) {
+            if !session.active, !session.displayConnected, let sport = hub.localPlaySport, MultiplayerLobby.castSports.contains(sport),
+               !hub.localPlayFriends.isEmpty || hub.screenChoice == .thisPhone {
+                TwoPhoneScreenPicker(hub: hub).padding(.bottom, 18)
+            }
+        }
         .task { while !Task.isCancelled { hub.nearbyTick(); try? await Task.sleep(for: .milliseconds(250)) } }
         .sheet(isPresented: $partyUI.settingsOpen) { PartySettingsView(dismiss: { partyUI.settingsOpen = false }).presentationDetents([.large]) }
         .onOpenURL { clubHub.open(url: $0) }
@@ -84,7 +118,9 @@ struct SportsHome: View {
             // for the host and starts the guest's 15 s forfeit clock. Golf hides it for its own reasons.
             // (nor in handheld play: the deck is the bottom of the screen, level with the game above it)
             // (nor over the menu on a phone with no TV: it fills the screen; Feedback is in the Clubhouse)
-            if (!session.active && !hub.onPhone) || (session.active && session.sport != "golf" && session.multiplayerMatchID == nil && !session.phonePlay) { BetaFeedbackBar() }
+            // (11-26: nor while tennis sets up: on a small phone the hold card ran under it)
+            if (!session.active && !hub.onPhone) || (session.active && session.sport != "golf" && session.multiplayerMatchID == nil && !session.phonePlay
+                && !(session.sport == "tennis" && session.setupStage != .playing)) { BetaFeedbackBar() }
         }
         .simultaneousGesture(TapGesture().onEnded {
             guard session.active, session.loading.finished, !session.paused, session.multiplayerMatchID == nil else { return }
@@ -97,19 +133,27 @@ struct SportsHome: View {
         })
         .safeAreaInset(edge: .top) {
             // (handheld play has its pause on the deck, and nothing over the game)
-            if session.active && session.sport != "golf" && !(session.phonePlay && session.loading.finished) {
-                HStack {
-                    Text(session.displayConnected ? "Phone controller" : "Game controls")
-                    Spacer()
-                    Button("Exit Game") { if session.multiplayerMatchID != nil { leavingOnline = true } else { session.exitGame() } }.accessibilityIdentifier("controller-exit")
+            if showsExitBar {
+                VStack(spacing: 0) {
+                    IslandMenuBar {
+                        Text(session.displayConnected ? "Phone controller" : "Game controls")
+                        Spacer()
+                        Button {
+                            if session.multiplayerMatchID != nil { leavingOnline = true } else { session.exitGame() }
+                        } label: {
+                            Label("Exit Game", systemImage: "rectangle.portrait.and.arrow.right")
+                                .padding(.horizontal, 12).frame(minHeight: 44)
+                                .background(IslandUI.paper, in: Capsule())
+                                .overlay(Capsule().strokeBorder(IslandUI.ink.opacity(0.45), lineWidth: 1))
+                        }.buttonStyle(.plain).accessibilityIdentifier("controller-exit")
+                    }
+                    .confirmationDialog("Leave this game?", isPresented: $leavingOnline, titleVisibility: .visible) {
+                        Button("Leave game", role: .destructive) { session.exitGame() }
+                        if hub.inParty { Button("Leave party", role: .destructive) { hub.leaveParty() } }
+                        Button("Keep playing", role: .cancel) {}
+                    } message: { Text(hub.inParty ? "Leave game: \(hub.leaveGameLine)\nLeave party: \(hub.leavePartyLine)" : hub.leaveGameLine) }
+                    if showsOnlineMatchOverlay { MultiplayerMatchOverlay(showsLeave: false) }
                 }
-                .font(IslandUI.font(16, bold: true)).foregroundStyle(IslandUI.ink)
-                .padding(.horizontal, 20).frame(minHeight: 48).background(IslandUI.dark)
-                .confirmationDialog("Leave this game?", isPresented: $leavingOnline, titleVisibility: .visible) {
-                    Button("Leave game", role: .destructive) { session.exitGame() }
-                    if hub.inParty { Button("Leave party", role: .destructive) { hub.leaveParty() } }
-                    Button("Keep playing", role: .cancel) {}
-                } message: { Text(hub.inParty ? "Leave game: \(hub.leaveGameLine)\nLeave party: \(hub.leavePartyLine)" : hub.leaveGameLine) }
             }
         }
     }
@@ -119,7 +163,11 @@ struct SportsHome: View {
         .overlay(alignment: .bottom) {
             TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                 if session.loading.finished, !session.showsOnlineTennisSetup, session.loading.tipRemaining > 0, let tip = session.loading.tip {
-                    Text(tip).font(IslandUI.font(15, bold: true)).foregroundStyle(.white).padding(12).background(IslandUI.navy, in: Capsule()).handheldLift(session.phonePlay, base: 48)
+                    MapStatusCard(skin: .current, title: session.loading.tipTitle ?? "Tip", detail: tip) {
+                        Image(systemName: "lightbulb.fill").font(.system(size: 14, weight: .semibold))
+                    }
+                    .padding(.horizontal, 16)
+                    .handheldLift(session.phonePlay, base: 48)
                 }
             }
         }
@@ -131,7 +179,7 @@ struct SportsHome: View {
                         enabled: true, notice: "Your golfer does it on the tee.", identifier: "golf-intro-emote") { slot in
                             session.command("golfEmote", value: Double(slot), value2: Double(session.golfController.party?.turn ?? -1))
                         }
-                        .padding(16).background(IslandUI.navy.opacity(0.92), in: RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 16)
+                        .padding(16).mapPanel(.current, radius: 20).padding(.horizontal, 16)
                 }
                 // the flyover's skip; online it is skipped once everyone has asked (the intros themselves always play)
                 if session.active && session.loading.finished && !session.paused, let skip = session.introSkip,
@@ -147,7 +195,9 @@ struct SportsHome: View {
                 }
             }.handheldLift(session.phonePlay, base: 16)
         }
-        .overlay(alignment:.top) { if session.active && session.multiplayerMatchID != nil && !session.showsOnlineTennisSetup && hub.matchOver == nil && session.loading.finished { MultiplayerMatchOverlay() } }
+        .overlay(alignment: .top) {
+            if showsOnlineMatchOverlay && !showsExitBar { MultiplayerMatchOverlay() }
+        }
     }
 
     private var withWatches: some View {
@@ -299,7 +349,7 @@ struct SportsHome: View {
             session.pause(reason:"App inactive — return to the controller and tap Ready")
         }
         // UIKit notifications forward Unity's lifecycle once, at the actual boundary.
-        hub.setForeground(phase == .active)
+        hub.setForeground(phase == .active, leaving: phase == .background)
     }
 }
 
@@ -345,26 +395,32 @@ struct SportsHome: View {
 /// Shot statistics and reactions remain visible until the automatic handoff.
 struct GolfShotResultControls: View {
     @Bindable var session: SportsSession
+    private var skin: MapSkin { .current }
     var body: some View {
         if let party=session.golfController.party {
             VStack(spacing:12) {
-                Text(party.outcome).font(Club.ui(22,900)).foregroundStyle(.white)
+                Text(party.outcome).font(MapFont.bold(24)).foregroundStyle(skin.cream)
                 HStack {
                     stat("CARRY",party.carry); stat("ROLL",party.roll); stat("TOTAL",party.total)
                 }
-                Text("Next player in \(Int(ceil(party.resultSeconds)))").font(Club.ui(16,700)).monospacedDigit().foregroundStyle(.white)
-                ProgressView(value:max(0,min(1,party.resultSeconds/3))).tint(IslandUI.lime)
+                Text("Next player in \(Int(ceil(party.resultSeconds)))").font(MapFont.semi(16)).monospacedDigit().foregroundStyle(skin.cream)
+                ProgressView(value:max(0,min(1,party.resultSeconds/3))).tint(skin.glow)
             }.accessibilityIdentifier("golf-party-shot-result")
         } else {
-            EquippedEmoteControls(title:"YOUR SHOT · EMOTE",ids:session.matchEmotes,
+            EquippedEmoteControls(title:"Your shot",ids:session.matchEmotes,
                 enabled:!session.paused && session.golfPhase == "Result",notice:"Next shot starts automatically.",identifier:"golf-emote") {
                     session.command("golfEmote",value:Double($0))
                 }
         }
     }
     private func stat(_ title:String,_ yards:Double) -> some View {
-        VStack { Text(title).font(Club.ui(11,700)); Text("\(Int((yards * (session.golfController.party?.putt == true ? 3 : 1)).rounded())) \(session.golfController.party?.putt == true ? "ft" : "yd")").font(Club.ui(22,900)).monospacedDigit() }
-            .frame(maxWidth:.infinity).foregroundStyle(.white)
+        VStack(spacing: 2) {
+            Text(title).font(MapFont.semi(11))
+            Text("\(Int((yards * (session.golfController.party?.putt == true ? 3 : 1)).rounded())) \(session.golfController.party?.putt == true ? "ft" : "yd")")
+                .font(MapFont.bold(21)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .padding(.vertical, 8).frame(maxWidth: .infinity)
+        .foregroundStyle(skin.ink).background(skin.cream, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -381,21 +437,22 @@ struct GolfPartyEmoteControls: View {
     @Bindable var session: SportsSession
     let party: GolfControllerReading.Party
     @State private var selectedSeat: Int = -1
+    private var skin: MapSkin { .current }
     private var localPlayers: [GolfControllerReading.PartyPlayer] { party.players.filter(\.controlled) }
     private var selected: GolfControllerReading.PartyPlayer? {
         localPlayers.first { $0.seat == selectedSeat } ?? localPlayers.first { $0.seat == party.turn } ?? localPlayers.first
     }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            Text(party.phase == "result" ? "EVERYONE CAN REACT" : "\(party.player.uppercased())’S TURN")
-                .font(Club.ui(20,900)).foregroundStyle(.white)
+            Text(party.phase == "result" ? "Everyone can react" : "\(party.player)’s turn")
+                .font(MapFont.bold(24)).foregroundStyle(skin.cream)
             if party.shared {
-                Text(party.phase == "result" ? "Choose a player, then an emote." : "React as a guest while \(party.player) takes their shot.").font(Club.ui(14,600)).foregroundStyle(.white)
+                Text(party.phase == "result" ? "Choose a player, then an emote." : "React as a guest while \(party.player) takes their shot.").font(MapFont.semi(14)).foregroundStyle(skin.cream)
             }
             if localPlayers.count > 1 {
                 Picker("Emote as",selection:Binding(get:{selected?.seat ?? -1},set:{selectedSeat=$0})) {
                     ForEach(localPlayers) { player in Text(player.name).tag(player.seat) }
-                }.pickerStyle(.menu).tint(.white).accessibilityIdentifier("golf-emote-player")
+                }.pickerStyle(.menu).tint(skin.cream).accessibilityIdentifier("golf-emote-player")
             }
             if let selected {
                 EquippedEmoteControls(title:selected.name.uppercased(),ids:selected.emotes,

@@ -1,30 +1,36 @@
-import CallKit
+import AVFAudio
 import Foundation
 import Observation
 
-/// A FaceTime or phone call, or a voice app that uses the system call screen (Discord, WhatsApp, Messenger…). While one is on, the call
-/// already carries everyone's voice: party voice stays off so the two never fight over the microphone or echo each other, and the game's
-/// own sound keeps playing alongside the call (Unity's session mixes with other audio).
+/// A phone or FaceTime call, or a voice app that takes the call audio (Discord, WhatsApp, Messenger…). While one is on, the call already
+/// carries everyone's voice: party voice stays off so the two never fight over the microphone or echo each other, and it comes back by itself
+/// when the call ends.
+///
+/// 11-26 (Adnan: "remove callkit"; App Review raised CallKit on 11-07): no CallKit. A call interrupts the app's audio session, and iOS says
+/// so with AVAudioSession's interruption notice (began, then ended).
 @MainActor @Observable
-final class CallWatcher: NSObject, CXCallObserverDelegate {
+final class CallWatcher: NSObject {
     static let shared = CallWatcher()
     static let changed = Notification.Name("CallWatcher.changed")
-    @ObservationIgnored private let observer = CXCallObserver()
     private(set) var active = false
+    @ObservationIgnored private var observer: NSObjectProtocol?
     override init() {
         super.init()
-        observer.setDelegate(self, queue: .main)
-        active = Self.anyCall(observer.calls)
-    }
-    nonisolated func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
-        let on = Self.anyCall(callObserver.calls)
-        Task { @MainActor in
-            guard on != self.active else { return }
-            self.active = on
-            NotificationCenter.default.post(name: Self.changed, object: nil)
+        observer = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let began = Self.interruptionBegan(note.userInfo)
+            MainActor.assumeIsolated { self?.set(began) }
         }
     }
-    nonisolated static func anyCall(_ calls: [CXCall]) -> Bool { calls.contains { !$0.hasEnded } }
+    /// True when an interruption began, false when it ended, nil for a notice that cannot be read.
+    nonisolated static func interruptionBegan(_ info: [AnyHashable: Any]?) -> Bool? {
+        guard let raw = info?[AVAudioSessionInterruptionTypeKey] as? UInt, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return nil }
+        return type == .began
+    }
+    private func set(_ on: Bool?) {
+        guard let on, on != active else { return }
+        active = on
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+    }
 }
 
 /// The party's voice, wired up: the engine (microphone, codec, playback), the party channel it travels over, the safety gates that can

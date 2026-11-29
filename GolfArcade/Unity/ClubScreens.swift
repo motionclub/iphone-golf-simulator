@@ -335,79 +335,98 @@ struct IslandPauseScreen: View {
     var body: some View {
         IslandShell(title: "Paused", compact: compact) {
             VStack(alignment: .leading, spacing: 16) {
-                IslandAction(title: "Resume", primary: true, compact: compact) { session.readyToPlay(); dismiss() }
-                IslandAction(title: "Settings", compact: compact) { options.toggle() }
-                IslandAction(title: PartyChat.enabled ? "Voice, chat & recording" : "Sound & diagnostics", compact: compact) { partySettings = true }
-                if options {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Toggle("Sound", isOn: Binding(get:{session.sound},set:{session.sound=$0}))
-                            if session.sport == "tennis" {
-                                Divider()
-                                Text("Recording").font(.headline)
-                                PointRecordingSettings(session: session)
-                                Divider()
-                            }
-                            Button("Point at the TV again") { session.menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true; session.beginAxisCapture(); dismiss() }
-                            if session.sport == "tennis" {
-                                Button("Recenter racket") { session.recalibrateAiming(); dismiss() }
-                                    .disabled(!session.motion.axisLocked || session.checkingTiming || session.measuringDelay)
-                            }
-                            Button("Flip left / right") { session.flipSteering() }
+                VStack(alignment: .leading, spacing: 12) {
+                    IslandAction(title: "Resume game", primary: true, compact: compact) { session.readyToPlay(); dismiss() }
+                    IslandAction(title: "Settings", compact: compact) { options.toggle() }
+                    IslandAction(title: PartyChat.enabled ? "Voice, chat & recording" : "Sound & diagnostics", compact: compact) { partySettings = true }
+                    if options {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Toggle("Sound", isOn: Binding(get:{session.sound},set:{session.sound=$0}))
+                                if session.sport == "tennis" {
+                                    Divider()
+                                    Text("Recording").font(.headline)
+                                    PointRecordingSettings(session: session)
+                                    Divider()
+                                }
+                                Button("Point at the TV again") { session.menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true; session.beginAxisCapture(); dismiss() }
+                                if session.sport == "tennis" {
+                                    Button("Recenter racket") { session.recalibrateAiming(); dismiss() }
+                                        .disabled(!session.motion.axisLocked || session.checkingTiming || session.measuringDelay)
+                                }
+                                Button("Flip left / right") { session.flipSteering() }
 
-                        }.font(IslandUI.font(18)).padding(20).background(IslandUI.card.opacity(0.95),in:RoundedRectangle(cornerRadius:16))
+                            }.font(IslandUI.font(18)).islandMenuPanel()
+                        }
+                    }
+                    if let leaving {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(leaving == .party ? "Leave the party?" : online ? "Leave this game?" : "Leave this match?").font(IslandUI.font(20, bold: true))
+                            Text(leaving == .party ? hub.leavePartyLine : online ? hub.leaveGameLine : "Your score in this match will be lost.")
+                                .font(IslandUI.font(15)).foregroundStyle(IslandUI.muted)
+                            HStack(spacing: 10) {
+                                IslandAction(title: "Keep playing", primary: true, compact: compact) { self.leaving = nil }
+                                IslandAction(title: leaving == .party ? "Leave party" : online ? "Leave game" : "Leave", compact: compact) {
+                                    // Online: Leave game keeps the party (only the game is left); Leave party leaves both. finishMatch(.menu)
+                                    // only ends this phone's session: the opponent's match froze behind a phone that was gone.
+                                    if leaving == .party { hub.leaveParty() }
+                                    else if online { hub.leaveOnlineMatch() }
+                                    else { TennisMenu.shared.finishMatch(.menu) }
+                                    self.leaving = nil; dismiss()
+                                }
+                            }
+                        }.islandMenuPanel()
+                    } else if online {
+                        IslandAction(title: "Leave game", compact: compact) { leaving = .game }
+                        if hub.inParty { IslandAction(title: "Leave party", compact: compact) { leaving = .party } }
+                    } else {
+                        IslandAction(title: "Main Menu", compact: compact) { leaving = .game }
                     }
                 }
-                if let leaving {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(leaving == .party ? "Leave the party?" : online ? "Leave this game?" : "Leave this match?").font(IslandUI.font(20, bold: true))
-                        Text(leaving == .party ? hub.leavePartyLine : online ? hub.leaveGameLine : "Your score in this match will be lost.")
-                            .font(IslandUI.font(15)).foregroundStyle(IslandUI.muted)
-                        HStack(spacing: 10) {
-                            IslandAction(title: "Keep playing", primary: true, compact: compact) { self.leaving = nil }
-                            IslandAction(title: leaving == .party ? "Leave party" : online ? "Leave game" : "Leave", compact: compact) {
-                                // Online: Leave game keeps the party (only the game is left); Leave party leaves both. finishMatch(.menu)
-                                // only ends this phone's session: the opponent's match froze behind a phone that was gone.
-                                if leaving == .party { hub.leaveParty() }
-                                else if online { hub.leaveOnlineMatch() }
-                                else { TennisMenu.shared.finishMatch(.menu) }
-                                self.leaving = nil; dismiss()
-                            }
-                        }
-                    }.padding(16).background(IslandUI.card.opacity(0.95), in: RoundedRectangle(cornerRadius: 16))
-                } else if online {
-                    IslandAction(title: "Leave game", compact: compact) { leaving = .game }
-                    if hub.inParty { IslandAction(title: "Leave party", compact: compact) { leaving = .party } }
-                } else {
-                    IslandAction(title: "Main Menu", compact: compact) { leaving = .game }
-                }
+                .islandMenuPanel(padding: compact ? 14 : 20)
                 Spacer(minLength: 0)
                 if !compact { Text("Use your phone to continue.").font(IslandUI.font(17)) }
-            }.foregroundStyle(IslandUI.ink).frame(maxWidth:compact ? .infinity : 400,alignment:.leading)
+            }.foregroundStyle(IslandUI.ink).frame(maxWidth: compact ? .infinity : 485, alignment: .leading)
         }
         .sheet(isPresented: $partySettings) { PartySettingsView(dismiss: { partySettings = false }).presentationDetents([.large]) }
     }
 }
 
 /// The one pause menu on the phone, every sport (2026-11-16, Adnan: "make a standard pause menu … match all of them to be similar to
-/// golf"): golf's sheet, in the map's cream and ink. Resume; sound and haptics (and tennis's own setup checks); voice, chat and
+/// golf"): resume, sound and haptics (and tennis's own setup checks), voice, chat and
 /// recording; feedback; leave the game or the party, each asked once.
+/// 11-28: a Local Play golf or bowling game someone else paused: who, over the controller, until they are back.
+struct PartyHoldBanner: View {
+    var session: SportsSession
+    var body: some View {
+        if !session.partyHoldText.isEmpty && !session.menuPauseVisible {
+            Label(session.partyHoldText, systemImage: "pause.circle.fill")
+                .font(.headline).foregroundStyle(.white)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.black.opacity(0.72), in: Capsule())
+                .padding(.top, 12)
+                .accessibilityIdentifier("party-hold")
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 struct GamePauseMenu: View {
     @Bindable var session: SportsSession
     /// Closes an options sheet opened while already paused (tennis's gear); Resume also ends the pause.
     var dismiss: () -> Void = {}
     private enum Leaving { case game, party }
     @State private var leaving: Leaving?
-    @State private var partyChat = false
     private var hub: HubSession { .shared }
-    private var skin: MapSkin { .current }
     private var online: Bool { session.multiplayerMatchID != nil }
     private var canResume: Bool { session.displayConnected || session.multiplayerControllerOnly || session.phonePlay || session.castScreen }
     var body: some View {
-        NavigationStack {
+        IslandShell(title: "Paused", compact: true) {
             Form {
                 Section {
-                    Button("Resume game") { session.readyToPlay(); dismiss() }.disabled(!canResume).accessibilityIdentifier("pause-resume")
+                    IslandAction(title: "Resume game", primary: true, compact: true, identifier: "pause-resume") {
+                        session.readyToPlay(); dismiss()
+                    }.disabled(!canResume).opacity(canResume ? 1 : 0.55)
                     if !canResume {
                         // the TV went away: the sheet, and the game resumes on its own once the TV is back
                         Button("Connect TV") {
@@ -417,6 +436,8 @@ struct GamePauseMenu: View {
                         }.accessibilityIdentifier("pause-connect-tv")
                     }
                 }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
                 Section {
                     Toggle("Sound", isOn: $session.sound)
                         .onChange(of: session.sound) { _, enabled in session.command("sound", value: enabled ? 1 : 0) }
@@ -426,6 +447,7 @@ struct GamePauseMenu: View {
                     // (an iPhone set not to vibrate in silent mode drops every swing tap)
                     Text("Turn your ringer on to feel your swing power and every hit.")
                 }
+                .listRowBackground(IslandUI.paper)
                 if session.sport == "tennis" {
                     Section("Tennis") {
                         Button("Point at the TV again") { session.menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true; session.beginAxisCapture(); dismiss() }
@@ -435,18 +457,24 @@ struct GamePauseMenu: View {
 
                         PointRecordingSettings(session: session)
                     }
+                    .listRowBackground(IslandUI.paper)
                 }
                 PartySettingsSections()
+                    .listRowBackground(IslandUI.paper)
                 if PartyChat.enabled { Section("Party") {
                     Button { PartyChat.shared.stripOpen = true } label: { Label("Party chat", systemImage: "bubble.left.and.bubble.right.fill") }
-                } }
+                }.listRowBackground(IslandUI.paper) }
                 Section {
                     Button("Send feedback") { BetaFeedback.open() }
                     Button("Leave game", role: .destructive) { leaving = .game }.accessibilityIdentifier("controller-exit")
                     if hub.inParty { Button("Leave party", role: .destructive) { leaving = .party }.accessibilityIdentifier("controller-leave-party") }
                 }
+                .listRowBackground(IslandUI.paper)
             }
-            .scrollContentBackground(.hidden).navigationTitle("Paused").navigationBarTitleDisplayMode(.inline)
+            .scrollContentBackground(.hidden)
+            .contentMargins(.horizontal, 0, for: .scrollContent)
+            .contentMargins(.top, 0, for: .scrollContent)
+            .font(IslandUI.font(17))
             .confirmationDialog(leaving == .party ? "Leave the party?" : "Leave this game?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), titleVisibility: .visible) {
                 if leaving == .party { Button("Leave party", role: .destructive) { leaving = nil; dismiss(); hub.leaveParty() } }
                 else { Button("Leave game", role: .destructive) { leaving = nil; dismiss(); leaveGame() } }
@@ -454,9 +482,8 @@ struct GamePauseMenu: View {
             } message: { Text(leaving == .party ? hub.leavePartyLine : online ? hub.leaveGameLine : "Your score in this game will be lost.") }
         }
         .interactiveDismissDisabled().presentationDetents([.large])
-        .presentationBackground(skin.cream).tint(skin.ink)
-        // (the controllers are dark; on the cream sheet the rows need dark type, or they vanish white on cream)
-        .environment(\.colorScheme, .light).foregroundStyle(skin.ink)
+        .presentationBackground(IslandUI.dark).tint(IslandUI.lime)
+        .environment(\.colorScheme, .dark).foregroundStyle(IslandUI.ink)
         .accessibilityIdentifier("game-pause-menu")
     }
     /// Each sport leaves its game the way it always has (tennis's match ends through the menu; online, only the game is left).

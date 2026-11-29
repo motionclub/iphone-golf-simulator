@@ -33,7 +33,8 @@ namespace GolfArcade.Course
 
         public static double GroundHeight(CoursePoint p)
         {
-            if (!Current || !Current.hasGround) return 0;
+            if (!Current) return 0;
+            if (!Current.hasGround) return Current.Hole?.Ground != null ? Current.Hole.Ground(p) : 0;   // map-polish meadow 11-24: a flat hole with a raised tee (GolfTeeMound)
             var from = new Vector3((float)p.X, 400, (float)p.D);
             // (the solid dressing is not ground: a ball does not roll over a roof)
             return Physics.Raycast(from, Vector3.down, out var hit, 800, ~GolfSolidProps.Mask, QueryTriggerInteraction.Ignore) ? hit.point.y : 0;

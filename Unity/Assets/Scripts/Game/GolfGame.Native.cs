@@ -260,6 +260,10 @@ namespace GolfArcade.Game {
         // jolts the phone), or on whatever sample comes GripMaxWaitSeconds after the tap: never a wait for stillness.
         const float GripStillRate = .8f, PuttGripStillRate = .3f;
         const double GripMaxWaitSeconds = .3;
+        // The putter's grip waits for the hands to settle for a moment (up to PuttGripMaxWaitSeconds): taking hold of
+        // the phone after the tap must not read as a backstroke measured from wherever the tap left it.
+        const double PuttGripSettleSeconds = .2, PuttGripMaxWaitSeconds = 1.0;
+        double gripCalmSince = -1;
         // A swing started and then left alone this long (the phone put down, a chat in the middle of a putt) resets.
         const double TapIdleSeconds = 12;
         double gripStillSince = -1, trackingSince = -1;
@@ -268,7 +272,7 @@ namespace GolfArcade.Game {
         /// tracking: that waits for NativeStartSwing.
         public void NativeReady(System.Numerics.Quaternion? grip = null) {
             if (Current != State.Aim) return;
-            NativeShotReady = true; NativeSwingTracking = false; Swing.Detector.UseReadyPose=true; needsReadyPose=true; gripStillSince=-1; Swing.Detector.Reset();
+            NativeShotReady = true; NativeSwingTracking = false; Swing.Detector.UseReadyPose=true; needsReadyPose=true; gripStillSince=-1; gripCalmSince=-1; Swing.Detector.Reset();
             if (grip.HasValue) CaptureNativeGrip(grip.Value);
             RefreshSwingButton();
         }
@@ -277,7 +281,7 @@ namespace GolfArcade.Game {
         public void NativeStartSwing(System.Numerics.Quaternion? grip = null) {
             heldOnSheet = false; releasePending = false; CancelInvoke(nameof(FinishNativeRelease));
             if (Current != State.Aim || !NativeShotReady) return;
-            NativeSwingTracking = true; Swing.Detector.UseReadyPose=true; needsReadyPose=true; gripStillSince=-1; trackingSince=-1; Swing.Detector.Reset();
+            NativeSwingTracking = true; Swing.Detector.UseReadyPose=true; needsReadyPose=true; gripStillSince=-1; gripCalmSince=-1; trackingSince=-1; Swing.Detector.Reset();
             if (grip.HasValue) CaptureNativeGrip(grip.Value);
             RefreshSwingButton();
         }
@@ -342,8 +346,14 @@ namespace GolfArcade.Game {
                 // The swing is live from the tap. Its grip is the first calm pose (the tap's own jolt dies out
                 // within a moment), and past GripMaxWaitSeconds the pose as it is: nothing waits for stillness.
                 if (gripStillSince < 0) gripStillSince = sample.time;
-                bool calm = rate.Length() <= (club == GolfClub.Putter ? PuttGripStillRate : GripStillRate);
-                if (!calm && sample.time - gripStillSince < GripMaxWaitSeconds) return;
+                bool putter = club == GolfClub.Putter;
+                bool calm = rate.Length() <= (putter ? PuttGripStillRate : GripStillRate);
+                if (putter) {
+                    if (!calm) gripCalmSince = -1; else if (gripCalmSince < 0) gripCalmSince = sample.time;
+                    bool settled = gripCalmSince >= 0 && sample.time - gripCalmSince >= PuttGripSettleSeconds;
+                    if (!settled && sample.time - gripStillSince < PuttGripMaxWaitSeconds) return;
+                }
+                else if (!calm && sample.time - gripStillSince < GripMaxWaitSeconds) return;
                 CaptureNativeGrip(q);
                 Debug.Log("[SportsMotion] Ready pose captured");
             }

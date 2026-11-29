@@ -87,6 +87,62 @@ namespace GolfArcade.UI
             return Get(k.Contains("magma") ? "golf-magma" : k.Contains("wild") ? "golf-wildisles" : "golf-cliffside");
         }
 
+        // Golf uses the same action colors as MapActionFace on the controller.
+        public Color Accent => Id switch
+        {
+            "golf-wildisles" => UiKit.Hex("86D52C"),
+            "golf-magma" => UiKit.Hex("FFA42A"),
+            _ => Glow,
+        };
+        public Color AccentDeep => Id switch
+        {
+            "golf-cliffside" => UiKit.Hex("1CA3B4"),
+            "golf-wildisles" => UiKit.Hex("4E9A17"),
+            "golf-magma" => UiKit.Hex("D9641A"),
+            _ => FrameDeep,
+        };
+
+        /// A venue-colored surface fitted to its container, with the same raised rim as the map HUD.
+        public Image CardSurface(Transform parent, string name, float radius, bool cream = false)
+        {
+            var lip = Club.Paint(parent, name, FrameDeep, radius);
+            lip.rectTransform.offsetMin = new Vector2(0, -8);
+            lip.rectTransform.offsetMax = new Vector2(0, -8);
+            var rim = Club.Paint(lip.transform, "Rim", Frame, radius);
+            rim.rectTransform.anchoredPosition = new Vector2(0, 8);
+            var face = Club.Paint(rim.transform, "Face", Color.white, radius - 4);
+            face.rectTransform.offsetMin = new Vector2(4, 4);
+            face.rectTransform.offsetMax = new Vector2(-4, -4);
+            DressCard(face, cream);
+            return face;
+        }
+
+        public void DressCard(Image face, bool paper = false)
+        {
+            var rim = face.transform.parent.GetComponent<Image>();
+            rim.color = Frame;
+            rim.transform.parent.GetComponent<Image>().color = FrameDeep;
+            GolfArcade.Tennis.UiGradient.On(face, paper ? Cream : Top, paper ? Cream : Bottom);
+        }
+
+        public HoldButton Action(Transform parent, string name, bool primary, float height, out RectTransform face)
+        {
+            var button = Club.Slab(parent, name, primary ? Accent : Cream, primary ? AccentDeep : FrameDeep,
+                height / 2, out face, 8);
+            var edge = Club.Paint(face, "Edge", new Color(1, 1, 1, .52f), height / 2 - 4, true);
+            edge.rectTransform.offsetMin = new Vector2(4, 4);
+            edge.rectTransform.offsetMax = new Vector2(-4, -4);
+            return button;
+        }
+
+        public void DressAction(HoldButton button, bool primary)
+        {
+            Color color = primary ? Accent : Cream;
+            button.Fill.color = button.RestColor = color;
+            button.PressedColor = color;
+            button.transform.Find("Base").GetComponent<Image>().color = primary ? AccentDeep : FrameDeep;
+        }
+
         /// The local player's username from the launch message (the HUDs never say YOU).
         public static string LocalName = "";
 

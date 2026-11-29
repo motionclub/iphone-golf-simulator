@@ -32,25 +32,50 @@ namespace GolfArcade.Hub
             if (hero && this.female == female) return;
             if (hero) Destroy(hero.gameObject);
             this.female = female;
-            var prefab = TennisCustomization.HeroBase(female);
+            // 11-25: the locker's sport dresses the hero in that kit (the kit heroes share the match hero's rig)
+            GameObject prefab = kitSport == "golf" ? Resources.Load<GameObject>(GolfArcade.Game.HeroAssets.GolfKitPrefab(female))
+                : kitSport == "bowling" ? Resources.Load<GameObject>(GolfArcade.Game.HeroAssets.Bowling(female)) : null;
+            if (!prefab) prefab = TennisCustomization.HeroBase(female);
             if (!prefab) { Debug.LogError("[Hub] match hero prefab missing: " + TennisCustomization.HeroPath(female)); return; }
             var go = Instantiate(prefab, transform, false);
             go.name = female ? "Plaza hero Female" : "Plaza hero Male";
             go.transform.localPosition = Vector3.zero; go.transform.localRotation = Quaternion.Euler(0, yaw, 0);
             HubWorld.SetLayer(go.transform);
             look = go.GetComponent<MatchHeroLook>();
-            if (look) HeroAccessories.For(look).SetCarry(true, backItem);   // ACCESSORIES: in the menu the golf bag (or the racket, MENU HERO) is on the back
+            if (look) HeroAccessories.For(look).SetCarry(backItem != "none", backItem == "none" ? null : backItem);   // ACCESSORIES: the golf bag, the racket or nothing on the back
+            if (look) ApplyHat();
             // the menu hero stands empty-handed: the racket stays in the bag until a match
             if (look && look.racketGrip) foreach (var r in look.racketGrip.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
             hero = HubHeroAnimator.Attach(go);
         }
 
-        /// MENU HERO: what the menu hero carries on the back, HeroAccessories golf_bag | racket_back (null / "" = the bag).
+        /// MENU HERO: what the menu hero carries on the back, HeroAccessories golf_bag | racket_back | "none" (null / "" = the bag).
         string backItem = "golf_bag";
         public void SetBackCarry(string item)
         {
-            backItem = System.Array.IndexOf(HeroAccessories.BackCarryItems, item) >= 0 ? item : "golf_bag";
-            if (look) HeroAccessories.For(look).SetCarry(true, backItem);
+            backItem = item == "none" ? "none" : System.Array.IndexOf(HeroAccessories.BackCarryItems, item) >= 0 ? item : "golf_bag";
+            if (look) HeroAccessories.For(look).SetCarry(backItem != "none", backItem == "none" ? null : backItem);
+        }
+        /// 11-25 LOCKER: the hat, "" = the kit's own cap, "tennis_cap" | "golf_cap", "none" = bare-headed.
+        string hatItem = "";
+        public void SetHat(string item) { hatItem = item ?? ""; if (look) ApplyHat(); }
+        void ApplyHat()
+        {
+            var acc = HeroAccessories.For(look);
+            if (hatItem == "none") acc.Unequip(AccessorySlot.Headwear);
+            else if (hatItem == "tennis_cap" || hatItem == "golf_cap") acc.Equip(hatItem);
+            else acc.Equip(look.golfKit ? "golf_cap" : "tennis_cap");
+        }
+        /// 11-25 LOCKER: which sport's kit the hero wears; true when it changed (the hero is rebuilt in it).
+        string kitSport = "tennis";
+        public bool SetKitSport(string sport)
+        {
+            sport = sport == "golf" || sport == "bowling" ? sport : "tennis";
+            if (sport == kitSport) return false;
+            kitSport = sport;
+            if (hero) { Destroy(hero.gameObject); hero = null; }
+            SetHero(female);
+            return true;
         }
 
         public void Teleport(Vector3 position, float facingYaw)

@@ -9,7 +9,7 @@ half _PaletteMode,_DetailContrast,_PaletteDetail,_PaletteMidpoint,_PaletteLightS
 float _WorldUV,_TileYards,_FollowCourse,_RockScale,_StrataStrength,_RockMipBias,_TriplanarNormals,_AuthoredUV;
 half _Smoothness,_BumpScale,_Surface,_Bands,_StripeWidth,_SheenFromAlpha;
 half _Wrap,_Rock,_Basalt,_Cap,_NormalEnabled,_EmissionEnabled;
-half _Foliage;
+half _Foliage,_RealTurf;
  half _HeightStrength,_GeologicalMacro,_WetFoot;
 CBUFFER_END
 TEXTURE2D(_BaseMap);SAMPLER(sampler_BaseMap);

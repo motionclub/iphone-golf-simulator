@@ -81,34 +81,45 @@ final class SportsGlowTests: XCTestCase {
 
     // MARK: the circle
 
-    func testTheCircleFillsOnlyWhileEveryoneIsOn() {
+    /// 11-23, Adnan: hold a button on the phone "then it fills up as it goes".
+    func testTheCircleFillsOnlyWhileHeld() {
         var fill = SportsGlowFill()
-        for _ in 0..<10 { fill.add(delay: 0.14, heading: 0.3); fill.step(0.1, everyoneOn: true) }
-        let afterOne = fill.progress
-        XCTAssertGreaterThan(afterOne, 0.25)
-        for _ in 0..<10 { fill.step(0.1, everyoneOn: false) }
-        XCTAssertLessThan(fill.progress, afterOne, "one phone off the TV: the circle drains")
-        for _ in 0..<40 { fill.add(delay: 0.14, heading: 0.3); fill.step(0.1, everyoneOn: true) }
+        for _ in 0..<20 { fill.add(delay: 0.14, heading: 0.3); fill.step(0.1, holding: false, seeing: true) }
+        XCTAssertEqual(fill.progress, 0, "pointed at the TV but not holding: nothing fills")
+        for _ in 0..<10 { fill.add(delay: 0.14, heading: 0.3); fill.step(0.1, holding: true, seeing: true) }
+        XCTAssertGreaterThan(fill.progress, 0.35)
+        for _ in 0..<20 { fill.add(delay: 0.14, heading: 0.3); fill.step(0.1, holding: true, seeing: true) }
         XCTAssertTrue(fill.done)
         XCTAssertEqual(fill.delay ?? 0, 0.14, accuracy: 1e-9)
         XCTAssertEqual(fill.heading ?? 0, 0.3, accuracy: 1e-9)
     }
 
-    func testSteadyReadingsFillInAboutTwoAndAHalfSeconds() {
+    func testItFillsInAboutTwoAndAHalfSecondsAndOffTheTVOnlySlower() {
         var fill = SportsGlowFill(), elapsed = 0.0
-        while !fill.done && elapsed < 10 { fill.add(delay: 0.1 + Double.random(in: -0.004...0.004), heading: 1); fill.step(0.1, everyoneOn: true); elapsed += 0.1 }
-        XCTAssertLessThan(elapsed, 3.2)
-        var wobbly = SportsGlowFill(); elapsed = 0
-        while !wobbly.done && elapsed < 20 { wobbly.add(delay: Double.random(in: 0.05...0.3), heading: 1); wobbly.step(0.1, everyoneOn: true); elapsed += 0.1 }
-        XCTAssertGreaterThan(elapsed, 5, "readings that wander fill slowly")
+        while !fill.done && elapsed < 10 { fill.step(0.1, holding: true, seeing: true); elapsed += 0.1 }
+        XCTAssertLessThan(elapsed, 2.8)
+        var drifting = SportsGlowFill(); elapsed = 0
+        while !drifting.done && elapsed < 20 { drifting.step(0.1, holding: true, seeing: false); elapsed += 0.1 }
+        XCTAssertTrue(drifting.done, "a hand that drifts off the TV still gets there (no precise holding)")
+        XCTAssertLessThan(elapsed, 5.2)
     }
 
-    func testADrainedCircleForgetsItsReadings() {
+    func testLettingGoPausesAndNeverDrains() {
         var fill = SportsGlowFill()
-        for _ in 0..<5 { fill.add(delay: 0.2, heading: 2); fill.step(0.1, everyoneOn: true) }
-        for _ in 0..<30 { fill.step(0.1, everyoneOn: false) }
-        XCTAssertEqual(fill.progress, 0)
-        XCTAssertNil(fill.delay, "a circle that drained to nothing starts over")
+        for _ in 0..<10 { fill.step(0.1, holding: true, seeing: true) }
+        let held = fill.progress
+        for _ in 0..<50 { fill.step(0.1, holding: false, seeing: false) }
+        XCTAssertEqual(fill.progress, held, "let go: it waits where it was")
+        for _ in 0..<30 { fill.step(0.1, holding: true, seeing: true) }
+        XCTAssertTrue(fill.done)
+    }
+
+    func testFewReadingsUseTheSavedTiming() {
+        var fill = SportsGlowFill()
+        fill.add(delay: 0.2, heading: 1); fill.add(delay: 0.21, heading: 1)
+        XCTAssertNil(fill.delay, "two readings are not enough to time the TV")
+        fill.add(delay: 0.22, heading: 1)
+        XCTAssertEqual(fill.delay ?? 0, 0.21, accuracy: 1e-9)
     }
 
     func testHeadingsAverageAcrossTheBackOfTheCircle() {
@@ -116,10 +127,10 @@ final class SportsGlowTests: XCTestCase {
     }
 
     func testLobbySteps() {
-        XCTAssertEqual(SportsGlowStep.encode(seeing: true, progress: 40), "glow:on:40")
-        XCTAssertEqual(SportsGlowStep.seeing("glow:on:40"), true)
-        XCTAssertEqual(SportsGlowStep.seeing("glow:off"), false)
-        XCTAssertNil(SportsGlowStep.seeing("pointed"))
+        XCTAssertEqual(SportsGlowStep.encode(holding: true, progress: 40), "glow:on:40")
+        XCTAssertEqual(SportsGlowStep.holding("glow:on:40"), true)
+        XCTAssertEqual(SportsGlowStep.holding("glow:off"), false)
+        XCTAssertNil(SportsGlowStep.holding("pointed"))
         XCTAssertEqual(SportsGlowStep.progress("glow:on:40") ?? 0, 0.4, accuracy: 1e-9)
         XCTAssertNil(SportsGlowStep.progress("glow:on"))
         XCTAssertTrue(SportsGlowStep.pastCircle("glowDone")); XCTAssertTrue(SportsGlowStep.pastCircle("ready"))
@@ -159,6 +170,7 @@ final class SportsGlowTests: XCTestCase {
     }
     private func fill(_ session: SportsSession, looks: Int, seeing: Bool = true) {
         var t = 500.0
+        session.pressGlow()
         for _ in 0..<looks { t += 0.1; session.receiveGlow(.init(time: t, seeing: seeing, delay: 0.14, match: 0.93, heading: 0.2)) }
     }
 
@@ -223,6 +235,7 @@ final class SportsGlowTests: XCTestCase {
                 service.mockOneTV(otherStep: samStep(k), mineHasTV: true)
                 t += 0.1
                 let on = adnanOn(k)
+                if on { session.pressGlow() } else { session.releaseGlow() }
                 session.receiveGlow(.init(time: t, seeing: on, delay: on ? 0.14 + Double.random(in: -0.003...0.003) : nil, match: on ? 0.93 : 0.1, heading: on ? 0.2 : nil))
                 if !session.glowActive { doneAt = k }
             } else if let d = doneAt, k == d + 14 {

@@ -78,7 +78,7 @@ enum GameTips {
         t(.technique, "Smooth tempo", "Smooth tempo, a square face and a committed swing together earn a PERFECT strike."),
         t(.technique, "Commit to it", "A tentative downswing is graded THIN and flies low. Take it back, then go through."),
         t(.technique, "Line up first", "Touching the aim pad or club arrows after you tap resets the swing. Line up first, then tap the button."),
-        t(.technique, "Tiny putts", "Putting uses tiny strokes. A 3-foot putt is only about a fifth of a full putting stroke."),
+        t(.technique, "Putting power", "The farther you rock the phone back, the farther a putt rolls. Full power is the phone swung well back."),
         t(.strategy, "Read the wind", "Check the wind arrow and MPH badge before you pick a club, and aim off for a strong crosswind."),
         t(.strategy, "Play it safe", "Water and lava cost a stroke. Play short of trouble with a safer club."),
         t(.strategy, "Stay in bounds", "Out of bounds costs a stroke and you replay from the same spot. Aim away from the edges."),
@@ -223,7 +223,7 @@ extension HowTo {
         ], art: .golfAim, icon: "wind"),
         HowToCard(id: "gg-putt", title: "Putting", steps: [
             "On the green a slope grid appears. The beads drift the way the ball will break.",
-            "Putts use tiny strokes. Distance grows with the square of your backswing, so a 3-foot putt is only about a fifth of a full stroke.",
+            "Putts are a pendulum: hold still, rock the phone back, swing through the ball. Distance grows with the square of your backswing, so a 3-foot putt is about a fifth of a full stroke.",
             "There is no curve on a putt, so keep the face quiet and the stroke smooth.",
         ], art: .golfAim, icon: "scope"),
         HowToCard(id: "gg-party", title: "Party golf", steps: [

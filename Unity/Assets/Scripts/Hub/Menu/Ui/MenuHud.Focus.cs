@@ -21,6 +21,28 @@ namespace GolfArcade.Hub.Menu
             if (dy < 0 && dx == 0 && joinSeats.Exists(j => j.item == hovered))
                 foreach (var it in Visible()) if (it.id == "play" && it.enabled) { SetHovered(it); clickPulse = -9; return; }
             var fromRect = RectOf(hovered); var from = fromRect.center; var dir = new Vector2(dx, dy).normalized;
+            // 11-25 (Adnan: "when i move to the right from top, i should be able to simply reach the right hand side to customize colors"):
+            // in the locker, right from a section on the rail goes straight across to the nearest pick at that height
+            if (Screen == Locker && dx > 0 && dy == 0 && lockerRail.Exists(t => t.item == hovered))
+            {
+                MenuItem across = null; float bestDy = float.MaxValue;
+                foreach (var it in Visible())
+                {
+                    if (!it.enabled || !(lockerTiles.Contains(it) || it.id.StartsWith("lk-sport-"))) continue;
+                    var r = RectOf(it); float d = Mathf.Abs(r.center.y - from.y) + Mathf.Max(0, r.xMin - fromRect.xMax) * .02f;
+                    if (d < bestDy) { bestDy = d; across = it; }
+                }
+                if (across != null) { SetHovered(across); clickPulse = -9; return; }
+            }
+            // and left from the picks' first column goes back to the section being edited
+            if (Screen == Locker && dx < 0 && dy == 0 && (lockerTiles.Contains(hovered) || hovered.id.StartsWith("lk-sport-")))
+            {
+                bool firstColumn = true;
+                foreach (var it in Visible())
+                    if (it != hovered && it.enabled && (lockerTiles.Contains(it) || it.id.StartsWith("lk-sport-")))
+                    { var r = RectOf(it); if (r.xMax <= fromRect.xMin + 4 && Mathf.Abs(r.center.y - from.y) < fromRect.height) { firstColumn = false; break; } }
+                if (firstColumn) { var rail = lockerRail.Find(t => t.id == lockerSection); if (rail.item != null) { SetHovered(rail.item); clickPulse = -9; return; } }
+            }
             bool vertical = dx == 0;
             MenuItem best = null; float bestScore = float.MaxValue;
             foreach (var it in Visible())

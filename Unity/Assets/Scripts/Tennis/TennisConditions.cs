@@ -22,6 +22,9 @@ namespace GolfArcade.Tennis
             var c=game.GetComponent<TennisConditions>();if(!c)c=game.gameObject.AddComponent<TennisConditions>();
             c.game=game;
             var match=score??game.Match;int epoch=Epoch(match);
+            // 11-27: one TV split between two players: the second half's camera gets its own rain/snow/ash round it.
+            var second=game.SplitCamera?game.SplitCamera:game.RightCamera;
+            if(c.view)c.view.AlsoFollow(second);
             if(epoch==c.lastGame && c.lastSeed==(DreamEnvironment.Session?.seed??0))return;c.lastGame=epoch;
             if(DreamEnvironment.Session==null)DreamEnvironment.StartSession(Random.Range(1,int.MaxValue));
             DreamEnvironment.CommitClockBoundary();
@@ -36,6 +39,7 @@ namespace GolfArcade.Tennis
             if(c.environment){c.environment.Release();Destroy(c.environment.gameObject);}
             c.environment=DreamEnvironment.Install(game.transform,true,Weather,100+(int)TennisVenue.Current);
             c.view.Begin(camera,hole,Weather,new Wind(Weather==Weather.Storm?10:Weather==Weather.Gusty?7:2,45));
+            c.view.AlsoFollow(second);
             DreamWorldArt.Tennis(game.transform,(int)TennisVenue.Current);
             DreamVisibility.Reset(); // court fog has a generous local clear envelope, never golf occlusion
         }

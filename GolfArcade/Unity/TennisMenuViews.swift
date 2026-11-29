@@ -33,15 +33,12 @@ struct TennisMenuScreen: View {
         ClubCameraHost(route: menu.screen, reducedMotion: true, paused: SportsSession.shared.menuPauseVisible, content: AnyView(screenContent))
             .safeAreaInset(edge: .top) {
                 if !hostsTopBar && menu.screen != .title && menu.screen != .main && !SportsSession.shared.menuPauseVisible {
-                    HStack {
+                    IslandMenuBar(compact: compact) {
                         Button { menu.back() } label: { Label("Back", systemImage: "chevron.left") }
                             .accessibilityIdentifier("menu-back")
                         Spacer()
                         Button("Main Menu") { menu.goHome() }.accessibilityIdentifier("menu-home")
                     }
-                    .font(IslandUI.font(compact ? 16 : 22, bold: true)).foregroundStyle(IslandUI.ink)
-                    .padding(.horizontal, compact ? 22 : 40).frame(minHeight: compact ? 48 : 60)
-                    .background(IslandUI.dark)
                 }
             }
     }

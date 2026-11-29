@@ -25,6 +25,16 @@ namespace GolfArcade.Game {
             // the expanded map fills the phone: a sharper picture than the controller card's
             GolfGame.NativeMapWidth = handheld ? 512 : 256;
         }
+        /// 11-24 (Adnan: "people should be able to airplay to the TV while in game"): a handheld round or game whose phone starts
+        /// mirroring to a TV moves there and carries on: the whole TV is the game (no deck reserved), at the TV's rate and resolution.
+        void LeaveHandheld() {
+            if (!handheld) return;
+            handheld = false;
+            GolfArcade.UI.Hud.ReservedBottom = 0; GolfArcade.UI.GolfShotHud.Handheld = false; GolfGame.NativeMapWidth = 256;
+            Application.targetFrameRate = TVLink.TargetFps;   // (60, or the ladder's 30)
+            GolfArcade.Tennis.TennisQuality.FitScreen(true);
+            Debug.Log("[SportsDisplay] handheld play moved to the TV");
+        }
         void EndHandheld() {
             RestoreRotation();
             handheld = false; castScreen = false; castController = false;
@@ -38,6 +48,12 @@ namespace GolfArcade.Game {
             savedRotation ??= (Screen.autorotateToPortrait, Screen.autorotateToPortraitUpsideDown, Screen.autorotateToLandscapeLeft, Screen.autorotateToLandscapeRight);
             Screen.autorotateToLandscapeLeft = true; Screen.autorotateToLandscapeRight = true;
             Screen.autorotateToPortrait = false; Screen.autorotateToPortraitUpsideDown = false;
+            Screen.orientation = ScreenOrientation.AutoRotation;
+        }
+        /// Unity's view turns any way but upside down; which way the phone shows is the app's to decide (SportsAppDelegate).
+        static void FollowTheApp() {
+            Screen.autorotateToPortrait = Screen.autorotateToLandscapeLeft = Screen.autorotateToLandscapeRight = true;
+            Screen.autorotateToPortraitUpsideDown = false;
             Screen.orientation = ScreenOrientation.AutoRotation;
         }
         void RestoreRotation() {

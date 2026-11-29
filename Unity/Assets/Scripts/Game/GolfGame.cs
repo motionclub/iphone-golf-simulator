@@ -1024,9 +1024,12 @@ namespace GolfArcade.Game
         void WearGear(PlayerProfile p)
         {
             var cover = DimpledBall();
-            if (cover) cover.color = Gear.BallColor(Unlocks.Chosen(p, RewardKind.Ball));
+            if (cover) {
+                cover.color = PartyCosmetics.BallSkin == "standard" ? Gear.BallColor(Unlocks.Chosen(p, RewardKind.Ball)) : Color.white;
+                cover.SetTexture("_MainTex", PartyCosmetics.BallTexture(PartyCosmetics.BallSkin));
+            }
             effects.SetTrail(Gear.Trail(Unlocks.Chosen(p, RewardKind.Trail)));
-            golfer.ClubFinish = Gear.ClubFinish(Unlocks.Chosen(p, RewardKind.Club));
+            golfer.ClubFinish = golfer.Hero != null && golfer.Hero.EquipmentSkin != "standard" ? null : Gear.ClubFinish(Unlocks.Chosen(p, RewardKind.Club));
         }
 
         // ----- Alternate shots: two or more golfers on this phone -----
@@ -2184,8 +2187,10 @@ namespace GolfArcade.Game
             hud.SetPinMarker(pinWanted ? rig.Camera : null, holeView && holeView.FlagTop is Vector3 flagTop ? flagTop : plan.Pin + Vector3.up * 3.2f, $"PIN  {ballAt.DistanceTo(hole.Pin):F0} YD");
             DriveHandheldPin();
             hud.SetCourseTargets(rig.Camera, checkpointSpots, aimingShot && club != GolfClub.Putter && hudShowsCourse);
-            // the yardage riding the ball, counting through the flight and the run
-            if (flightHud && (Current == State.Flight || Current == State.Result) && ball.gameObject.activeSelf && hudShowsCourse)
+            // the yardage riding the ball, counting through the flight and the run; with GOLF_YARDS_AT_REST=1 (map-polish 11-23)
+            // nothing rides the ball in the air: the distance appears beside it once it has stopped
+            bool yardsAtRest = System.Environment.GetEnvironmentVariable("GOLF_YARDS_AT_REST") != "0";   // 11-24 merge: on in the game
+            if (flightHud && (Current == State.Result || (!yardsAtRest && Current == State.Flight)) && ball.gameObject.activeSelf && hudShowsCourse)
             {
                 var gone = ball.position - originWorld; gone.y = 0;
                 hud.SetBallTag(rig.Camera, ballLook.Centre, $"{gone.magnitude:F0} yds");
@@ -2317,7 +2322,8 @@ namespace GolfArcade.Game
                 double level = launchGround + (landingGround - launchGround) * (flightTime / land);
                 y = Math.Max(level + p.h, under);
             }
-            else y = under + p.h;
+            // (a hop over a ledge is read between its samples' world heights, not spiked up the drop: CourseShot.GroundedHeightAt)
+            else y = LastShot.GroundedHeightAt(Math.Min(flightTime, end), HoleView.GroundHeight, under);
             float dt = Mathf.Max(Time.deltaTime, 1e-4f);
             double lowest = drawnY + (drawnVy - CourseShot.GravityYards * dt) * dt;
             if (y < lowest) y = lowest;

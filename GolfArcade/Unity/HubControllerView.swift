@@ -13,10 +13,78 @@ struct HubLoadingScreen: View {
     let hub: HubSession
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reel = LoadingShots.Reel()
+    /// The screen it fills: the TV's 1280×720 canvas, or an upright phone's own screen (POLISH 11-24: the 16:9 card used to sit in the
+    /// middle of an upright phone between two empty navy bands).
+    var upright: CGSize? = nil
+    private var failed: Bool { hub.phase == .failed }
     var body: some View {
-        let failed = hub.phase == .failed
+        Group { if let upright { phone(upright) } else { tv } }
+        .accessibilityIdentifier("hub-loading")
+        .task {
+            // a new shot every 3 s (Reduce Motion: the one random still)
+            reel.remember()
+            guard !reduceMotion, LoadingShots.pinned == nil else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(LoadingShots.seconds))
+                if Task.isCancelled { break }
+                withAnimation(.easeInOut(duration: 0.7)) { reel.advance() }
+            }
+        }
+    }
+
+    private func status(_ size: CGFloat) -> some View {
+        Text(failed ? "The Plaza didn't open · tap Try again on your phone" : "LOADING…")
+            .font(MSLoadingFont.display(failed ? size * 0.86 : size)).foregroundStyle(.white)
+            .shadow(color: MSBrand.textShadow.opacity(0.55), radius: 3, y: 1)
+            .accessibilityLabel(failed ? "The Plaza didn't open" : hub.loadStage).accessibilityIdentifier("hub-loading-stage")
+    }
+
+    /// Upright phone: the picture blurred to the screen's edges behind, the whole picture sharp across the middle, the wordmark above it
+    /// and the bar below it, all inside the safe area.
+    private func phone(_ size: CGSize) -> some View {
         let shot = reel.current
-        ZStack(alignment: .topLeading) {
+        let cardH = size.width * 9 / 16
+        let scale = size.width / 1280
+        return ZStack {
+            MSBrand.backdrop(spotlight: UnitPoint(x: 0.5, y: 0.45), radius: size.height * 0.7)
+            ZStack { LoadingShotImage(shot: shot, settle: false, size: size).id(reel.step).transition(.opacity) }
+                .frame(width: size.width, height: size.height).blur(radius: 28).opacity(0.55).clipped()
+            LinearGradient(colors: [LoadingShots.ink.opacity(0.55), LoadingShots.ink.opacity(0.2), LoadingShots.ink.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                VStack(spacing: 14) {
+                    MSWordmark(size: min(60, size.width * 0.15))
+                    if !shot.label.isEmpty {
+                        Text(shot.label).font(MSLoadingFont.display(18)).tracking(3).foregroundStyle(MSBrand.goldWordmark)
+                            .shadow(color: MSBrand.textShadow.opacity(0.8), radius: 4, y: 1)
+                            .id(reel.step).transition(.opacity).accessibilityIdentifier("hub-loading-shot")
+                    }
+                }
+                .padding(.bottom, 28)
+                ZStack { LoadingShotImage(shot: shot, settle: !reduceMotion).id(reel.step).transition(.opacity) }
+                    .frame(width: 1280, height: 720).scaleEffect(scale).frame(width: size.width, height: cardH).clipped()
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1),
+                                                 .init(color: .black, location: 0.9), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                Spacer(minLength: 0)
+                VStack(spacing: 10) {
+                    HStack(alignment: .center) {
+                        status(20).lineLimit(2).minimumScaleFactor(0.7)
+                        Spacer()
+                        if !failed { MSLoadingPercent(pace: hub.pace, font: MSLoadingFont.uiDisplay(20), color: UIColor(MSBrand.gold)).fixedSize() }
+                    }
+                    MSLoadingBar(pace: hub.pace, fill: MSBrand.gold, height: 16)
+                }
+                .padding(.horizontal, 28).padding(.bottom, 64)
+            }
+            .padding(.top, 60)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+    }
+
+    private var tv: some View {
+        let shot = reel.current
+        return ZStack(alignment: .topLeading) {
             MSBrand.backdrop(spotlight: UnitPoint(x: 0.3, y: 0.47), radius: 820)
             ZStack { LoadingShotImage(shot: shot, settle: !reduceMotion).id(reel.step).transition(.opacity) }
                 .frame(width: 1280, height: 720).clipped()
@@ -36,10 +104,7 @@ struct HubLoadingScreen: View {
             .position(x: 128 + 255, y: 318)
             VStack(spacing: 12) {
                 HStack(alignment: .center) {
-                    Text(failed ? "The Plaza didn't open · tap Try again on your phone" : "LOADING…")
-                        .font(MSLoadingFont.display(failed ? 24 : 28)).foregroundStyle(.white)
-                        .shadow(color: MSBrand.textShadow.opacity(0.55), radius: 3, y: 1)
-                        .accessibilityLabel(failed ? "The Plaza didn't open" : hub.loadStage).accessibilityIdentifier("hub-loading-stage")
+                    status(28)
                     Spacer()
                     if !failed { MSLoadingPercent(pace: hub.pace, font: MSLoadingFont.uiDisplay(28), color: UIColor(MSBrand.gold)) }
                 }
@@ -50,17 +115,6 @@ struct HubLoadingScreen: View {
         .frame(width: 1280, height: 720)
         .clipped()
         .ignoresSafeArea()
-        .accessibilityIdentifier("hub-loading")
-        .task {
-            // a new shot every 3 s (Reduce Motion: the one random still)
-            reel.remember()
-            guard !reduceMotion, LoadingShots.pinned == nil else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(LoadingShots.seconds))
-                if Task.isCancelled { break }
-                withAnimation(.easeInOut(duration: 0.7)) { reel.advance() }
-            }
-        }
     }
 }
 
@@ -119,10 +173,11 @@ enum LoadingShots {
 struct LoadingShotImage: View {
     let shot: LoadingShot
     var settle = true
+    /// The frame it fills (the TV canvas; an upright phone's screen for the blurred fill behind the upright loading screen).
+    var size = CGSize(width: 1280, height: 720)
     @State private var settled = false
     var body: some View {
         let image = UIImage(named: shot.asset)
-        let size = CGSize(width: 1280, height: 720)
         let aspect = image.map { $0.size.width / max(1, $0.size.height) } ?? size.width / size.height
         let w = max(size.width, size.height * aspect), h = max(size.height, size.width / aspect)
         ZStack(alignment: .topLeading) {
@@ -340,6 +395,8 @@ struct HubOnlineBenchPanel: View {
     var body: some View {
         let sport = hub.onlineBench == .golf ? "Golf" : hub.onlineBench == .bowling ? "Bowling" : "Tennis"
         let found = hub.partyService.lobby != nil && !hub.partyService.isParty
+        // 11-26 (casual-player run): sideways on a phone with no TV the panel ran past the screen and its Start button with it
+        ScrollView(.vertical, showsIndicators: false) {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("\(sport.uppercased()) · ONLINE").font(IslandUI.font(13, bold: true)).tracking(1.4).foregroundStyle(IslandUI.lime)
@@ -362,6 +419,8 @@ struct HubOnlineBenchPanel: View {
             }.buttonStyle(.plain).accessibilityIdentifier("hub-online-friends")
         }
         .foregroundStyle(.white).padding(22)
+        }
+        .scrollBounceBehavior(.basedOnSize)
         .background(IslandBrandBackground().ignoresSafeArea())
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("hub-online-bench")
@@ -377,6 +436,8 @@ struct HubNearbyBenchPanel: View {
         let service = hub.partyService
         let friend = service.lobby?.participants.first { $0.id != service.localID && !$0.isGuest }
         let me = service.lobby?.participants.first { $0.id == service.localID }?.name ?? "you"
+        // 11-26 (casual-player run): sideways on a phone with no TV the panel ran past the screen and its Start button with it
+        ScrollView(.vertical, showsIndicators: false) {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("TENNIS · NEARBY").font(IslandUI.font(13, bold: true)).tracking(1.4).foregroundStyle(IslandUI.lime)
@@ -384,11 +445,20 @@ struct HubNearbyBenchPanel: View {
                 Button { hub.leaveStation() } label: { Text("Cancel").font(IslandUI.font(15, bold: true)).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8).background(.white.opacity(0.12), in: Capsule()) }
                     .buttonStyle(.plain).accessibilityIdentifier("hub-nearby-leave")
             }
-            Text(friend.map { "\($0.name) joined · starting…" } ?? (hub.nearbyHosting ? "Waiting for a friend nearby…" : "Two phones, one TV"))
+            Text(friend.map { "\(service.lobby?.displayName(of: $0) ?? $0.name) joined · starting…" } ?? (hub.nearbyHosting || hub.nearbyRelooking ? "Waiting for a friend nearby…" : "Two phones, one TV"))
                 .font(IslandUI.font(26, bold: true)).accessibilityIdentifier("hub-nearby-status")
-            if friend == nil && hub.nearbyHosting {
+            // 11-26 (casual-player run): a friend joined but neither phone has a TV: say so (it used to read "starting…" for ever)
+            if friend != nil, let lobby = service.lobby, !lobby.hasScreenForSport {
+                Text(lobby.startReason).font(IslandUI.font(16)).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("hub-nearby-needs-tv")
+                Button { TVConnect.shared.present(title: "Tennis plays on your TV", sport: .tennis) } label: { Label("Connect TV", systemImage: "tv") }
+                    .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("hub-nearby-connect-tv")
+            }
+            if friend == nil && (hub.nearbyHosting || hub.nearbyRelooking) {
                 ProgressView().tint(IslandUI.lime).scaleEffect(1.4).frame(maxWidth: .infinity)
-                Text("Your friend opens the app on their phone: \u{201C}Join \(me)'s tennis game?\u{201D} pops up. One tap and you play.")
+                // 11-26 (casual-player run): a friend's phone looks for this game only once it has opened Local play itself (that is when
+                // iOS asks for Local Network), so the old "it pops up by itself" never happened on a new phone. Say what to tap.
+                Text("On your friend's phone: open MotionSports, then Play \u{203A} Tennis \u{203A} Local play. It finds \(me)'s game and joins.")
                     .font(IslandUI.font(16)).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
                 Text("No shared Wi-Fi needed: keep the phones close, with Wi-Fi turned on.").font(.footnote).foregroundStyle(.white.opacity(0.6))
                 if let code = service.localJoinCode {
@@ -409,6 +479,8 @@ struct HubNearbyBenchPanel: View {
             }
         }
         .foregroundStyle(.white).padding(22)
+        }
+        .scrollBounceBehavior(.basedOnSize)
         .background(IslandBrandBackground().ignoresSafeArea())
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("hub-nearby-bench")
@@ -426,17 +498,19 @@ struct HubCastScreenPanel: View {
         let players = lobby?.competitors ?? []
         let me = lobby?.castScreen?.name ?? "you"
         let game = sport == .golf ? "golf" : "bowling"
+        // 11-26 (casual-player run): sideways on a phone with no TV the panel ran past the screen and its Start button with it
+        ScrollView(.vertical, showsIndicators: false) {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("\(game.uppercased()) · PHONE SCREEN").font(IslandUI.font(13, bold: true)).tracking(1.4).foregroundStyle(IslandUI.lime)
                 Spacer()
-                Button { hub.leaveStation() } label: { Text("Cancel").font(IslandUI.font(15, bold: true)).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8).background(.white.opacity(0.12), in: Capsule()) }
+                Button { hub.leaveStation() } label: { Text(hub.nearbyHosting ? "Back to normal" : "Cancel").font(IslandUI.font(15, bold: true)).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8).background(.white.opacity(0.12), in: Capsule()) }
                     .buttonStyle(.plain).accessibilityIdentifier("hub-cast-leave")
             }
             Text(players.isEmpty ? (hub.nearbyHosting ? "Waiting for players…" : "This phone is the screen") : "\(players.count) of 3 players in")
                 .font(IslandUI.font(26, bold: true)).accessibilityIdentifier("hub-cast-status")
             if hub.nearbyHosting {
-                Text("On each player's phone, open MotionSports: \u{201C}Play \(game) on \(me)'s screen?\u{201D} pops up. One tap and that phone is their controller.")
+                Text("On each player's phone: open MotionSports, then Play \u{203A} \(game.capitalized) \u{203A} Local play. Each phone finds \(me)'s screen and becomes a controller.")
                     .font(IslandUI.font(16)).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
                 ForEach(players, id: \.id) { p in
                     HStack(spacing: 10) {
@@ -490,9 +564,41 @@ struct HubCastScreenPanel: View {
             }
         }
         .foregroundStyle(.white).padding(22)
+        }
+        .scrollBounceBehavior(.basedOnSize)
         .background(IslandBrandBackground().ignoresSafeArea())
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("hub-cast-screen")
+    }
+}
+
+/// 11-25 (Adnan: "whoever initiates the game gets to choose" which phone is the screen): LOCAL PLAY with friends' phones in and no
+/// TV, on the host's phone. Each phone (normal), this phone, or a friend's phone is the screen; Each phone is also the way back.
+struct TwoPhoneScreenPicker: View {
+    let hub: HubSession
+    var body: some View {
+        let friends = hub.localPlayFriends
+        let choice = hub.screenChoice
+        HStack(spacing: 8) {
+            Image(systemName: "iphone.gen3.radiowaves.left.and.right").font(.system(size: 16, weight: .bold)).foregroundStyle(IslandUI.lime)
+            Text("Screen").font(IslandUI.font(15, bold: true)).foregroundStyle(.white.opacity(0.8))
+            chip("Each phone", on: choice == .eachPhone, id: "hub-screen-each") { hub.chooseScreen(.eachPhone) }
+            chip("This phone", on: choice == .thisPhone, id: "hub-screen-this") { hub.chooseScreen(.thisPhone) }
+            ForEach(friends, id: \.id) { f in
+                chip("\(f.name)'s", on: choice == .friend(f.id), id: "hub-screen-friend") { hub.chooseScreen(.friend(f.id)) }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(IslandUI.dark.opacity(0.94), in: Capsule())
+        .overlay(Capsule().strokeBorder(IslandUI.lime.opacity(0.6), lineWidth: 1.5))
+        .accessibilityElement(children: .contain).accessibilityIdentifier("hub-screen-picker")
+    }
+    private func chip(_ title: String, on: Bool, id: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(IslandUI.font(15, bold: true)).lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundStyle(on ? IslandUI.navy : .white).padding(.horizontal, 12).frame(minHeight: 36)
+                .background(on ? IslandUI.lime : .white.opacity(0.12), in: Capsule())
+        }.buttonStyle(.plain).accessibilityIdentifier(id).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -510,10 +616,19 @@ struct HubNearbyBanner: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(waiting.screen ? "On \(waiting.host)'s screen" : "In \(waiting.host)'s \(Self.game(waiting.sport.rawValue)) game")
                         .font(IslandUI.font(17, bold: true)).lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("hub-nearby-waiting")
-                    Text("\(waiting.host) starts it · you're ready").font(IslandUI.font(13)).foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(waiting.screen && hub.movedScreenAway ? "You start it when everyone's in" : "\(waiting.host) starts it · you're ready").font(IslandUI.font(13)).foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 Spacer(minLength: 4)
-                Button("Leave") { hub.leaveNearbyGame() }.font(IslandUI.font(15, bold: true)).tint(.white).padding(.trailing, 8).accessibilityIdentifier("hub-nearby-leave-game")
+                if waiting.screen, hub.movedScreenAway {
+                    Button { hub.startFromController() } label: {
+                        Text("Start").font(IslandUI.font(16, bold: true)).foregroundStyle(IslandUI.navy).padding(.horizontal, 14).frame(minHeight: 40).background(IslandUI.lime, in: Capsule())
+                    }.buttonStyle(.plain).accessibilityIdentifier("hub-two-phone-start")
+                }
+                if waiting.screen {
+                    Button("Back to normal") { hub.backToNormal() }.font(IslandUI.font(14, bold: true)).tint(.white).padding(.trailing, 8).accessibilityIdentifier("hub-two-phone-normal")
+                } else {
+                    Button("Leave") { hub.leaveNearbyGame() }.font(IslandUI.font(15, bold: true)).tint(.white).padding(.trailing, 8).accessibilityIdentifier("hub-nearby-leave-game")
+                }
             }
         } else if let joining = hub.nearbyJoining {
             row {
@@ -583,19 +698,15 @@ struct HubMatchOverPanel: View {
 struct HubFailedPanel: View {
     let hub: HubSession
     var body: some View {
-        VStack(spacing: 18) {
-            Spacer()
-            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 44)).foregroundStyle(IslandUI.lime)
-            Text("The Plaza didn't open").font(IslandUI.font(26, bold: true))
-            Text(hub.notice).font(IslandUI.font(15)).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
-            Spacer()
-            Button { hub.retry() } label: {
-                Text("Try again").font(IslandUI.font(22, bold: true)).foregroundStyle(IslandUI.navy).frame(maxWidth: .infinity, minHeight: 62).background(IslandUI.lime, in: Capsule())
-            }.buttonStyle(.plain).accessibilityIdentifier("hub-retry")
+        IslandShell(title: "The Plaza didn't open", compact: true) {
+            VStack(alignment: .leading, spacing: 20) {
+                Label(hub.notice, systemImage: "exclamationmark.triangle.fill")
+                    .font(IslandUI.font(18)).frame(maxWidth: .infinity, alignment: .leading)
+                    .islandMenuPanel()
+                IslandAction(title: "Try again", primary: true, compact: true, identifier: "hub-retry") { hub.retry() }
+                Spacer()
+            }
         }
-        .foregroundStyle(.white).padding(24)
-        .background(IslandBrandBackground().ignoresSafeArea())
-        .preferredColorScheme(.dark)
         .accessibilityIdentifier("hub-failed")
     }
 }

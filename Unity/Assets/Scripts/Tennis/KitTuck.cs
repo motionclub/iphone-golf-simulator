@@ -31,7 +31,8 @@ namespace GolfArcade.Tennis
                 float cap = Cap(tag), lead = Lead(tag); if (cap <= 0) continue;
                 var ta = Resources.Load<TextAsset>($"{sport}/KitsV2/{sex}/KitV2_{sport}_{sex}_{tag}_tuck");
                 if (!ta) continue;
-                var b = ta.bytes; if (b.Length < 8 || BitConverter.ToInt32(b, 0) != vertexCount) { Debug.LogWarning($"[KitTuck] {ta.name} does not fit a {vertexCount}-vertex body"); continue; }
+                var b = ta.bytes; if (b.Length < 8 || BitConverter.ToInt32(b, 0) != HeroHandShape.AuthoredCount(vertexCount)) {   // (EVERYDAY 11-23: her subdivided fingers are appended after the authored vertices)
+                 Debug.LogWarning($"[KitTuck] {ta.name} does not fit a {vertexCount}-vertex body"); continue; }
                 int n = BitConverter.ToInt32(b, 4);
                 off ??= new float[vertexCount];
                 for (int i = 0; i < n; i++)

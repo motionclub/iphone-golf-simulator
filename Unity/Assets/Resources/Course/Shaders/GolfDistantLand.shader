@@ -17,7 +17,7 @@ Shader "GolfArcade/GolfDistantLand"
    V vert(A a){V o;o.w=TransformObjectToWorld(a.p.xyz);o.p=TransformWorldToHClip(o.w);o.n=TransformObjectToWorldNormal(a.n);return o;}
    half4 frag(V i):SV_Target {
     half shade=.84+.16*saturate(dot(normalize(i.n),normalize(half3(-.45,.75,.25))));
-    half haze=saturate((distance(_WorldSpaceCameraPos,i.w)-450)/2400)*.65;
+    half haze=_WxAerial.w>.5h?0:saturate((distance(_WorldSpaceCameraPos,i.w)-450)/2400)*.65;   // map-polish weather 11-24: no fog; WxAerial in EnvironmentBackdrop instead
     half3 colour=lerp(_BaseColor.rgb*shade,half3(.30,.46,.58),haze);
     return half4(EnvironmentBackdrop(colour,i.w),1);
    }

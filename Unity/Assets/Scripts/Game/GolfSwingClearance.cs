@@ -384,7 +384,8 @@ namespace GolfArcade.Game
                 ? Vector3.up * Mathf.Sign(end.y) : Vector3.forward * Mathf.Sign(end.z);
             var shaft = grip.TransformVector(localAxis).normalized;
             float along = Vector3.Dot(right.position - left.position, shaft);
-            const float minimum = .072f;
+            // (GOLF GRIP V2 11-24: the overlapping grip brings the wrists ~6 cm apart along the shaft; 7.2 cm pushed the trail hand off it)
+            float minimum = GolfArcade.Tennis.HeroGripPolish.GolfGripV2 ? .05f : .072f;
             float separation = minimum * scale;
             if (Mathf.Abs(along) >= separation || Vector3.Distance(left.position, right.position) > .11f * scale) return;
             var leftRotation = left.rotation; var rightRotation = right.rotation;

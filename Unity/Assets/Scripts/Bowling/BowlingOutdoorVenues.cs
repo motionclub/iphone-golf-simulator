@@ -92,7 +92,7 @@ namespace GolfArcade.Bowling
         }
 
         /// A row of short posts strung with warm bulbs along both sides: the open-air alley's evening light (emission only).
-        static void StringLights(Transform root, BowlingVenueFx fx, Material pole, Color bulb, float x0, float x1)
+        static void StringLights(Transform root, BowlingVenueFx fx, Material pole, Color bulb, float x0, float x1, float bulbGlow = 3.2f)
         {
             var poles = new List<CombineInstance>(); var bulbs = new List<CombineInstance>();
             var cyl = BowlingVenue.Primitive(PrimitiveType.Cylinder); var sphere = BowlingVenue.Primitive(PrimitiveType.Sphere);
@@ -107,7 +107,7 @@ namespace GolfArcade.Bowling
                 }
             }
             BowlingVenue.Combine(root, "StringLightPoles", poles, pole);
-            var glow = BowlingClubLanes.Glow(bulb, 3.2f);
+            var glow = BowlingClubLanes.Glow(bulb, bulbGlow);
             BowlingVenue.Combine(root, "StringLightBulbs", bulbs, glow, false);
             fx.AddPulse(glow, .6f, .05f);
         }
@@ -239,23 +239,58 @@ namespace GolfArcade.Bowling
             foreach (float s in new[] { -1f, 1f })
                 BowlingClubLanes.Box(root, "CourtLine", new Vector3(CentreX + s * (SlabHalfX - .9f), BowlingAlleyKit.SetteeFloor + .006f, CentreZ), new Vector3(.08f, .004f, Front - Back + 1.8f), whiteWood);
             Lounge(root, venue, BowlingClubLanes.Surface(new Color(.10f, .52f, .56f), .45f), teak, whiteWood, whiteWood, teak);
-            StringLights(root, venue.Fx, teak, new Color(1f, .84f, .6f), BowlingAlleyKit.BankLeft - .9f, BowlingAlleyKit.BankRight + .9f);
+            // Golden hour (map-polish 11-23): the sun low over the lagoon behind the pins, like the masking art's sunset.
+            // BOWL_BEACH_NOON=1 keeps the old midday light (the before shots).
+            bool golden = System.Environment.GetEnvironmentVariable("BOWL_BEACH_NOON") != "1";
+            StringLights(root, venue.Fx, teak, new Color(1f, .84f, .6f), BowlingAlleyKit.BankLeft - .9f, BowlingAlleyKit.BankRight + .9f, golden ? 7.5f : 3.2f);
             foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true)) if (r.name == "Promenade" || r.name == "CourtLine") r.shadowCastingMode = ShadowCastingMode.Off;
 
-            var key = BowlingClubLanes.Key(root, Color.white, 1.65f, new Vector3(50, -40, 0), .72f);
+            var key = BowlingClubLanes.Key(root, Color.white, 1.65f, new Vector3(50, -40, 0), golden ? .85f : .72f);
             TennisVenueBuilder.SkyForBowling(TennisVenueKind.Resort, key, camera);
-            key.intensity *= .78f;   // the tennis noon sun bleached the maple: the lanes need their grain
-            BowlingVenue.Ambient(new Color(.46f, .58f, .78f), new Color(.62f, .60f, .54f), new Color(.40f, .37f, .30f));
-            BowlingVenue.Fog(new Color(.74f, .84f, .92f), 120, 900);
-            BowlingClubLanes.BowlerLights(root, new Color(1f, .94f, .86f), 2.6f, 2.6f);
-            BowlingClubLanes.Probes(root, venue, 2 * SlabHalfX, new Color(.55f, .74f, .9f), 1.0f);
-            venue.Post = BowlingClubLanes.Post(root, camera, new BowlingClubLanes.PostLook
+            if (golden)
             {
-                BloomThreshold = 1.2f, BloomIntensity = .45f, BloomScatter = .6f, BloomTint = new Color(1f, .95f, .88f),
-                Exposure = -.2f, Contrast = 14, Saturation = 14, Temperature = 4, Vignette = .15f, VignetteColor = new Color(.05f, .12f, .18f),
-            });
+                GoldenHour(key);
+                BowlingVenue.Ambient(new Color(.56f, .60f, .80f), new Color(.98f, .76f, .60f), new Color(.46f, .36f, .30f));
+                BowlingVenue.Fog(new Color(.95f, .70f, .52f), 70, 650);
+                BowlingClubLanes.BowlerLights(root, new Color(1f, .86f, .72f), 3.2f, 3.0f);
+                BowlingClubLanes.Probes(root, venue, 2 * SlabHalfX, new Color(.95f, .62f, .45f), 1.15f);
+                venue.Probe.clearFlags = ReflectionProbeClearFlags.Skybox;   // the lanes mirror the sunset sky, not a flat colour
+                venue.Post = BowlingClubLanes.Post(root, camera, new BowlingClubLanes.PostLook
+                {
+                    BloomThreshold = .95f, BloomIntensity = .85f, BloomScatter = .7f, BloomTint = new Color(1f, .82f, .62f),
+                    Exposure = .16f, Contrast = 18, Saturation = 10, Temperature = 9, Vignette = .26f, VignetteColor = new Color(.16f, .07f, .10f),
+                    Shadows = new Color(.45f, .47f, .55f), Highlights = new Color(.54f, .50f, .46f),
+                });
+            }
+            else
+            {
+                key.intensity *= .78f;   // the tennis noon sun bleached the maple: the lanes need their grain
+                BowlingVenue.Ambient(new Color(.46f, .58f, .78f), new Color(.62f, .60f, .54f), new Color(.40f, .37f, .30f));
+                BowlingVenue.Fog(new Color(.74f, .84f, .92f), 120, 900);
+                BowlingClubLanes.BowlerLights(root, new Color(1f, .94f, .86f), 2.6f, 2.6f);
+                BowlingClubLanes.Probes(root, venue, 2 * SlabHalfX, new Color(.55f, .74f, .9f), 1.0f);
+                venue.Post = BowlingClubLanes.Post(root, camera, new BowlingClubLanes.PostLook
+                {
+                    BloomThreshold = 1.2f, BloomIntensity = .45f, BloomScatter = .6f, BloomTint = new Color(1f, .95f, .88f),
+                    Exposure = -.2f, Contrast = 14, Saturation = 14, Temperature = 4, Vignette = .15f, VignetteColor = new Color(.05f, .12f, .18f),
+                });
+            }
             venue.Crowd = Majestic.MajesticCrowd.Build(root, venue.Seats, lod: true);
             return venue;
+        }
+
+        /// A low warm sun over the lagoon, ahead and left of the bowler (behind the pins): long shadows run back up the
+        /// lanes toward the camera and the polished maple catches the glare. The rendered sky follows the light's elevation
+        /// and holds its sunset mood (no clock drives it here).
+        static void GoldenHour(Light key)
+        {
+            var toSun = new Vector3(-.70f, .23f, .68f).normalized;   // ~13 deg up, 46 deg left of straight down the lanes
+            key.transform.rotation = Quaternion.LookRotation(-toSun);
+            key.color = new Color(1f, .75f, .50f);
+            key.intensity = 2.5f;
+            RenderSettings.sun = key;
+            var sky = GolfArcade.EnvironmentArt.RenderedSky.Current;
+            if (sky) { sky.Look.SunsetOverride = .85f; sky.Apply(); }
         }
 
         /// Hides whatever of the resort stands in the alley's footprint (benches, lamp posts, planters, the stands' front rows)

@@ -1,9 +1,11 @@
 import SwiftUI
 import AVFoundation
 import GameKit
+import Network
 
 /// Permissions asked in context (Adnan, 2026-11-21, after the first-time-player run): nothing at launch. Game Center's sign-in
-/// comes when the player first picks an online game, Local Network when they first pick a local (nearby) match, and the camera
+/// comes when the player first picks an online game, Local Network right after the first run's Welcome (11-26: so local play is
+/// allowed before it is wanted; or, if put off there, when they first pick a local match), and the camera
 /// right before tennis loads. Camera and Local Network get our card first (what it is for, then Apple's prompt); a refused one
 /// gets a card that says how to turn it back on, and play goes on by itself once it is on.
 @MainActor @Observable
@@ -67,7 +69,17 @@ final class PermissionGate {
         if gameCenterSignedIn() { grant() } else if r.stage == .waiting { request?.stage = .denied; track("denied") }
     }
 
-    // MARK: Local Network: when the player first picks a local match
+    // MARK: Local Network: asked up front on the first run (11-26), else when the player first picks a local match
+
+    /// 11-26 (Adnan: "when someone first downloads and wants to play local play they need to be able to have it allowed already"): the
+    /// first run asks once, right after Welcome. Continue lets iOS ask at once (a short look for nearby games starts its prompt), so
+    /// LOCAL PLAY and "Join …?" just work later. Not now carries on; the first local match asks again, as before.
+    func askLocalNetworkUpFront(then: @escaping @MainActor () -> Void) {
+        if localPlayAsked { then(); return }
+        show(Request(kind: .localNetwork, stage: .ask, onGranted: { [weak self] in self?.promptLocalNetworkNow(); then() }, onCancel: then))
+    }
+    /// Starts iOS's Local Network question now (it comes with the first look for nearby devices). Tests replace it.
+    var promptLocalNetworkNow: @MainActor () -> Void = { LocalNetworkProbe.start() }
 
     /// `then` runs at once when the player was asked before; the first time, after our card (iOS asks on the first look for phones).
     func requireLocalNetwork(then: @escaping @MainActor () -> Void, onCancel: (@MainActor () -> Void)? = nil) {
@@ -136,6 +148,13 @@ final class PermissionGate {
         request = r; track("show", ["stage": "\(r.stage)"])
         HubSession.shared.evaluate()
     }
+    /// 11-26 (casual-player run: refusing the camera meant no tennis at all): tennis also sets up without the camera. Holding the button
+    /// still fills the circle; the TV's saved timing is used, and the first swings fine-tune it (SportsSession.beginGlow).
+    func playWithoutCamera() {
+        guard request?.kind == .camera else { return }
+        track("without")
+        grant()
+    }
     private func grant() {
         guard let r = request else { return }
         track("granted"); request = nil
@@ -161,7 +180,7 @@ final class PermissionGate {
                   steps: ["Tap Allow camera.", "Then tap Allow when your iPhone asks."], primary: stage == .ask ? "Allow camera" : nil, cancel: "Not now")
         case (.camera, .denied):
             Words(icon: "camera.fill", title: "Turn on the camera",
-                  body: "Tennis can't find your TV with the camera off.",
+                  body: "With the camera on, tennis finds your TV and times its picture. You can also play without it: your first swings set the timing.",
                   steps: ["Tap Open Settings.", "Turn on Camera.", "Come back here to play."], primary: "Open Settings", cancel: "Not now")
         case (.localNetwork, .ask), (.localNetwork, .waiting):
             Words(icon: "iphone.radiowaves.left.and.right", title: "Play with a phone nearby",
@@ -217,6 +236,10 @@ struct PermissionSheet: View {
                     Button { PermissionGate.shared.primary() } label: { Text(primary) }
                         .buttonStyle(MotionButtonStyle(kind: .primary)).accessibilityIdentifier("permission-primary")
                 }
+                if request.kind == .camera, request.stage != .waiting {
+                    Button { PermissionGate.shared.playWithoutCamera() } label: { Text("Play without the camera") }
+                        .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("permission-without-camera")
+                }
                 Button { PermissionGate.shared.cancel() } label: { Text(w.cancel) }
                     .buttonStyle(MotionButtonStyle(kind: .ghost)).frame(maxWidth: .infinity)
                     .accessibilityIdentifier("permission-cancel")
@@ -228,5 +251,28 @@ struct PermissionSheet: View {
         .background(MotionBrand.background.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .accessibilityIdentifier("permission-\(request.kind.rawValue)-\(request.stage)")
+    }
+}
+
+/// A short look for nearby games, only so iOS asks for Local Network now (the first run's card, PermissionGate.askLocalNetworkUpFront).
+/// It finds nothing anyone sees and stops by itself; the menu's own looks for games start later.
+@MainActor
+enum LocalNetworkProbe {
+    private static var browser: NWBrowser?
+    static func start(seconds: Double = 20) {
+        guard browser == nil, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        let params = NWParameters.tcp; params.includePeerToPeer = true
+        let b = NWBrowser(for: .bonjour(type: "_motionparty._tcp", domain: nil), using: params)
+        b.stateUpdateHandler = { state in
+            if case .waiting(let error) = state, LocalMultiplayerTransport.isLocalNetworkDenied(error) {
+                Task { @MainActor in SportsDiagnostics.write("local network: refused at the first-run ask") }
+            }
+        }
+        browser = b; b.start(queue: .main)
+        SportsDiagnostics.write("local network: first-run ask (a short look for nearby games)")
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            browser?.cancel(); browser = nil
+        }
     }
 }

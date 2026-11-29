@@ -1,0 +1,1 @@
+resultToAcceptedContinue=0.50000; penalty=1; next=(-0.1, 9.5)

@@ -12,10 +12,10 @@ import simd
 // - the part of it that brightens and dims in step with the wave is the TV (nothing else in a room follows that pattern), so the
 //   phone knows it is pointed at the TV and in which direction the TV lies;
 // - how far the camera's copy of the wave trails the game's is the TV's delay (AirPlay, the Apple TV and the TV's own processing).
-// Every camera frame adds to the reading, so it settles in a couple of seconds; a wobbling hand only slows the fill.
+// Every camera frame adds to the reading, so it settles in a couple of seconds.
 //
-// With several phones on one TV the circle is shared: it fills only while every one of them sees the TV at the same moment, and drains
-// when one drops off, so nobody can be set up pointing somewhere else (Adnan, 11-22). The swing timing drill is gone: TennisLagLearner
+// 11-23: the circle fills while the player holds the button on the phone (SportsGlowFill), not by itself, and losing the TV from view
+// only slows it. With several phones on one TV the circle is shared: it fills only while every one of them holds (Adnan, 11-22). The swing timing drill is gone: TennisLagLearner
 // (Unity) refines the timing from the first few serves and rally hits, starting from this reading, and keeps it for this TV.
 
 enum SportsGlow {
@@ -171,14 +171,18 @@ enum SportsGlowReader {
     }
 }
 
-/// The circle: fills while every phone sharing the TV sees it, drains when one does not. Kept by the phone whose game is on the TV;
-/// every other phone shows that phone's progress.
+/// The circle: fills while the phone's hold button is down (11-23, Adnan: hold the camera to the TV, "then the person holds a button on
+/// the phone then it fills up as it goes", and "doesnt require the most precise holding"). Letting go pauses it; it never drains. The
+/// camera only times the TV: with the TV in view (or lost for under `grace`) it fills at full speed, without it at `unseen` of that, so
+/// a drifting hand or a dim room only slows it. With several phones on one TV it fills while every one of them holds. Kept by the phone
+/// whose game is on the TV; every other phone shows that phone's progress.
 struct SportsGlowFill: Equatable {
-    /// Seconds to fill with every reading steady; readings that wander fill at `wandering` of that speed. A circle nobody is on drains
-    /// at `drain` of a full circle a second.
-    static let seconds = 2.6, wandering = 0.35, drain = 0.35
-    /// Steady: the last few delays agree this closely (seconds).
-    static let steadySpread = 0.02
+    /// Seconds of holding to fill with the TV in view; out of view the hold fills at `unseen` of that speed.
+    static let seconds = 2.6, unseen = 0.55
+    /// The camera may lose the TV this long (seconds) and still count as on it.
+    static let grace = 1.5
+    /// Readings a delay needs; with fewer the TV's saved timing is used and play fine-tunes it (TennisLagLearner).
+    static let minimumReadings = 3
     private(set) var progress = 0.0
     private(set) var done = false
     /// This phone's readings while the circle fills (delays without gameFrameLead), and the directions it pointed (radians).
@@ -191,25 +195,15 @@ struct SportsGlowFill: Equatable {
         if let delay, delay.isFinite { delays.append(delay); if delays.count > 30 { delays.removeFirst() } }
         if let heading, heading.isFinite { headings.append(heading); if headings.count > 150 { headings.removeFirst() } }
     }
-    var steady: Bool {
-        let last = delays.suffix(6)
-        guard last.count >= 4, let low = last.min(), let high = last.max() else { return false }
-        return high - low < Self.steadySpread
+    /// `dt` seconds passed; `holding`: the button is down (on every phone sharing the TV); `seeing`: the camera has the TV in view.
+    mutating func step(_ dt: Double, holding: Bool, seeing: Bool) {
+        guard !done, holding, dt.isFinite, dt > 0 else { return }
+        progress = min(1, progress + dt * (seeing ? 1 : Self.unseen) / Self.seconds)
+        if progress >= 1 { done = true }
     }
-    /// `dt` seconds passed; `everyoneOn`: every phone sharing the TV sees it now.
-    mutating func step(_ dt: Double, everyoneOn: Bool) {
-        guard !done, dt.isFinite, dt > 0 else { return }
-        if everyoneOn {
-            progress = min(1, progress + dt * (steady ? 1 : Self.wandering) / Self.seconds)
-            if progress >= 1, !delays.isEmpty { done = true }
-        } else {
-            progress = max(0, progress - dt * Self.drain)
-            if progress == 0 { delays.removeAll(); headings.removeAll() }
-        }
-    }
-    /// The TV's delay: the median reading (seconds, without gameFrameLead).
+/// The TV's delay: the median reading (seconds, without gameFrameLead).
     var delay: Double? {
-        guard !delays.isEmpty else { return nil }
+        guard delays.count >= Self.minimumReadings else { return nil }
         let sorted = delays.sorted()
         return sorted[sorted.count / 2]
     }
@@ -223,9 +217,9 @@ struct SportsGlowFill: Equatable {
 
 /// The setup steps a phone shares in the lobby while the circle is up (MultiplayerParticipant.setupStep).
 enum SportsGlowStep {
-    /// This phone sees the TV ("glow:on") or not ("glow:off"); the TV phone adds the circle's progress in percent ("glow:on:40").
-    static func encode(seeing: Bool, progress: Int?) -> String { "glow:\(seeing ? "on" : "off")" + (progress.map { ":\($0)" } ?? "") }
-    static func seeing(_ step: String?) -> Bool? {
+    /// This phone's hold button is down ("glow:on") or not ("glow:off"); the TV phone adds the circle's progress in percent ("glow:on:40").
+    static func encode(holding: Bool, progress: Int?) -> String { "glow:\(holding ? "on" : "off")" + (progress.map { ":\($0)" } ?? "") }
+    static func holding(_ step: String?) -> Bool? {
         guard let step, step.hasPrefix("glow:") else { return nil }
         return step.hasPrefix("glow:on")
     }

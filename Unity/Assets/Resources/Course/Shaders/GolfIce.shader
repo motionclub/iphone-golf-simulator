@@ -3,6 +3,7 @@ Shader "GolfArcade/GolfIce"
  Properties {
   _DeepColor("Deep glacier blue",Color)=(.11,.39,.48,1)
   _ShallowColor("Frosted glacier edge",Color)=(.42,.73,.77,1)
+  _Real("wildisles2: real lake ice",Range(0,1))=0
  }
  SubShader {
   Tags {"RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry"}
@@ -17,7 +18,9 @@ Shader "GolfArcade/GolfIce"
    #pragma multi_compile_fog
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
-   CBUFFER_START(UnityPerMaterial) half4 _DeepColor,_ShallowColor; CBUFFER_END
+   CBUFFER_START(UnityPerMaterial) half4 _DeepColor,_ShallowColor;half _Real; CBUFFER_END
+   TEXTURE2D(_WildSkyMap);SAMPLER(sampler_WildSkyMap);float _WildSkyRot;
+   half3 WildSky(float3 d){float lon=atan2(d.z,d.x)-_WildSkyRot;float2 uv=float2(frac(.5-lon/6.2831853),1-acos(clamp(d.y,-1,1))/3.14159265);return SAMPLE_TEXTURE2D_LOD(_WildSkyMap,sampler_WildSkyMap,uv,0).rgb;}
    struct A {float4 p:POSITION;float3 n:NORMAL;};
    struct V {float4 p:SV_POSITION;float3 w:TEXCOORD0;half3 n:TEXCOORD1;};
    V vert(A a){V o;o.w=TransformObjectToWorld(a.p.xyz);o.p=TransformWorldToHClip(o.w);o.n=TransformObjectToWorldNormal(a.n);return o;}
@@ -31,7 +34,40 @@ Shader "GolfArcade/GolfIce"
     }
     return sqrt(second)-sqrt(first);
    }
+   half4 RealIce(V i){
+    // wildisles2 11-24: a frozen mountain tarn. Clear black ice that mirrors the sky (slightly blurred by its
+    // surface), milky white ice where the sheet froze with air in it, a fine network of hairline cracks (two scales,
+    // thin, faded with distance) and wind-blown snow dusting in drifts. Nothing glows turquoise.
+    float2 p=i.w.xz;
+    float fp=max(length(ddx(i.w)),length(ddy(i.w)));
+    float2 warp=float2(IceNoise(p*.05+13),IceNoise(p*.05+51))*6;
+    float milky=smoothstep(.35,.75,IceNoise(p*.022+float2(7,3))*.7+IceNoise(p*.09)*.3);
+    float drift=IceNoise(float2(p.x*.06+p.y*.025,p.y*.12)+31)*.65+IceNoise(p*.31+5)*.35;
+    float snow=smoothstep(.55,.78,drift);
+    float j1=IceJoint((p+warp)/9),j2=IceJoint((p+warp*.5)/2.6);
+    float w1=max(fwidth(j1),.002),w2=max(fwidth(j2),.002);
+    half crack=(1-smoothstep(0,.012+w1,j1))*(1-smoothstep(.3,1.2,fp*.15))*.55
+              +(1-smoothstep(0,.008+w2,j2))*(1-smoothstep(.1,.5,fp*.25))*.30;
+    half3 n=normalize(i.n+half3((IceNoise(p*.9)-.5)*.02,0,(IceNoise(p*.9+19)-.5)*.02));
+    half3 v=SafeNormalize(GetWorldSpaceViewDir(i.w));
+    Light sun=GetMainLight(TransformWorldToShadowCoord(i.w));
+    half3 black=half3(.012,.025,.032),white=half3(.46,.52,.55);
+    half3 body=lerp(black,white,milky*.55);
+    body=lerp(body,half3(.62,.66,.68),crack);
+    half3 ambient=SampleSH(half3(0,1,0));
+    half3 colour=body*(ambient+sun.color*saturate(dot(n,sun.direction))*sun.shadowAttenuation);
+    float ndv=saturate(dot(n,v));float F=.018+.98*pow(1-ndv,5);
+    float3 r=reflect(-v,n);r.y=abs(r.y);
+    half gloss=(1-milky*.6)*(1-crack);
+    colour+=WildSky(r)*F*gloss;
+    half3 h=SafeNormalize(sun.direction+v);
+    colour+=sun.color*pow(saturate(dot(n,h)),400)*4*F*gloss*sun.shadowAttenuation;
+    half3 snowC=half3(.80,.83,.86)*(ambient*1.1+sun.color*saturate(dot(n,sun.direction)*.8+.2)*sun.shadowAttenuation);
+    colour=lerp(colour,snowC,snow*.9);
+    return half4(MixFog(colour,InitializeInputDataFog(float4(i.w,1),0)),1);
+   }
    half4 frag(V i):SV_Target {
+    if(_Real>.5h) return RealIce(i);
     float2 p=i.w.xz;float cloud=IceNoise(p*.035+float2(31,8));
     float2 warp=float2(IceNoise(p*.041+13),IceNoise(p*.041+51))*2.8;
     float joint=IceJoint((p+warp)/18);

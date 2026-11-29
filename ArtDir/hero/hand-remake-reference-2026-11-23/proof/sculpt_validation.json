@@ -1,0 +1,88 @@
+{
+  "Female fist | continuous sculpt": {
+    "vertices": 83920,
+    "faces": 83920,
+    "components": [
+      83920
+    ],
+    "nonmanifold_edges": 0,
+    "lowest_y_mm": -61.4,
+    "highest_y_mm": 108.4
+  },
+  "Female grip | continuous sculpt": {
+    "vertices": 87051,
+    "faces": 86661,
+    "components": [
+      87051
+    ],
+    "nonmanifold_edges": 0,
+    "lowest_y_mm": -61.4,
+    "highest_y_mm": 115.8,
+    "proxy_radius_mm": 14.5,
+    "nearest_surface_mm": 14.846,
+    "intersections_over_1mm": 0
+  },
+  "Female open | continuous sculpt": {
+    "vertices": 83674,
+    "faces": 83672,
+    "components": [
+      83674
+    ],
+    "nonmanifold_edges": 0,
+    "lowest_y_mm": -61.4,
+    "highest_y_mm": 178.8
+  },
+  "Female relaxed | continuous sculpt": {
+    "vertices": 84738,
+    "faces": 84736,
+    "components": [
+      84738
+    ],
+    "nonmanifold_edges": 0,
+    "lowest_y_mm": -61.4,
+    "highest_y_mm": 172.1
+  },
+  "Male fist | continuous sculpt": {
+    "vertices": 106228,
+    "faces": 106230,
+    "components": [
+      106228
+    ],
+    "nonmanifold_edges": 0,
+    "lowest_y_mm": -69.0,
+    "highest_y_mm": 121.5
+  },
+  "Male grip | continuous sculpt": {
+    "vertices": 109750,
+    "faces": 109310,
+    "components": [
+      109750
+    ],
+    "nonmanifold_edges": 0,
+    "lowest_y_mm": -69.0,
+    "highest_y_mm": 128.9,
+    "proxy_radius_mm": 14.5,
+    "nearest_surface_mm": 14.846,
+    "intersections_over_1mm": 0
+  },
+  "Male open | continuous sculpt": {
+    "vertices": 108624,
+    "faces": 108622,
+    "components": [
+      108624
+    ],
+    "nonmanifold_edges": 0,
+    "lowest_y_mm": -69.0,
+    "highest_y_mm": 200.3
+  },
+  "Male relaxed | continuous sculpt": {
+    "vertices": 109266,
+    "faces": 109264,
+    "components": [
+      109266
+    ],
+    "nonmanifold_edges": 0,
+    "lowest_y_mm": -69.0,
+    "highest_y_mm": 193.0
+  }
+}

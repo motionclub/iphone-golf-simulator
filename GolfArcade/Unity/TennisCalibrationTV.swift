@@ -124,7 +124,7 @@ struct TennisSetupTVView: View {
                 VStack(spacing: 1.8 * cq) {
                     TVSetupCard(cq: cq, palette: palette, width: 44, spacing: 0.8) {
                         Text(chips.isEmpty ? "Point at the TV" : "Point at the TV together").font(MotionBrand.font(.extraBoldItalic, 4.1 * cq))
-                        Text(chips.isEmpty ? "Hold your phone on the screen until the circle fills." : "The circle fills while every phone is on the screen.")
+                        Text(chips.isEmpty ? "Point your phone here and hold its button until the circle fills." : "The circle fills while everyone points here and holds.")
                             .font(MotionBrand.font(.medium, 1.8 * cq))
                         TVFillRing(progress: session.glowProgress, done: !session.glowActive && session.glowProgress >= 1, cq: cq, palette: palette)
                             .frame(width: 12.5 * cq, height: 12.5 * cq).padding(.vertical, 0.5 * cq)
@@ -185,16 +185,18 @@ struct TennisSetupTVView: View {
         if !session.glowActive, session.glowProgress >= 1 {
             return session.latencyReading.map { "TV delay \(Int(($0 * 1000).rounded())) ms" } ?? "Set"
         }
-        if let first = session.playersOffTheTV.first { return "Waiting for \(first.name)…" }
-        if !session.glowSeeing { return session.glowProgress > 0 ? "Point back at the screen…" : "Looking for your phone…" }
-        return "Hold steady…"
+        if !session.glowHolding { return session.glowProgress > 0 ? "Keep holding to finish…" : "Hold the button on your phone" }
+        return "Keep holding…"
     }
 
     private var readyLine: String {
         guard session.setupStage == .waiting else { return "Starting…" }
-        let waiting = (service.lobby?.competitors ?? []).filter { $0.id != service.localID && !$0.calibrated }.map(\.name)
+        let waiting = (service.lobby?.competitors ?? []).filter { $0.id != service.localID && !$0.calibrated }.map(label)
         return waiting.isEmpty ? "Starting…" : "Waiting for \(waiting.joined(separator: " and "))."
     }
+
+    /// A player's name as the setup shows it: two phones on the same name read apart ("Player 1", "Player 2"; MultiplayerLobby.displayName).
+    private func label(_ p: MultiplayerParticipant) -> String { service.lobby?.displayName(of: p) ?? p.name }
 
     /// One chip per player when several share this TV (none solo, none with a TV each).
     var chips: [TVSetupChip] {
@@ -208,32 +210,32 @@ struct TennisSetupTVView: View {
     private func localChip(_ p: MultiplayerParticipant) -> TVSetupChip {
         let swings = session.timingSwings.filter { $0 >= SportsSession.timingWarmUp }.count
         switch session.setupStage {
-        case .scan: return .init(id: p.id, name: p.name, text: session.glowSeeing ? "On the TV" : "Point at the TV", done: session.glowSeeing)
+        case .scan: return .init(id: p.id, name: label(p), text: session.glowHolding ? "Holding" : "Point and hold", done: session.glowHolding)
         case .timing:
             switch session.calibrationStep {
-            case .prompt?: return .init(id: p.id, name: p.name, text: "Tap Start", done: false)
-            case .startWaiting?: return .init(id: p.id, name: p.name, text: "Ready to start", done: true)
-            case .drill?: return .init(id: p.id, name: p.name, text: "Swinging", done: false, pips: swings)
-            default: return .init(id: p.id, name: p.name, text: "Pointed", done: true)
+            case .prompt?: return .init(id: p.id, name: label(p), text: "Tap Start", done: false)
+            case .startWaiting?: return .init(id: p.id, name: label(p), text: "Ready to start", done: true)
+            case .drill?: return .init(id: p.id, name: label(p), text: "Swinging", done: false, pips: swings)
+            default: return .init(id: p.id, name: label(p), text: "Pointed", done: true)
             }
-        case .ready: return .init(id: p.id, name: p.name, text: "Ready", done: true)
-        default: return .init(id: p.id, name: p.name, text: "Ready", done: true)
+        case .ready: return .init(id: p.id, name: label(p), text: "Ready", done: true)
+        default: return .init(id: p.id, name: label(p), text: "Ready", done: true)
         }
     }
     private func remoteChip(_ p: MultiplayerParticipant) -> TVSetupChip {
         let step = p.setupStep ?? ""
-        if !p.connected { return .init(id: p.id, name: p.name, text: "Reconnecting", done: false) }
-        if p.calibrated { return .init(id: p.id, name: p.name, text: "Ready", done: true) }
-        if step == "hold" { return .init(id: p.id, name: p.name, text: "Holding…", done: false) }
-        if let seeing = SportsGlowStep.seeing(step) { return .init(id: p.id, name: p.name, text: seeing ? "On the TV" : "Point at the TV", done: seeing) }
-        if step == SportsGlowStep.done { return .init(id: p.id, name: p.name, text: "Set", done: true) }
-        if step == "pointed" { return .init(id: p.id, name: p.name, text: "Pointed", done: true) }
-        if step == "timing" { return .init(id: p.id, name: p.name, text: "Tap Start", done: false) }
-        if step.hasPrefix("go:") { return .init(id: p.id, name: p.name, text: "Ready to start", done: true) }
-        if step.hasPrefix("check:") { return .init(id: p.id, name: p.name, text: "Swinging", done: false, pips: Int(step.dropFirst(6)) ?? 0) }
-        if step == "ready" { return .init(id: p.id, name: p.name, text: "Ready", done: true) }
-        if step == "quick" { return .init(id: p.id, name: p.name, text: "Ready", done: true) }
-        return .init(id: p.id, name: p.name, text: p.loaded ? "Point at the TV" : "Loading", done: false)
+        if !p.connected { return .init(id: p.id, name: label(p), text: "Reconnecting", done: false) }
+        if p.calibrated { return .init(id: p.id, name: label(p), text: "Ready", done: true) }
+        if step == "hold" { return .init(id: p.id, name: label(p), text: "Holding…", done: false) }
+        if let holding = SportsGlowStep.holding(step) { return .init(id: p.id, name: label(p), text: holding ? "Holding" : "Point and hold", done: holding) }
+        if step == SportsGlowStep.done { return .init(id: p.id, name: label(p), text: "Set", done: true) }
+        if step == "pointed" { return .init(id: p.id, name: label(p), text: "Pointed", done: true) }
+        if step == "timing" { return .init(id: p.id, name: label(p), text: "Tap Start", done: false) }
+        if step.hasPrefix("go:") { return .init(id: p.id, name: label(p), text: "Ready to start", done: true) }
+        if step.hasPrefix("check:") { return .init(id: p.id, name: label(p), text: "Swinging", done: false, pips: Int(step.dropFirst(6)) ?? 0) }
+        if step == "ready" { return .init(id: p.id, name: label(p), text: "Ready", done: true) }
+        if step == "quick" { return .init(id: p.id, name: label(p), text: "Ready", done: true) }
+        return .init(id: p.id, name: label(p), text: p.loaded ? "Point at the TV" : "Loading", done: false)
     }
 }
 

@@ -36,7 +36,8 @@ namespace GolfArcade.Game
         public static void Begin(GameObject host, bool external, int requestedHz)
         {
             Stop();
-            if (!external || requestedHz < FastLoop || FellBack) return;
+            // (not while the TV link runs the TV at another rate: a 50 Hz set, or a TV that needed the last level)
+            if (!external || requestedHz < FastLoop || FellBack || TVLink.TargetFps != TvRate) return;
             Application.targetFrameRate = FastLoop;
             OnDemandRendering.renderFrameInterval = FastLoop / TvRate;
             running = host.AddComponent<InputRate>();
@@ -53,7 +54,7 @@ namespace GolfArcade.Game
             if (!Fast) return;
             Fast = false; Generation++;
             OnDemandRendering.renderFrameInterval = 1;
-            Application.targetFrameRate = TvRate;
+            Application.targetFrameRate = TVLink.TargetFps;
         }
 
         /// Whole numbers: 2 % of 150 frames is exactly 3 (`150 * .02f` is not).

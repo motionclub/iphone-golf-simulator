@@ -22,6 +22,37 @@ import UIKit
         session.tennisPhase = "serve"
         XCTAssertTrue(session.tossVisible)
     }
+    /// 11-27 (Adnan: "once someone pauses resuming will not fix it"): a pause in a match already being played always ends on Resume.
+    func testResumeEndsAPauseInSoloTennis() {
+        let session = SportsSession()
+        session.timingStore = UserDefaults(suiteName: "solo-pause-\(UUID().uuidString)")!
+        session.active = true; session.ready = true; session.displayConnected = true
+        session.sport = "tennis"; session.motion.fixtureSensors = true; session.loading.cancel()
+        session.setupStage = .playing; session.phase = "steering"; session.paused = false
+        session.pause()
+        XCTAssertTrue(session.paused); XCTAssertTrue(session.menuPauseVisible)
+        session.readyToPlay()
+        XCTAssertFalse(session.paused, "Resume ends the pause")
+        XCTAssertFalse(session.menuPauseVisible)
+        XCTAssertEqual(session.setupStage, .playing)
+        session.active = false
+    }
+    func testResumeEndsAPauseInALocalOrOnlineTennisMatch() throws {
+        let session = SportsSession(), service = MultiplayerService.shared
+        session.timingStore = UserDefaults(suiteName: "online-pause-\(UUID().uuidString)")!
+        try service.enableMock(count: 2, player: Player(name: "You", colorIndex: 0))
+        defer { service.leave("test over"); session.active = false }
+        service.mockState(phase: .playing)
+        session.active = true; session.ready = true; session.displayConnected = true
+        session.sport = "tennis"; session.motion.fixtureSensors = true; session.loading.cancel()
+        session.debugSetOnlineMatch("paused-match", seat: 0)
+        session.setupStage = .playing; session.phase = "steering"; session.paused = false
+        session.pause()
+        XCTAssertTrue(session.paused)
+        session.readyToPlay()
+        XCTAssertFalse(session.paused, "Resume mid-match ends the pause (it used to go to the finished setup step and do nothing)")
+        XCTAssertEqual(session.setupStage, .playing)
+    }
     /// Online tennis sets up exactly as solo does before its first serve (2026-10-28): the court scan, the TV's delay, the timing check,
     /// then Ready, and only then is the player reported set up. (Versus tennis runs the timing drill on this phone's own court; before,
     /// online went from the scan straight to Ready.) A player coming back into a match already being played still goes from the scan
@@ -93,12 +124,12 @@ import UIKit
         XCTAssertNil(session.setupTurnWaitingFor, "no turns: both phones point at the TV at the same time")
         XCTAssertEqual(session.setupStage, .scan); XCTAssertTrue(session.showsOnlineTennisSetup)
         XCTAssertTrue(session.glowActive, "the circle is up on both phones at once")
-        XCTAssertEqual(session.glowMessage, "Get the TV inside the corners.")
+        XCTAssertEqual(session.glowMessage, "Point at the TV, then hold the button.")
     }
 
-    /// One TV, two phones (11-22, Adnan): the circle fills only while both phones see the TV at the same time. This is the phone with
-    /// the TV, which keeps the circle.
-    func testTheSharedCircleFillsOnlyWhileBothPhonesSeeTheTV() throws {
+    /// 11-26 (Adnan: "it requires us both to sit there and hold the button"): the phone with the TV fills its own circle while its own
+    /// button is held, whatever the other phone does; letting go pauses it.
+    func testTheTVPhonesCircleFillsWhileItHoldsWhateverTheOtherPhoneDoes() throws {
         let session = SportsSession(), service = MultiplayerService.shared
         session.timingStore = UserDefaults(suiteName: "shared-circle-\(UUID().uuidString)")!
         try service.enableMock(count: 2, player: Player(name: "You", colorIndex: 0))
@@ -113,27 +144,27 @@ import UIKit
         XCTAssertTrue(session.glowActive); XCTAssertTrue(session.ownsTV); XCTAssertTrue(session.sharesTV)
         var t = 1000.0
         func look(_ n: Int) { for _ in 0..<n { t += 0.1; session.receiveGlow(.init(time: t, seeing: true, delay: 0.14, match: 0.95, heading: 0.4)) } }
-        look(30)
-        XCTAssertEqual(session.glowProgress, 0, "the other phone is not on the TV: nothing fills")
-        XCTAssertTrue(session.glowMessage.hasSuffix("to point at the TV too."), session.glowMessage)
-        service.mockOneTV(otherStep: "glow:on", mineHasTV: true)
+        look(10)
+        XCTAssertEqual(session.glowProgress, 0, "nobody holding: nothing fills")
+        session.pressGlow()
         look(12)
         let filled = session.glowProgress
-        XCTAssertGreaterThan(filled, 0.3, "both on the TV: it fills")
-        service.mockOneTV(otherStep: "glow:off", mineHasTV: true)
+        XCTAssertGreaterThan(filled, 0.3, "holding here fills it, though the other phone is not holding")
+        XCTAssertFalse(session.glowMessage.contains("to hold too"), session.glowMessage)
+        session.releaseGlow()
         look(5)
-        XCTAssertLessThan(session.glowProgress, filled, "one phone off the TV: the circle drains")
-        service.mockOneTV(otherStep: "glow:on", mineHasTV: true)
+        XCTAssertEqual(session.glowProgress, filled, accuracy: 1e-9, "let go: the circle waits")
+        session.pressGlow()
         look(40)
         XCTAssertFalse(session.glowActive, "full")
         XCTAssertEqual(session.latencyReading ?? 0, 0.14 + SportsGlow.gameFrameLead, accuracy: 1e-9)
         XCTAssertEqual(SportsTiming.storedPicture(for: SportsTiming.currentTV(), defaults: session.timingStore) ?? 0, 0.14 + SportsGlow.gameFrameLead, accuracy: 1e-9)
         session.axisGate.locked = true; session.debugFinishPoint()
-        XCTAssertEqual(session.setupStage, .waiting, "set up with no flashes and no drill")
+        XCTAssertEqual(session.setupStage, .waiting, "set up with no flashes and no drill; the match starts when the other player is set too")
     }
 
-    /// The phone without the TV: it says when it sees the TV, mirrors the TV phone's circle, and is set up when that circle is full.
-    func testThePhoneWithoutTheTVFollowsTheSharedCircle() throws {
+    /// The phone without the TV fills its own circle (its direction through the TV) and then waits for the TV phone's timing.
+    func testThePhoneWithoutTheTVFillsItsOwnCircle() throws {
         let session = SportsSession(), service = MultiplayerService.shared
         try service.enableMock(count: 2, player: Player(name: "You", colorIndex: 0))
         defer { service.leave(); session.active = false }
@@ -146,16 +177,18 @@ import UIKit
         session.debugBeginOnlineSetup()
         XCTAssertTrue(session.glowActive); XCTAssertFalse(session.ownsTV)
         var t = 50.0
-        func look() { t += 0.1; session.receiveGlow(.init(time: t, seeing: true, delay: 0.3, match: 0.9, heading: -1)) }
-        look()
-        XCTAssertEqual(session.glowProgress, 0)
-        service.mockOneTV(otherStep: "glow:on:60"); look()
-        XCTAssertEqual(session.glowProgress, 0.6, accuracy: 1e-9, "the TV phone's circle")
-        XCTAssertTrue(session.glowActive)
-        service.mockOneTV(otherStep: SportsGlowStep.done); look()
-        XCTAssertFalse(session.glowActive, "the TV phone's circle is full")
+        func look(_ n: Int = 1) { for _ in 0..<n { t += 0.1; session.receiveGlow(.init(time: t, seeing: true, delay: 0.3, match: 0.9, heading: -1)) } }
+        look(3)
+        XCTAssertEqual(session.glowProgress, 0, "not holding: nothing fills")
+        session.pressGlow()
+        look(8)
+        XCTAssertGreaterThan(session.glowProgress, 0.2, "its own circle fills while its button is held, the TV phone not holding")
+        look(40)
+        XCTAssertFalse(session.glowActive, "its circle is full")
         session.axisGate.locked = true; session.debugFinishPoint()
-        XCTAssertEqual(session.setupStage, .waiting, "no timing check here either, and no Ready tap")
+        XCTAssertEqual(session.calibrationStep, .waitingForTV, "the TV phone has not timed the TV yet")
+        service.mockOneTV(otherStep: SportsGlowStep.done); session.advanceCalibration()
+        XCTAssertEqual(session.setupStage, .waiting, "no timing check, no Ready tap")
     }
 
     /// The TV phone's own pointing is still under way: the phone without the TV waits for it after it is pointed.

@@ -19,6 +19,9 @@ namespace GolfArcade.Majestic
     public sealed class MajesticWeatherFx
     {
         public const int MaxDrops = 400;
+        /// map-polish weather 11-24: rain and snow close to the lens in real numbers (1000), and splashes on the ground.
+        public static readonly int DropCap = WeatherRealism.V2 ? 1000 : MaxDrops;
+        readonly ParticleSystem splash; readonly Material splashMat; float splashDebt;
         /// The most wind wisps in the air at once (a full gale); a light breeze draws two or three, calm none.
         public const int MaxWisps = 9;
         readonly GameObject root;
@@ -59,13 +62,28 @@ namespace GolfArcade.Majestic
             go.transform.SetParent(root.transform, false);
             drops = go.AddComponent<ParticleSystem>();
             drops.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            var main = drops.main; main.loop = true; main.playOnAwake = false; main.maxParticles = MaxDrops;
+            var main = drops.main; main.loop = true; main.playOnAwake = false; main.maxParticles = DropCap;
             main.simulationSpace = ParticleSystemSimulationSpace.World; main.startSpeed = 0; main.gravityModifier = 0;
             var emission = drops.emission; emission.enabled = false;
             var shape = drops.shape; shape.enabled = false;
             dropRenderer = go.GetComponent<ParticleSystemRenderer>();
             dropMat = new Material(dropShader) { name = "Majestic weather drops" };
             dropRenderer.sharedMaterial = dropMat; dropRenderer.shadowCastingMode = ShadowCastingMode.Off; dropRenderer.receiveShadows = false;
+
+            // splashes: a small crown thrown up where each drop lands, just ahead of the lens (outside the ball corridor)
+            var sgo = new GameObject("Rain splashes") { layer = BallLook.OverlayLayer };
+            sgo.transform.SetParent(root.transform, false);
+            splash = sgo.AddComponent<ParticleSystem>();
+            splash.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var sm = splash.main; sm.loop = true; sm.playOnAwake = false; sm.maxParticles = 500; sm.simulationSpace = ParticleSystemSimulationSpace.World; sm.startSpeed = 0; sm.gravityModifier = 0;
+            var se = splash.emission; se.enabled = false; var ss = splash.shape; ss.enabled = false;
+            var grow = splash.sizeOverLifetime; grow.enabled = true; grow.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.EaseInOut(0, .35f, 1, 1.25f));
+            var fadeOut = splash.colorOverLifetime; fadeOut.enabled = true;
+            var fg = new Gradient(); fg.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) }, new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(.8f, .35f), new GradientAlphaKey(0, 1) });
+            fadeOut.color = fg;
+            var sr = sgo.GetComponent<ParticleSystemRenderer>(); sr.renderMode = ParticleSystemRenderMode.Billboard;
+            splashMat = new Material(dropShader) { name = "Majestic weather splashes" }; splashMat.SetFloat(KindId, 6);
+            sr.sharedMaterial = splashMat; sr.shadowCastingMode = ShadowCastingMode.Off; sr.receiveShadows = false;
 
             wispMat = new Material(dropShader) { name = "Majestic weather wind wisps" };
             wispMat.SetFloat(KindId, 5);
@@ -133,6 +151,7 @@ namespace GolfArcade.Majestic
             fall.enabled = false; wall.enabled = false; rainbow.enabled = false; beams.enabled = false;
             Mirror(null, false);
             if (drops) { drops.Clear(); drops.Stop(); }
+            if (splash) { splash.Clear(); splash.Stop(); }
             if (!keepWisps) foreach (var s in wisps) EndWisp(s);
             foreach (var b in bombs) if (b.t) b.t.gameObject.SetActive(false);
         }
@@ -173,8 +192,10 @@ namespace GolfArcade.Majestic
             {
                 fall.transform.position = at; fall.transform.localScale = Vector3.one * Mathf.Max(cam.nearClipPlane * 4, 2f);
                 var lit = Color.Lerp(w.FogColour * 1.25f, Color.white, look.Fall == WeatherFall.Snow ? .6f : .15f);
-                if (look.Fall == WeatherFall.Ash) lit = new Color(.42f, .4f, .4f);
+                if (WeatherRealism.V2 && look.Fall == WeatherFall.Rain) lit = Color.Lerp(Shader.GetGlobalColor("_WxAerialColor").grayscale * 1.5f * Color.white, new Color(.8f, .84f, .9f), .7f);
+                if (look.Fall == WeatherFall.Ash) lit = WeatherRealism.V2 ? new Color(.2f, .19f, .19f) : new Color(.42f, .4f, .4f);
                 fallMat.SetFloat(AmountId, look.Precip);
+                fallMat.SetFloat("_Real", WeatherRealism.V2 && !w.Tennis ? 1 : 0);
                 fallMat.SetFloat(KindId, kind);
                 fallMat.SetColor(ColorId, lit + new Color(.3f, .32f, .4f) * w.Flash);
                 fallMat.SetFloat(WindId, Vector2.Dot(w.WindDir, new Vector2(cam.transform.right.x, cam.transform.right.z)) * (look.Wind * .5f + w.GustNow * .4f) * (kind == 1 ? .25f : 1f));
@@ -183,6 +204,7 @@ namespace GolfArcade.Majestic
                 fallMat.SetVector(CorridorId, corridor); fallMat.SetFloat(CorridorRId, corridorR);
             }
             NearDrops(w, cam, look, dt);
+            Splashes(w, cam, look, dt);
             Wisps(w, cam, dt);
 
             // the sky
@@ -196,38 +218,58 @@ namespace GolfArcade.Majestic
                 wall.transform.localScale = Vector3.one * far;
                 wallMat.SetFloat(AmountId, storm * Mathf.Lerp(.55f, 1, look.Cloud));
                 bool ash = w.Family == Sky.Ash;
+                bool shafts = WeatherRealism.V2 && !w.Tennis && RenderSettings.skybox && RenderSettings.skybox.HasProperty("_WxBlend");
+                wallMat.SetFloat("_Mode", shafts ? 4 : 2);
+                wallMat.SetFloat("_SrcBlend", shafts ? (float)BlendMode.One : (float)BlendMode.SrcAlpha);
                 var deck = ash ? new Color(.16f, .1f, .09f) : Color.Lerp(new Color(.1f, .115f, .15f), new Color(.24f, .26f, .31f), 1 - storm);
                 wallMat.SetColor(ColorId, deck * Mathf.Clamp(RenderSettings.ambientSkyColor.maxColorComponent * 1.4f, .45f, 1.1f));
                 wallMat.SetColor(GlowId2, ash ? new Color(1f, .38f, .12f) * (.35f + .65f * w.Flash) : Color.black);
                 wallMat.SetFloat(FlashId, w.Flash);
+                if (shafts)
+                {
+                    // the rain shafts are the grey of the sky behind them, a little darker, all round the horizon ahead
+                    var behind = Shader.GetGlobalColor("_WxAerialColor");
+                    wallMat.SetColor(ColorId, (ash ? new Color(.3f, .24f, .22f) : behind * .78f));
+                    wallMat.SetColor(GlowId2, ash ? new Color(1f, .38f, .12f) * .25f : Color.black);
+                    wall.transform.rotation = Quaternion.LookRotation(fwd);
+                }
             }
             rainbow.enabled = w.Rainbow > .01f;
             if (rainbow.enabled)
             {
                 var toward = w.Tennis ? Vector3.forward : TowardPin(at, fwd);
                 var centre = (toward - Vector3.up * .32f).normalized;
+                if (WeatherRealism.V2 && !w.Tennis && RenderSettings.sun)
+                {
+                    // a real bow is centred on the antisolar point (straight away from the sun, as far below the horizon as the
+                    // sun is above it), radius 42 deg: it stands where it really would, or is out of view when you face the sun
+                    centre = RenderSettings.sun.transform.forward.normalized;
+                }
                 rainbow.transform.SetPositionAndRotation(at + centre * far, Quaternion.LookRotation(centre));
                 rainbow.transform.localScale = Vector3.one * far;
-                rainbowMat.SetFloat(AmountId, w.Rainbow * .55f);
+                rainbowMat.SetFloat(AmountId, w.Rainbow * (WeatherRealism.V2 ? .5f : .55f));
+                rainbowMat.SetFloat(FlashId, WeatherRealism.V2 ? -1 : 0);
             }
             beams.enabled = w.Beams > .01f;
             if (beams.enabled)
             {
                 var sun = RenderSettings.sun; var toSun = sun ? -sun.transform.forward : Vector3.up;
                 var beamColor = sun ? sun.color : Color.white;
-                if (w.Now.Shafts > .01f && w.Phase != WeatherPhase.Clearing)
+                bool godRays = WeatherRealism.V2 && !w.Tennis && w.Weather == Weather.Gusty;
+                if (w.Now.Shafts > .01f && w.Phase != WeatherPhase.Clearing && !godRays)
                 {
                     // storm: the sun breaking through on the far side from the storm wall, low and golden (W03), in view
                     toSun = (Quaternion.Euler(0, -38, 0) * fwd * Mathf.Cos(14 * Mathf.Deg2Rad) + Vector3.up * Mathf.Sin(14 * Mathf.Deg2Rad)).normalized;
                     beamColor = new Color(1f, .78f, .45f);
                 }
                 // storm shafts hang in the air in front of the near hills (w.Tennis: the stands); the clearing's sit far off
-                float beamDist = w.Now.Shafts > .01f && w.Phase != WeatherPhase.Clearing ? (w.Tennis ? 45 : 85) : far;
+                float beamDist = w.Now.Shafts > .01f && w.Phase != WeatherPhase.Clearing && !godRays ? (w.Tennis ? 45 : 85) : far;
                 beams.transform.SetPositionAndRotation(at + toSun * beamDist, Quaternion.LookRotation(toSun) * Quaternion.Euler(0, 0, now * 1.5f));
                 beams.transform.localScale = Vector3.one * beamDist;
-                beamsMat.SetFloat(AmountId, w.Beams * .32f);
+                beamsMat.SetFloat(AmountId, w.Beams * (WeatherRealism.V2 ? .26f : .32f));
+                beamsMat.SetFloat("_Mode", WeatherRealism.V2 ? 1.3f : 1);
                 // storm shafts are light in the air between camera and hills: drawn over them (clearing beams stay behind the scene)
-                beamsMat.SetFloat("_ZTest", w.Now.Shafts > .01f && w.Phase != WeatherPhase.Clearing ? (float)CompareFunction.Always : (float)CompareFunction.LessEqual);
+                beamsMat.SetFloat("_ZTest", w.Now.Shafts > .01f && w.Phase != WeatherPhase.Clearing && !godRays ? (float)CompareFunction.Always : (float)CompareFunction.LessEqual);
                 beamsMat.SetColor(ColorId, beamColor);
             }
             Bombs(dt);
@@ -281,11 +323,14 @@ namespace GolfArcade.Majestic
             if (!drops.isPlaying) drops.Play();
             bool rain = kind == 1;
             float life = rain ? .55f : 3.2f;
-            dropRenderer.renderMode = rain ? ParticleSystemRenderMode.Stretch : ParticleSystemRenderMode.Billboard;
-            dropRenderer.velocityScale = rain ? .045f : 0; dropRenderer.lengthScale = rain ? 1 : 1;
+            bool real = WeatherRealism.V2 && !w.Tennis;
+            // (real snow / ash: stretched a little along the fall, the motion blur a camera sees)
+            dropRenderer.renderMode = rain || (real && kind == 2) ? ParticleSystemRenderMode.Stretch : ParticleSystemRenderMode.Billboard;
+            dropRenderer.velocityScale = rain ? (real ? .032f : .045f) : real && kind == 2 ? .06f : 0; dropRenderer.lengthScale = rain ? 1 : real && kind == 2 ? 1.4f : 1;
             dropMat.SetFloat(KindId, kind);
-            var lit = rain ? Color.Lerp(w.FogColour * 1.4f, Color.white, .3f) : kind == 2 ? new Color(.97f, .98f, 1f) : new Color(.36f, .34f, .34f);
-            int cap = Mathf.RoundToInt(MaxDrops * Mathf.Clamp01(amount));
+            var lit = rain ? Color.Lerp(w.FogColour * 1.4f, Color.white, .3f) : kind == 2 ? new Color(.97f, .98f, 1f) : WeatherRealism.V2 ? new Color(.17f, .16f, .16f) : new Color(.36f, .34f, .34f);
+            if (real && rain) lit = Color.Lerp(Shader.GetGlobalColor("_WxAerialColor").grayscale * 1.6f * Color.white, new Color(.84f, .87f, .92f), .7f);
+            int cap = Mathf.RoundToInt((real ? DropCap : MaxDrops) * Mathf.Clamp01(amount));
             spawnDebt += cap / life * dt;
             int n = Mathf.Min((int)spawnDebt, Mathf.Max(0, cap - drops.particleCount)); spawnDebt -= (int)spawnDebt;
             if (n <= 0) return;
@@ -298,7 +343,7 @@ namespace GolfArcade.Majestic
             {
                 for (int attempt = 0; attempt < 4; attempt++)
                 {
-                    float z = Mathf.Lerp(rain ? 1.6f : 3.5f, 16f, Mathf.Pow(R(0, 1), 1.6f));
+                    float z = Mathf.Lerp(rain ? (real ? 4.5f : 1.6f) : 3.5f, 16f, Mathf.Pow(R(0, 1), 1.6f));
                     float x = R(-1, 1) * z * tanH * cam.aspect * 1.15f, y = R(-1, 1.2f) * z * tanH * 1.15f;
                     var p = at + t.forward * z + t.right * x + t.up * y;
                     var end = p + fall * life * 1.15f;   // (the longest life a drop can get)
@@ -308,11 +353,36 @@ namespace GolfArcade.Majestic
                     if (hit) { Rejected++; continue; }
                     float size = rain ? R(.012f, .022f) : kind == 2 ? R(.03f, .06f) : R(.035f, .07f);
                     var c = lit; c.a = rain ? R(.35f, .6f) : R(.7f, .95f);
+                    if (real) { size *= rain ? Mathf.Lerp(1.4f, .8f, z / 16f) : Mathf.Lerp(1.05f, .6f, z / 16f); if (!rain) c.a *= Mathf.Lerp(.55f, 1f, z / 16f); if (rain) c.a = R(.3f, .55f) * Mathf.Lerp(.75f, 1.1f, z / 16f); }
                     if (kind == 3 && R(0, 1) < .12f * look.Embers) { c = new Color(1f, R(.35f, .6f), .12f, 1f); size *= .7f; }
                     var v = fall + new Vector3(R(-.3f, .3f), R(-.5f, .5f), R(-.3f, .3f)) * (rain ? 1 : .6f);
                     drops.Emit(new ParticleSystem.EmitParams { position = p, velocity = v, startSize = size, startColor = c, startLifetime = life * R(.8f, 1.1f) }, 1);
                     break;
                 }
+            }
+        }
+
+        /// map-polish weather 11-24: rain landing on the ground just ahead (2-22 m), each drop a small crown that grows and fades in
+        /// ~0.2 s; never in the ball corridor. Golf: on the course's ground; tennis: none (the court has its own wet mirror).
+        void Splashes(MajesticWeather w, Camera cam, WeatherLook look, float dt)
+        {
+            bool on = WeatherRealism.V2 && !w.Tennis && look.Fall == WeatherFall.Rain && look.Precip > .05f && Time.timeScale > 0;
+            if (!on) { if (splash.isPlaying || splash.particleCount > 0) { splash.Clear(); splash.Stop(); } return; }
+            if (!splash.isPlaying) splash.Play();
+            splashDebt += look.Precip * 240f * dt;
+            int n = (int)splashDebt; splashDebt -= n;
+            var t = cam.transform; var f = t.forward; f.y = 0; f = f.sqrMagnitude > 1e-4f ? f.normalized : Vector3.forward;
+            var right = Vector3.Cross(Vector3.up, f);
+            float tanH = Mathf.Tan(cam.fieldOfView * .5f * Mathf.Deg2Rad) * cam.aspect;
+            var c = Color.Lerp(Shader.GetGlobalColor("_WxAerialColor").grayscale * 1.7f * Color.white, new Color(.88f, .9f, .94f), .6f);
+            for (int i = 0; i < n; i++)
+            {
+                float z = Mathf.Lerp(2f, 22f, Mathf.Pow(R(0, 1), 1.4f));
+                var p = t.position + f * z + right * (R(-1, 1) * z * tanH * 1.05f);
+                p.y = (float)HoleView.GroundHeight(HoleView.ToCourse(p)) + .02f;
+                if (InCorridor(p, w, 2.4f)) { Rejected++; continue; }
+                var ca = c; ca.a = R(.45f, .8f);
+                splash.Emit(new ParticleSystem.EmitParams { position = p + Vector3.up * .06f, startSize = R(.1f, .2f) * Mathf.Lerp(.8f, 1.5f, z / 22f), startColor = ca, startLifetime = R(.16f, .26f) }, 1);
             }
         }
 
@@ -325,6 +395,9 @@ namespace GolfArcade.Majestic
             float mph = w.Wind01;
             float level = w.Now.Wind * .6f + w.GustNow * .5f * w.Now.Gust + mph * .5f;
             int want = w.PlayShare < .5f || level < .12f ? 0 : Mathf.Clamp(Mathf.CeilToInt(level * MaxWisps), 1, MaxWisps);
+            // map-polish weather 11-24: real wind is seen in the grass, trees, sea and cloud, not drawn in the air; a few faint
+            // streaks are left on a gusty day only (none in rain or storms: the rain's slant shows the wind)
+            if (WeatherRealism.V2 && !w.Tennis) want = w.Weather == Weather.Gusty ? Mathf.Min(want, 3) : 0;
             int live = 0;
             foreach (var s in wisps) if (s.live) live++;
             var dir = new Vector3(w.WindDir.x, 0, w.WindDir.y);
@@ -375,11 +448,11 @@ namespace GolfArcade.Majestic
                 s.curlR = R(0, 1) < .4f ? R(.8f, 1.5f) : 0; s.curlAt = R(.3f, life - .9f);
                 var tr = s.trail; var go = tr.gameObject;
                 go.SetActive(true); go.transform.position = start;
-                tr.Clear(); tr.time = R(.7f, 1f); tr.widthMultiplier = R(.11f, .2f) * Mathf.Sqrt(z / 8f);
+                tr.Clear(); tr.time = R(.7f, 1f); tr.widthMultiplier = R(.11f, .2f) * Mathf.Sqrt(z / 8f) * (WeatherRealism.V2 && !w.Tennis ? .45f : 1);
                 var tint = Color.Lerp(w.FogColour * 1.4f, Color.white, .7f); tint.a = 1;
                 var g = new Gradient();
                 g.SetKeys(new[] { new GradientColorKey(tint, 0), new GradientColorKey(tint, 1) },
-                          new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(R(.55f, .75f), .3f), new GradientAlphaKey(0, 1) });
+                          new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(R(.55f, .75f) * (WeatherRealism.V2 && !w.Tennis ? .35f : 1), .3f), new GradientAlphaKey(0, 1) });
                 tr.colorGradient = g; tr.emitting = true;
                 return;
             }
@@ -410,8 +483,9 @@ namespace GolfArcade.Majestic
             for (int i = 0; i < bombs.Count; i++)
             {
                 var (t, trail, _) = bombs[i];
-                t.gameObject.SetActive(true); t.position = bombVent + new Vector3(R(-4, 4), 0, R(-4, 4)); t.localScale = Vector3.one * R(8f, 14f);
+                t.gameObject.SetActive(true); t.position = bombVent + new Vector3(R(-4, 4), 0, R(-4, 4)); t.localScale = Vector3.one * (WeatherRealism.V2 ? R(2.2f, 4f) : R(8f, 14f));
                 trail.Clear(); trail.emitting = true; trail.time = .9f;
+                if (WeatherRealism.V2) trail.widthMultiplier = .35f;   // map-polish weather: clots with thin glowing tails, not giant white balls
                 var side = Quaternion.Euler(0, R(0, 360), 0) * Vector3.forward;
                 bombs[i] = (t, trail, side * R(10, 26) + Vector3.up * R(34, 52));
             }
@@ -429,7 +503,7 @@ namespace GolfArcade.Majestic
                 v += Vector3.down * 16f * dt; t.position += v * dt;
                 bombs[i] = (t, trail, v);
             }
-            bombMat.SetFloat(AmountId, 1);
+            bombMat.SetFloat(AmountId, WeatherRealism.V2 ? .22f : 1);
         }
 
         // ------------------------------------------------------------------ meshes

@@ -37,6 +37,7 @@ Properties {
  _TurfManaged("Managed turf hierarchy",Float)=0
  _PaletteDetail("Calibrated dense turf map",Range(0,1))=0
  _TurfMidpoint("Measured turf atlas luminance",Float)=.103
+ _RealTurf("Realistic turf: patches, mow direction, sheen (map-polish 11-23)",Range(0,1))=0
 
 }
 SubShader {
@@ -56,11 +57,14 @@ HLSLPROGRAM
 #pragma multi_compile_fog
    #pragma multi_compile_fragment _ MAJESTIC_WEATHER_ON // MAJESTIC_WEATHER_HOOK
 #pragma multi_compile_local_fragment _ _GOLF_SAND
+#pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION   // map-polish 11-23: contact shadow from the renderer SSAO
 
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 #include "../../Environment/Shaders/EnvironmentSurface.hlsl"
 #include "../../Tennis/Shaders/HeroLighting.hlsl"
 #include "GolfTurfField.hlsl"
+TEXTURE2D(_WildScreeMap);SAMPLER(sampler_WildScreeMap);half _WildScree;half4 _WildScreeTint;half _WildMacro;
+float _TurfDusk; float4 _TurfDuskTint;   // magma2: Magma's dusk turf grade (globals, 0 elsewhere)
 half GolfShadowAttenuation(float3 world)
             {
                 #if defined(_MAIN_LIGHT_SHADOWS_SCREEN)
@@ -97,6 +101,8 @@ V GolfLitVertex(A a) {
  #endif
  return o;
 }
+half4 _GolfAerial; half _GolfAerialMax;   // map-polish meadow 11-24: aerial perspective (rgb haze, w half distance; 0 = off)
+half3 GolfAerial(half3 c,float3 w){ if(_GolfAerial.w<=0) return c; float d=distance(w,_WorldSpaceCameraPos); return lerp(c,_GolfAerial.rgb,_GolfAerialMax*(1-exp2(-d/_GolfAerial.w))); }
 half4 GolfFragment(V i):SV_Target {
  UNITY_SETUP_INSTANCE_ID(i);
  float3 view=GetWorldSpaceViewDir(i.w);
@@ -124,6 +130,16 @@ half4 GolfFragment(V i):SV_Target {
    surfaceT=SafeNormalize(half3(1,0,0)-n*n.x);surfaceB=cross(surfaceT,n);
   }
   base=SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,groundUV);
+  // wildisles2 pass 2 (global _WildMacro, Wild Isles only): break the photo's repeat with a second, turned and rescaled
+  // sample laid over it in drifting patches, then broad lusher/drier patches across the course
+  if(_WildMacro>.001h && _WorldUV>.5h) {
+   half wm=_WildMacro*(_Surface>1.5h&&_Surface<2.5h?.3h:1);
+   half pa=GolfTurfNoise(i.w.xz*.031h)*.65h+GolfTurfNoise(i.w.xz*.11h+7.3h)*.35h;
+   float2 ruv=float2(groundUV.x*.8-groundUV.y*.6,groundUV.x*.6+groundUV.y*.8)*.61+.37;
+   half4 b2=SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,ruv);
+   base=lerp(base,b2,smoothstep(.38h,.62h,GolfTurfNoise(i.w.xz*.07h+3.1h))*wm);
+   base.rgb*=lerp(1,lerp(half3(.86h,.90h,.80h),half3(1.07h,1.07h,1.0h),pa),wm);
+  }
   if(_PaletteMode>.5h) {
    // Preserve authored blade detail with a controlled green hue and quiet contrast.
    half value=dot(base.rgb,half3(.2126h,.7152h,.0722h));
@@ -177,20 +193,89 @@ half4 GolfFragment(V i):SV_Target {
    base.rgb*=(_Surface>1.5h&&_Surface<3.5h)?edges.r:edges.g;
   #endif
  #endif
+ half turfSheen=0;
+ #if !defined(GOLF_ROCK) && !defined(_GOLF_SAND)
+ if(_RealTurf>.001h && _Surface<4.5h) {
+  // Realistic turf (map-polish 11-23). From the camera, real turf reads as colour at several scales,
+  // stripes from the way the blades lean, and a soft skylit sheen at grazing angles.
+  float2 xz=i.w.xz;                                    // yards
+  half putting=(_Surface>1.5h&&_Surface<2.5h)?1.0h:0.0h;
+  half rough=_Surface<.5h?1.0h:0.0h;
+  float footprint=max(length(ddx(i.w)),length(ddy(i.w)));
+  // 1. broad patches 8-40 yd: soil, irrigation, wear (drier and yellower / lusher and bluer)
+  half broad=GolfTurfNoise(xz*.035+float2(3.1,8.7))*.6h+GolfTurfNoise(xz*.11+17.3)*.4h;
+  // 2. clumps .3-1.5 yd, faded out before they alias
+  half clump=GolfTurfNoise(xz*1.3+5.1)*.55h+GolfTurfNoise(xz*3.7+9.7)*.45h;
+  half clumpFade=1-smoothstep(.12h,.8h,footprint*3.7h);
+  half amp=_RealTurf;
+  half value=1+(broad-.5h)*lerp(.38h,.14h,putting)*amp+(clump-.5h)*lerp(lerp(.14h,.26h,rough),.05h,putting)*clumpFade*amp;
+  half3 dry=half3(1.12h,1.05h,.74h), lush=half3(.88h,1.0h,1.08h);
+  half3 tint=lerp(lush,dry,saturate((broad-.38h)*1.7h));
+  half3 c=base.rgb*lerp(half3(1,1,1),tint,lerp(.75h,.30h,putting)*amp)*value;
+  // 3. mowing direction: neighbouring stripes are cut in opposite directions; blades leaning away from the
+  //    viewer show their lit tops (light), leaning toward show the shaded blade sides (dark). Flips with view.
+  if(rough<.5h) {
+   float2 across=normalize(_StripeDirection.xz+float2(1e-4,0));
+   float phase=dot(xz,across)/max(_StripeWidth,.5h);
+   if(_WorldUV>.5h && _FollowCourse>.5h) phase=SAMPLE_TEXTURE2D(_MowingMap,sampler_MowingMap,(xz-_MowingBounds.xy)*_MowingBounds.zw).x/max(_StripeWidth,.5h);
+   half side=GolfBand(phase);
+   float2 along=float2(-across.y,across.x);
+   half lean=dot(normalize(v.xz+float2(1e-4,0)),along)*saturate(1.6h-v.y*1.6h);   // strongest at low, along-the-cut views
+   c*=1+side*lean*lerp(.11h,.17h,putting)*amp;   // 11-24: a green's stripes are its signature: stronger than the fairway's
+   if(putting>.5h) c*=1+GolfBand(dot(xz,along)/max(_StripeWidth,.5h))*dot(normalize(v.xz+float2(1e-4,0)),across)*.06h*amp;   // cross cut
+  }
+  if(putting>.5h) {
+   // 11-24 putting surface: bent grass cut to 3 mm is a fine, even, slightly blue-green velvet; its grain shows only
+   // close up (faded out before it can shimmer)
+   half grain=GolfTurfNoise(xz*16.0+3.3)*.6h+GolfTurfNoise(xz*41.0+7.1)*.4h;
+   half grainFade=1-smoothstep(.02h,.12h,footprint);
+   c*=1+(grain-.5h)*.16h*grainFade*amp;
+   half cl=dot(c,half3(.2126h,.7152h,.0722h));
+   c=lerp(c,c*half3(.94h,1.0h,1.04h),.6h*amp);   // a touch cooler than the fairway (a full desaturate went grey on Cliffside)
+  }
+  // wildisles2 11-24: turf can't hold on the steepest banks under the cliffs: there it breaks into rocky scree on the
+  // course's rock scan, with a ragged, noisy edge (Wild Isles only: global _WildScree)
+  if(_WildScree>.5h && putting<.5h) {
+   half3 gn=normalize(i.n);
+   half steep=smoothstep(.70h,.45h,gn.y);
+   if(steep>.001h) {
+    half3 bw=abs(gn);bw*=bw;bw/=max(dot(bw,half3(1,1,1)),.001h);
+    float3 rp=i.w*.11;
+    half3 rk=SAMPLE_TEXTURE2D(_WildScreeMap,sampler_WildScreeMap,rp.zy).rgb*bw.x+SAMPLE_TEXTURE2D(_WildScreeMap,sampler_WildScreeMap,rp.xz).rgb*bw.y+SAMPLE_TEXTURE2D(_WildScreeMap,sampler_WildScreeMap,rp.xy).rgb*bw.z;
+    rk*=_WildScreeTint.rgb;
+    half nz=GolfTurfNoise(xz*.21+i.w.y*.37)*.6h+GolfTurfNoise(xz*.9+i.w.y*1.3)*.4h;
+    half m=saturate((steep-.45h)*3.2h+(nz-.5h)*1.4h);
+    c=lerp(c,lerp(rk,rk*c*4.0h,.25h),m);   // a little moss and grass left in the scree
+   }
+  }
+  base.rgb=c;
+  // 4. grazing sheen: blade cuticles scatter skylight toward a low view
+  half graze=1-saturate(dot(n,v)); graze*=graze*graze;
+  turfSheen=graze*lerp(lerp(.05h,.03h,rough),.10h,putting)*amp;   // a green's dense short blades (and the dew) shine at a low view
+ }
+ #endif
  half3 albedo=base.rgb*_BaseColor.rgb;
  half gloss=_Smoothness*lerp(1,base.a,_SheenFromAlpha);
  Light main=GetMainLight();
  if(_EnvironmentWeatherEnabled<.5h)main=HeroMain(main);
  main.shadowAttenuation=GolfShadowAttenuation(i.w);
- half3 colour=albedo*(i.illumination-i.key+HeroWrapped(n,main.direction,_Wrap)*main.color*main.shadowAttenuation);
+ half ssao=1;
+ #if defined(_SCREEN_SPACE_OCCLUSION) && !defined(GOLF_ROCK)
+  if(_RealTurf>.001h) ssao=lerp(1,SampleAmbientOcclusion(GetNormalizedScreenSpaceUV(i.p)),_RealTurf);
+ #endif
+ half3 colour=albedo*((i.illumination-i.key)*ssao+HeroWrapped(n,main.direction,_Wrap)*main.color*main.shadowAttenuation*lerp(1,ssao,.35h));
  half3 h=SafeNormalize(main.direction+v);
  half spec=pow(saturate(dot(n,h)),lerp(24.0h,90.0h,saturate(gloss)));
  colour+=main.color*main.shadowAttenuation*spec*(.008h+gloss*.025h);
  half edge=1-saturate(dot(n,v));edge*=edge;edge*=edge;
  colour+=albedo*edge*gloss*.10h*main.color*main.shadowAttenuation;
+ colour+=turfSheen*((i.illumination-i.key)+main.color*main.shadowAttenuation*.2h)*lerp(half3(.9h,.97h,1.04h),albedo*3.0h,.55h);
  #if defined(GOLF_ROCK)
  if(_EmissionEnabled>.5h)colour+=base.aaa*_EmissionColor.rgb;
  #endif
+ // magma2: volcanic dusk (global, 0 off): turf a touch darker and less saturated under the violet sky and the ash
+ if(_TurfDusk>.001 && _Surface<4.5h) colour=lerp(colour,dot(colour,half3(.3h,.59h,.11h))*_TurfDuskTint.rgb,_TurfDusk)*(1-.12h*_TurfDusk);
+ colour=GolfAerial(colour,i.w);
  return half4(EnvironmentFog(EnvironmentTurfWeather(colour),i.fog,i.w),1);
 }
 

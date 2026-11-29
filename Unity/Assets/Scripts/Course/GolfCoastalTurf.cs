@@ -56,6 +56,9 @@ namespace GolfArcade.Course
         readonly List<Cell> cells=new();
         readonly List<Matrix4x4> near=new(),mid=new(),far=new();
         readonly List<float> nearTypes=new(),midTypes=new(),farTypes=new();
+        readonly List<float> nearDensity=new(),midDensity=new(),farDensity=new();
+        float midRatio=1,farRatio=1;   // blades per cell of the mid and far meshes relative to the near / mid one
+        static readonly bool BlendRings=Environment.GetEnvironmentVariable("GOLF_REALISM")!="0"&&Environment.GetEnvironmentVariable("GOLF_TURF_RING_BLEND")!="0";
         MaterialPropertyBlock nearProperties,midProperties,farProperties;
         readonly List<Material> groundMaterials=new();
         Mesh nearMesh,midMesh,farMesh;Matrix4x4 nearBasis,midBasis,farBasis;Material grass;Bounds tileBounds;
@@ -100,6 +103,10 @@ namespace GolfArcade.Course
             nearMesh=n.sharedMesh;midMesh=m.sharedMesh;farMesh=f.sharedMesh;
             nearProperties=new MaterialPropertyBlock();midProperties=new MaterialPropertyBlock();farProperties=new MaterialPropertyBlock();
             nearProperties.SetFloatArray("_TurfSurface",new float[NearLimit]);midProperties.SetFloatArray("_TurfSurface",new float[MidLimit]);farProperties.SetFloatArray("_TurfSurface",new float[CellLimit]);
+            nearProperties.SetFloatArray("_CellDensity",new float[NearLimit]);midProperties.SetFloatArray("_CellDensity",new float[MidLimit]);farProperties.SetFloatArray("_CellDensity",new float[CellLimit]);
+            float nt=n.sharedMesh.GetIndexCount(0),mt=m.sharedMesh.GetIndexCount(0),ft=f.sharedMesh.GetIndexCount(0);
+            midRatio=Mathf.Clamp01(mt/Mathf.Max(1,nt));farRatio=Mathf.Clamp01(ft/Mathf.Max(1,mt));
+            Debug.Log($"[GolfCoastalTurf] blade meshes near/mid/far {nt/3}/{mt/3}/{ft/3} tris; ring blend {(BlendRings?"on":"off")}");
             nearBasis=prefab.transform.worldToLocalMatrix*n.transform.localToWorldMatrix;
             midBasis=prefab.transform.worldToLocalMatrix*m.transform.localToWorldMatrix;
             farBasis=prefab.transform.worldToLocalMatrix*f.transform.localToWorldMatrix;
@@ -147,7 +154,7 @@ namespace GolfArcade.Course
             PatchCenter=teeAnchor+new Vector3(key.x*step,0,key.y*step);
             bool fadeEdge=Environment.GetEnvironmentVariable("VISUAL_TURF_EDGE")!="0";
             grass.SetVector("_PatchCenter",new Vector4(PatchCenter.x,0,PatchCenter.z,fadeEdge?1:0));
-            grass.SetVector("_PatchFade",new Vector4(8f*YardsPerMeter,11.1f*YardsPerMeter,0,0));
+            grass.SetVector("_PatchFade",new Vector4((Environment.GetEnvironmentVariable("GOLF_REALISM")=="0"?8f:4.5f)*YardsPerMeter,11.1f*YardsPerMeter,0,0));   // map-polish 11-24: a wide soft edge (was 8 m)
             grass.SetVector("_CameraFade",new Vector4(BladeFadeFromMeters*YardsPerMeter,(BladeRangeMeters-1.5f)*YardsPerMeter,0,0));
             desired.Clear();desiredSet.Clear();retired.Clear();
             int cx=key.x*4,cz=key.y*4;
@@ -367,19 +374,25 @@ namespace GolfArcade.Course
                     RefreshForAddress(rest);
             }
             if(!camera||!grass||!nearMesh||!midMesh||!farMesh||!SystemInfo.supportsInstancing)return;
-            GeometryUtility.CalculateFrustumPlanes(camera,planes);near.Clear();mid.Clear();far.Clear();nearTypes.Clear();midTypes.Clear();farTypes.Clear();
+            GeometryUtility.CalculateFrustumPlanes(camera,planes);near.Clear();mid.Clear();far.Clear();nearTypes.Clear();midTypes.Clear();farTypes.Clear();nearDensity.Clear();midDensity.Clear();farDensity.Clear();
             foreach(var c in cells)c.distance=(c.center-camera.transform.position).sqrMagnitude;
             cells.Sort((a,b)=>a.distance.CompareTo(b.distance));
             foreach(var c in cells){
                 if(c.distance>BladeRangeMeters*BladeRangeMeters*YardsPerMeter*YardsPerMeter||!GeometryUtility.TestPlanesAABB(planes,c.bounds))continue;
-                if(near.Count<NearLimit&&c.distance<10f*10f*YardsPerMeter*YardsPerMeter){near.Add(c.matrix*nearBasis);nearTypes.Add(c.surface);}
-                else if(mid.Count<MidLimit&&c.distance<17f*17f*YardsPerMeter*YardsPerMeter){mid.Add(c.matrix*midBasis);midTypes.Add(c.surface);}
-                else{far.Add(c.matrix*farBasis);farTypes.Add(c.surface);}
+                float dm=Mathf.Sqrt(c.distance)/YardsPerMeter;
+                if(near.Count<NearLimit&&c.distance<10f*10f*YardsPerMeter*YardsPerMeter){
+                    // toward the end of the near ring (by its cell budget or by distance) thin to the mid mesh's density
+                    float t=Mathf.Max(near.Count/(float)NearLimit,Mathf.InverseLerp(5.5f,10f,dm));
+                    near.Add(c.matrix*nearBasis);nearTypes.Add(c.surface);nearDensity.Add(BlendRings?Mathf.Lerp(1,midRatio,Mathf.SmoothStep(0,1,(t-.45f)/.55f)):1);}
+                else if(mid.Count<MidLimit&&c.distance<17f*17f*YardsPerMeter*YardsPerMeter){
+                    float t=Mathf.Max(mid.Count/(float)MidLimit,Mathf.InverseLerp(12.5f,17f,dm));
+                    mid.Add(c.matrix*midBasis);midTypes.Add(c.surface);midDensity.Add(BlendRings?Mathf.Lerp(1,farRatio,Mathf.SmoothStep(0,1,(t-.45f)/.55f)):1);}
+                else{far.Add(c.matrix*farBasis);farTypes.Add(c.surface);farDensity.Add(1);}
             }
             LastNearCells=near.Count;LastMidCells=mid.Count;LastFarCells=far.Count;
-            if(near.Count>0){nearProperties.SetFloatArray("_TurfSurface",nearTypes);Graphics.DrawMeshInstanced(nearMesh,0,grass,near,nearProperties,ShadowCastingMode.Off,true,gameObject.layer,null,LightProbeUsage.Off);}
-            if(mid.Count>0){midProperties.SetFloatArray("_TurfSurface",midTypes);Graphics.DrawMeshInstanced(midMesh,0,grass,mid,midProperties,ShadowCastingMode.Off,true,gameObject.layer,null,LightProbeUsage.Off);}
-            if(far.Count>0){farProperties.SetFloatArray("_TurfSurface",farTypes);Graphics.DrawMeshInstanced(farMesh,0,grass,far,farProperties,ShadowCastingMode.Off,true,gameObject.layer,null,LightProbeUsage.Off);}
+            if(near.Count>0){nearProperties.SetFloatArray("_TurfSurface",nearTypes);nearProperties.SetFloatArray("_CellDensity",nearDensity);Graphics.DrawMeshInstanced(nearMesh,0,grass,near,nearProperties,ShadowCastingMode.Off,true,gameObject.layer,null,LightProbeUsage.Off);}
+            if(mid.Count>0){midProperties.SetFloatArray("_TurfSurface",midTypes);midProperties.SetFloatArray("_CellDensity",midDensity);Graphics.DrawMeshInstanced(midMesh,0,grass,mid,midProperties,ShadowCastingMode.Off,true,gameObject.layer,null,LightProbeUsage.Off);}
+            if(far.Count>0){farProperties.SetFloatArray("_TurfSurface",farTypes);farProperties.SetFloatArray("_CellDensity",farDensity);Graphics.DrawMeshInstanced(farMesh,0,grass,far,farProperties,ShadowCastingMode.Off,true,gameObject.layer,null,LightProbeUsage.Off);}
         }
         /// Blades are drawn within 35 m of the camera and thin out over the last 9 m of that (the shader's
         /// _CameraFade), so they come in softly rather than with an edge; a patch whose nearest blade is

@@ -206,6 +206,17 @@ namespace GolfArcade.EditorTools
                 yield return Shot("16_reference_c",new Vector3(1.8f,2.7f,-16.0f),new Vector3(0,-.35f,1),42);
                 yield return Shot("16_reference_d",new Vector3(2.2f,3.0f,-16.3f),new Vector3(0,-.15f,1),40);
             }
+            if(System.Environment.GetEnvironmentVariable("HERO_VENUE_REAL")=="1")
+            {
+                // map-polish 11-24 review set: what a player sees at play distance, near to far
+                yield return Shot("20_net_close",new Vector3(3.2f,1.35f,-4.2f),new Vector3(-.6f,.75f,0),46);
+                yield return Shot("21_baseline",new Vector3(1.4f,1.7f,-15.2f),new Vector3(-.2f,0,-10.6f),50);
+                yield return Shot("22_far_end",new Vector3(.4f,2.6f,-13.5f),new Vector3(0,1.2f,14),24);
+                yield return Shot("23_left_flank",new Vector3(2.5f,2.4f,-12),new Vector3(-16,2.2f,4),50);
+                yield return Shot("24_right_flank",new Vector3(-2.5f,2.4f,-12),new Vector3(16,2.2f,4),50);
+                yield return Shot("25_skyline",new Vector3(0,3,-16),new Vector3(0,14,120),40);
+                yield return Shot("26_post",new Vector3(5.2f,1.15f,-1.6f),new Vector3(6.4f,.7f,0),40);
+            }
             if(System.Environment.GetEnvironmentVariable("HERO_VENUE_SURFACES")=="1")
             {
                 yield return Shot("11_surface_close",new Vector3(2.8f,.82f,-10),new Vector3(0,.05f,-6),52);

@@ -1,5 +1,47 @@
 #ifndef MAJESTIC_WEATHER_INCLUDED
 #define MAJESTIC_WEATHER_INCLUDED
+// map-polish weather 11-24 (work/map-polish-1123/weather): the game has no fog any more (GOLF_FOG=1 brings it back). In its place, only
+// far scenery takes a little aerial perspective toward the sky actually drawn behind it (the photographed panorama sampled
+// just above the horizon in the view direction), so distant islands sit in the air instead of looking cut out. The play
+// area (inside _WxAerial.x) is untouched. Both shader variants (weather on/off) get it.
+half _WxV2;            // 1 = map-polish weather 11-24 looks (GOLF_WEATHER_V2)
+float4 _WxAerial;      // x start (world units), y e-folding distance (world units), z max share, w 1 = on (fog removed)
+float4 _WxAerialRot;   // x panorama rotation (deg, Skybox/Panoramic's), y 1 = sample _WxAerialMap, z exposure
+half4 _WxAerialColor;  // rgb horizon colour when there is no panorama
+#if !defined(MAJESTIC_WEATHER_LITE)
+TEXTURE2D(_WxAerialMap); SAMPLER(sampler_WxAerialMap);
+#endif
+half3 WxAerial(half3 c, float3 w)
+{
+    if (_WxAerial.w < .5) return c;
+    float3 ray = w - _WorldSpaceCameraPos;
+    float d = length(ray), run = d - _WxAerial.x;
+    // the middle distance (from a third of the start): contrast and saturation fall off toward the sky's own tone, a little
+    // cooler, never washed out (a colour/contrast falloff, not a veil): each layer of ground separates from the next
+    float mid = saturate((d - _WxAerial.x * .33) / (_WxAerial.x * 1.2)) * .38 * (_WxAerial.w > .5 ? 1 : 0);
+    if (mid > 0)
+    {
+        half3 sky0 = _WxAerialColor.rgb;
+        half lumC = dot(c, half3(.2126, .7152, .0722)), lumS = dot(sky0, half3(.2126, .7152, .0722));
+        half3 flat = lerp(lumC.xxx, c, .7) * .72 + sky0 * (.28 * saturate(lumC / max(lumS, .02) * 1.2));
+        c = lerp(c, flat, mid);
+    }
+    if (run <= 0) return c;
+    half a = _WxAerial.z * (1 - exp(-run / max(_WxAerial.y, 1)));
+    half3 h = _WxAerialColor.rgb;
+#if !defined(MAJESTIC_WEATHER_LITE)
+    if (_WxAerialRot.y > .5)
+    {
+        float3 dir = ray / max(d, 1e-3);
+        dir = normalize(float3(dir.x, max(dir.y, 0) * .5 + .035, dir.z));
+        float r = radians(_WxAerialRot.x), s = sin(r), co = cos(r);
+        float2 xz = float2(co * dir.x - s * dir.z, s * dir.x + co * dir.z);
+        float2 uv = float2(.5 - atan2(xz.y, xz.x) * (.5 / PI), 1 - acos(dir.y) / PI);
+        h = SAMPLE_TEXTURE2D_LOD(_WxAerialMap, sampler_WxAerialMap, uv, 0).rgb * _WxAerialRot.z;
+    }
+#endif
+    return lerp(c, h, a);
+}
 #if defined(MAJESTIC_WEATHER_ON)
 // Majestic weather inside the world materials (chat W, work/majestic-weather, 10-17).
 // Included by Environment/Shaders/EnvironmentSurface.hlsl (one hook, patch for chat 6) so every world shader
@@ -30,6 +72,7 @@ float4 _MajWind;      // xy wind direction (xz), z strength 0..1, w gust 0..1 no
 float4 _MajTime;      // x seconds, y grass waves, z cloud shadows, w whitecaps
 float4 _MajFlash;     // rgb flash light (lightning / eruption), a -
 float4 _MajWater;     // x water level (world y), y 1 = whitecaps apply to flat water at that level
+float4 _WxReflPano;   // map-polish weather: x panorama rotation (deg), y 1 = _MajSkyMap is the photographed sky (Panoramic mapping), z exposure
 float4 _MajPools;     // x lava pools (ash), y ice pools (snow), z sky-reflection exposure (the weather's darker sky), w 1 = _MajSkyMap bound
 #if !defined(MAJESTIC_WEATHER_LITE)
 TEXTURE2D(_MajSkyMap); SAMPLER(sampler_MajSkyMap);   // the rendered sky as an equirect (RenderedSky.Reflection)
@@ -58,7 +101,16 @@ half3 MajSky(float3 R, float lod)
 {
     half3 sky = _MajSkyRefl.rgb;
 #if !defined(MAJESTIC_WEATHER_LITE)
-    if (_MajPools.w > .5)
+    if (_WxReflPano.y > .5)
+    {
+        // map-polish weather 11-24: the photographed (weather) sky, Skybox/Panoramic's mapping and rotation
+        float3 d = normalize(float3(R.x, max(R.y, .02), R.z));
+        float r = radians(_WxReflPano.x), s = sin(r), co = cos(r);
+        float2 xz = float2(co * d.x - s * d.z, s * d.x + co * d.z);
+        float2 uv = float2(.5 - atan2(xz.y, xz.x) * (.5 / PI), 1 - acos(d.y) / PI);
+        sky = SAMPLE_TEXTURE2D_LOD(_MajSkyMap, sampler_MajSkyMap, uv, 0).rgb * _WxReflPano.z;
+    }
+    else if (_MajPools.w > .5)
     {
         float2 uv = float2(frac(atan2(R.z, R.x) / 6.2831853 + .5), clamp(.53 + asin(saturate(R.y)) / 3.14159265, .53, .975));
         sky = SAMPLE_TEXTURE2D_LOD(_MajSkyMap, sampler_MajSkyMap, uv, lod).rgb * _MajPools.z;
@@ -137,6 +189,12 @@ half3 MajesticWeatherSurface(half3 c, float3 w)
     // wet: darker by porosity and deeper in colour; then puddles: flat blobs that mirror the (weather-darkened)
     // rendered sky with the treeline as a dark band at the horizon, a muddy shallow bottom, a damp rim, raindrop
     // ring ripples near the camera and a sharp sun glint. Ash: glowing lava pools with a cooling crust. Snow: ice pools.
+    if (_WxV2 > .5h)
+    {
+        // map-polish weather: under a deck of cloud the colours lose their sunlit punch (flat light, no sky-blue fill)
+        half overcast = saturate((1 - _MajPools.z) * 1.6 + _MajCover.a * .3);
+        c = lerp(MajLum(c).xxx, c, 1 - .32 * overcast) * (1 - .22 * overcast);
+    }
     float wet = _MajWet.x;
     float poolCover = max(_MajWet.y, max(_MajPools.x, _MajPools.y));
     float2 pools = poolCover > 0 && up > .95 ? MajPuddles(wm, poolCover, up) : float2(0, 0);
@@ -148,17 +206,42 @@ half3 MajesticWeatherSurface(half3 c, float3 w)
         float wetHere = saturate(wet - _MajWet.w * (1 - up * up) * 1.5);
         half lw = MajLum(c);
         c = lerp(lw.xxx, c, 1 + .18 * wetHere);                       // wet colour is deeper
+        if (_WxV2 > .5h)
+        {
+            // map-polish weather: soaked sand and soil go much darker (water fills the pores), soaked grass deeper green;
+            // the water film mirrors the real sky overhead (the photographed weather sky) at grazing angles
+            c = lerp(lw.xxx, c, 1 + .12 * wetHere);
+            c *= 1 - wetHere * lerp(.5, .3, turf) * lerp(.85, 1, turf);
+            float3 Rw = reflect(-V, n);
+            float fresW = .03 + .97 * pow(1 - saturate(dot(n, V)), 4);
+            half3 film = MajSky(Rw, 1.5) * lerp(.55, 1, smoothstep(.0, .25, Rw.y));
+            c = lerp(c, film, saturate(fresW * wetHere * lerp(.65, .32, turf)));
+            // a wet surface smears a light into a vertical streak toward the viewer (rough water film): squash the vertical
+            float3 Ls = normalize(float3(_MajSunDir.x, _MajSunDir.y * .22, _MajSunDir.z)), Rs = normalize(float3(Rw.x, Rw.y * .22, Rw.z));
+            if (turf > 0 && metres < 30)
+            {
+                float2 bc = floor(wm * 38 + V.xz * 5);
+                float bead = step(.975, MajHash(bc)) * (1 - metres / 30) * (1 - metres / 30) * wetHere * _MajWet.z;
+                c = lerp(c, MajSky(Rw, 1.0) * .9, bead * .35);   // a faint glint while rain falls, not confetti
+            }
+            float glintW = pow(saturate(dot(Rs, Ls)), 260) * (1 - turf * .6) * 1.6 + pow(saturate(dot(Rw, _MajSunDir.xyz)), 120) * (1 - turf * .6);
+            c += _MajSunCol.rgb * glintW * wetHere * _MajSunDir.w * .25;
+        }
+        else
+        {
         c *= 1 - wetHere * lerp(.42, .22, turf) * porous;
         // a thin film of water on the whole surface: a soft sheen of the sky at grazing angles
         float fresW = .02 + .98 * pow(1 - saturate(dot(n, V)), 5);
         half3 film = lerp(_MajSkyRefl.rgb * .3, _MajSkyRefl.rgb, smoothstep(.02, .2, reflect(-V, n).y));   // cheap: no texture for the film
         c = lerp(c, film, saturate(fresW * wetHere * lerp(.5, .18, turf)));
+        }
     }
     if (_MajWet.y > 0 && wet > 0)
     {
         float drying = saturate(1 - _MajWet.w * .8);
         float puddle = pools.x * poolFade * drying;
         float rim = pools.y * poolFade * drying;
+        if (_WxV2 > .5h) { puddle *= 1 - turf * .95; rim *= 1 - turf * .9; }   // grass drains: puddles lie in sand, on paths and rock
         c *= 1 - rim * .28;                                           // the damp ring round each puddle
         if (puddle > 0)
         {
@@ -175,6 +258,12 @@ half3 MajesticWeatherSurface(half3 c, float3 w)
             half3 bottom = c * half3(.55, .5, .44);                   // the shallow, muddy bottom seen through the water
             half3 mirror = MajSky(R, .6);
             float glint = pow(saturate(dot(R, _MajSunDir.xyz)), 900) * 40 + pow(saturate(dot(R, _MajSunDir.xyz)), 60) * .6;
+            if (_WxV2 > .5h)
+            {
+                // streaked: the sky and the sun smear down the puddle toward the viewer, broken by the rings
+                float3 Ls = normalize(float3(_MajSunDir.x, _MajSunDir.y * .2, _MajSunDir.z)), Rs = normalize(float3(R.x, R.y * .2, R.z));
+                glint += pow(saturate(dot(Rs, Ls)), 300) * 3;
+            }
             half3 water = lerp(bottom, mirror, saturate(fres * 1.15)) + _MajSunCol.rgb * glint * _MajSunDir.w * .35;
             c = lerp(c, water, puddle);
         }
@@ -219,9 +308,20 @@ half3 MajesticWeatherSurface(half3 c, float3 w)
         float cn = MajNoise(wm * .3) * .62 + MajNoise(wm * 2.3 + 1.3) * .38;
         float slope = smoothstep(.45, .85, up);
         float m = slope * smoothstep(1 - cov - .12, 1 - cov + .12, cn * .75 + up * .25) * (1 - keep) * lerp(1, _MajCoverFx.w, turf);
+        if (_WxV2 > .5h) m *= 1 - _majWaterPx;   // snow and ash melt into the sea, they do not lie on it
         half light = saturate(MajLum(c) * 2.4);
         half3 shade = lerp(_MajCover.rgb * half3(.62, .7, .86), _MajCover.rgb, light);
         half3 covered = shade * (.62 + .5 * light);
+        if (_WxV2 > .5h && MajLum(_MajCover.rgb) > .6)
+        {
+            float drift = MajNoise(wm * .7) * .6 + MajNoise(wm * 3.1 + 2.7) * .4;
+            covered *= lerp(half3(.86, .9, 1.0), half3(1.02, 1.02, 1.0), drift);
+            if (metres < 35)
+            {
+                float2 sc = floor(wm * 30 + V.xz * 11);
+                covered += step(.985, MajHash(sc)) * (1 - metres / 35) * 1.4 * max(MajLum(_MajSunCol.rgb), .5);
+            }
+        }
         if (_MajCoverFx.x > 0 && metres < 45)
         {
             float2 sc = floor(wm * 22 + V.xz * 9);
@@ -242,10 +342,56 @@ half3 MajesticWeatherSurface(half3 c, float3 w)
     {
         float2 q = float2(dot(wm, wd), dot(wm, float2(-wd.y, wd.x)));
         float foam = MajNoise(float2(q.x * .05 - t * .25, q.y * .2)) * MajNoise(float2(q.x * .19 - t * .6, q.y * .55));
+        if (_WxV2 > .5h)
+        {
+            // map-polish weather: breaking crests are short, broken and stretched along the wind; the foam is the colour of the
+            // light on it (grey under a storm), thinning into streaks as it is blown downwind
+            // sparse broken crests a few metres long, drawn out a little along the wind, with a short fading trail behind
+            float crest = MajNoise(float2(q.x * .13 - t * .25, q.y * .32)) * MajNoise(float2(q.x * .37 - t * .55, q.y * .9 + 3.3));
+            float trail = MajNoise(float2(q.x * .06 - t * .25, q.y * 1.1 + 7.7));
+            foam = smoothstep(.5, .72, crest) * (.5 + .5 * MajNoise(float2(q.x * 1.3, q.y * 1.9)))
+                 + smoothstep(.38, .5, crest) * smoothstep(.6, .85, trail) * .22;
+            foam *= _MajTime.w * (1 - smoothstep(150, 700, metres)) * .5;   // sparse, soft, never paper-white
+            half3 lit = lerp(_MajSkyRefl.rgb * 1.25, half3(.92, .95, .98) * max(MajLum(_MajSunCol.rgb) * .9, .45), 1 - _MajWet.x * .7);
+            c = lerp(c, lit, saturate(foam));
+        }
+        else
+        {
         foam = smoothstep(.42, .55, foam) * _MajTime.w * (1 - smoothstep(200, 900, metres));
         c = lerp(c, half3(.9, .94, .97) * max(MajLum(_MajSunCol.rgb) * .9, .45), foam);
+        }
     }
 
+    if (_WxV2 > .5h && _MajWet.z > .01)
+    {
+        // rain bouncing: every hard surface flecks with tiny short-lived bright splashes, out to the middle distance
+        // a round fleck in a random spot of each cell, lit for a moment; only from 8 m out (closer, the splash sprites do it)
+        float2 g = wm * (_majWaterPx > .5h ? 4.0 : 6.0);
+        float2 cell = floor(g);
+        float h0 = MajHash(cell), cyc = floor(t * 2.6 + h0 * 7);
+        float life = frac(t * 2.6 + h0 * 7);
+        float2 spot = float2(MajHash(cell + cyc * 1.7), MajHash(cell + cyc * 3.1 + 5.2)) * .7 + .15;
+        float dot0 = smoothstep(.16, .05, length(frac(g) - spot));
+        float fleck = step(.8, MajHash(cell + cyc)) * (1 - life) * (1 - life) * dot0;
+        float reach = smoothstep(8, 14, metres) * (1 - smoothstep(40, 140, metres));
+        c = lerp(c, max(c, half3(.78, .8, .84) * MajLum(_MajSkyRefl.rgb) * 1.6 + .08), fleck * reach * _MajWet.z * (.35 + .25 * turf) * up);
+        if (_majWaterPx > .5h && metres < 70)
+        {
+            float2 g1 = MajRipple(wm * 1.6, t * 1.2, 2), g2 = MajRipple(wm * 2.4 + 9.1, t * 1.5, 3);
+            float ring = saturate(length(g1 + g2 * .8) * 3.2) * (1 - metres / 70) * _MajWet.z;
+            c = lerp(c, MajSky(float3(0, 1, 0), 1.0) * 1.1, ring * .45);
+        }
+    }
+    // map-polish weather: open water under cloud loses the sun's turquoise; it takes the grey of the sky it mirrors
+    if (_WxV2 > .5h && _majWaterPx > .5h)
+    {
+        float grey = saturate((1 - _MajPools.z) * 1.8 + _MajWet.x * .25 + _MajCover.a * .8);
+        float3 Rs = reflect(-V, float3(0, 1, 0));
+        float frs = .02 + .98 * pow(1 - saturate(V.y), 5);
+        half3 deep = lerp(MajLum(c).xxx, c, .4) * .7 + MajSky(float3(0, 1, 0), 2.0) * .08;   // slate, never black
+        half3 sea = lerp(deep, MajSky(Rs, 1.0), saturate(frs * 1.1 + .12));
+        c = lerp(c, sea, grey);
+    }
     c += c * _MajFlash.rgb + _MajFlash.rgb * .05;
     return c;
 }
@@ -313,19 +459,19 @@ half MajesticVenueFog(half fogFactor)
 }
 half3 MajesticWeatherMixFog(half3 c, half fogFactor, float3 w)
 {
-    if (_MajWeatherOn > .5h) return MajesticWeatherFinish(c, w, MajesticVenueFog(fogFactor), unity_FogColor.rgb);
-    return MixFog(c, fogFactor);
+    if (_MajWeatherOn > .5h) return WxAerial(MajesticWeatherFinish(c, w, MajesticVenueFog(fogFactor), unity_FogColor.rgb), w);
+    return WxAerial(MixFog(c, fogFactor), w);
 }
 
 /// Backdrop pieces (distant islands): only the fog.
 half3 MajesticWeatherBackdrop(half3 c, float3 w)
 {
     half a = MajesticWeatherFogAmount(w);
-    return lerp(c, MajesticWeatherFogColor(w), a);
+    return WxAerial(lerp(c, MajesticWeatherFogColor(w), a), w);
 }
 #else
 // off variant: the hooks collapse to the original expressions
-#define MajesticWeatherMixFog(c, fogFactor, w) MixFog(c, fogFactor)
+#define MajesticWeatherMixFog(c, fogFactor, w) WxAerial(MixFog(c, fogFactor), w)
 #define MajesticWeatherWater(c) (c)
 #define MajesticWeatherTurf(c) (c)
 #endif

@@ -311,6 +311,8 @@ final class SportsSession {
     /// The shared TV's delay the controller-only phone has already handed to Unity (so a change is applied once).
     private var appliedSharedDelay: Double?
     private var multiplayerSetupStarted = false
+    /// Resume tries while the sensors come back after the app was away (readyToPlay).
+    private var resumeRetries = 0
     /// One TV in the room: the player setting up on it before this one (MultiplayerLobby.setupTurnAhead). This phone's own setup
     /// starts when they are through their timing check; nil when it is this phone's turn.
     private(set) var setupTurnWaitingFor: String?
@@ -330,50 +332,56 @@ final class SportsSession {
     private(set) var glowProgress = 0.0
     /// This phone's camera sees the TV's glow now.
     private(set) var glowSeeing = false
-    /// When the circle went up, and when this phone last saw the TV (host clock): after a while without it, the phone offers to use
-    /// the direction it points instead (the camera may be covered, or the room too bright to read).
+    /// The hold button is down (11-23): the circle fills only while it is (SportsGlowFill).
+    private(set) var glowHolding = false
+    /// When the circle went up, and when this phone last saw the TV (host clock).
     private(set) var glowStartedAt = 0.0
     private(set) var glowLastSeenAt = 0.0
-    static let glowHelpAfter = 8.0
     private var glowFill = SportsGlowFill()
     private var glowLastTick: Double?
+    /// Steps the circle ten times a second whether or not the camera reports (it may be off, or not see the TV).
+    private var glowTimer: Timer?
     private var glowSharedStep = ""
     /// The glow clock minus the host clock: the network clock when phones share the TV (every phone reads the wave the TV phone draws).
     private var glowClockOffset: Double { sharesTV ? MultiplayerService.shared.networkTime - CACurrentMediaTime() : 0 }
-    /// The players sharing this TV who are not on it yet (their camera does not see the glow).
+    /// The players sharing this TV who are not holding their button (the circle waits for them).
     var playersOffTheTV: [MultiplayerParticipant] {
         guard sharesTV, let lobby = MultiplayerService.shared.lobby else { return [] }
         return lobby.competitors.filter { p in
-            p.id != MultiplayerService.shared.localID && p.connected && !p.calibrated && SportsGlowStep.seeing(p.setupStep) != true
+            p.id != MultiplayerService.shared.localID && p.connected && !p.calibrated && SportsGlowStep.holding(p.setupStep) != true
                 && !["pointed", "ready", "quick", SportsGlowStep.done].contains(p.setupStep ?? "")
         }
     }
     /// The line under the circle on the phone.
     var glowMessage: String {
-        if !glowSeeing {
-            if CACurrentMediaTime() - max(glowStartedAt, glowLastSeenAt) > Self.glowHelpAfter {
-                return "Can't see the TV's glow. Get the whole TV inside the corners."
-            }
-            return glowProgress > 0 ? "Point back at the TV. The circle drains until you do." : "Get the TV inside the corners."
-        }
-        if let first = playersOffTheTV.first { return "Waiting for \(first.name) to point at the TV too." }
-        if !ownsTV, sharesTV, glowProgress <= 0 { return "Waiting for the TV…" }
-        return "Keep it there…"
+        guard glowHolding else { return glowProgress > 0 ? "Hold the button again to finish." : "Point at the TV, then hold the button." }
+        return glowSeesTV ? "Keep holding…" : "Keep holding. Roughly at the TV is fine."
     }
-    /// The fallback is offered: the TV has not been in view for a while, or the camera is off.
-    var glowNeedsHelp: Bool {
-        glowActive && !glowSeeing && (CACurrentMediaTime() - max(glowStartedAt, glowLastSeenAt) > Self.glowHelpAfter || !setupProblem.isEmpty)
+    /// The camera has the TV in view, or lost it under SportsGlowFill.grace ago.
+    private var glowSeesTV: Bool {
+        glowSeeing || (glowLastSeenAt > 0 && (glowLastTick ?? 0) - glowLastSeenAt <= SportsGlowFill.grace)
     }
+    /// The hold button went down / came up. The circle moves on at the next tick (a tenth of a second at most).
+    func pressGlow() {
+        guard active, sport == "tennis", setupStage == .scan, glowActive, !glowHolding else { return }
+        glowHolding = true
+        if haptics { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    }
+    func releaseGlow() { glowHolding = false }
 
     /// The circle goes up: the TV starts to glow (TennisSetupTVView) and the camera reads it.
     private func beginGlow() {
-        glowFill = SportsGlowFill(); glowProgress = 0; glowSeeing = false; glowActive = true; glowLastTick = nil; glowSharedStep = ""
+        glowFill = SportsGlowFill(); glowProgress = 0; glowSeeing = false; glowHolding = false; glowActive = true; glowLastTick = nil; glowSharedStep = ""
         glowStartedAt = CACurrentMediaTime(); glowLastSeenAt = 0; latencyReading = nil; timingNote = ""
         SportsGlow.clockOffset = glowClockOffset
-        shareGlowStep(seeing: false, progress: ownsTV && sharesTV ? 0 : nil)
+        shareGlowStep(holding: false, progress: ownsTV && sharesTV ? 0 : nil)
         #if DEBUG
         if motion.fixtureSensors { return }   // tests have no camera: they hand receiveGlow its sightings
         #endif
+        glowTimer?.invalidate()
+        glowTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tickGlow(at: CACurrentMediaTime()) }
+        }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             motion.beginGlowRead(clockOffset: SportsGlow.clockOffset, travel: travel)
@@ -384,55 +392,57 @@ final class SportsSession {
                 let allowed = await AVCaptureDevice.requestAccess(for: .video)
                 guard let self, self.active, self.sessionID == launched, self.glowActive else { return }
                 if allowed { self.motion.beginGlowRead(clockOffset: SportsGlow.clockOffset, travel: self.travel) }
-                else { self.setupProblem = "Camera access is off, so the phone can't see your TV. Use where you're pointing instead." }
+                else { self.setupProblem = "Camera access is off. Holding still works: the phone uses this TV's saved timing." }
             }
         default:
             motion.beginPointing(travel: travel)
-            setupProblem = "Camera access is off, so the phone can't see your TV. Turn it on in Settings, or use where you're pointing."
+            setupProblem = "Camera access is off. Holding still works: the phone uses this TV's saved timing."
         }
         SportsDiagnostics.write("glow begin ownsTV=\(ownsTV) sharesTV=\(sharesTV) offset=\(SportsGlow.clockOffset)")
     }
     private func endGlow() {
         guard glowActive else { return }
-        glowActive = false; glowSeeing = false
+        glowActive = false; glowSeeing = false; glowHolding = false
+        glowTimer?.invalidate(); glowTimer = nil
         motion.endGlowRead()
     }
-    private func shareGlowStep(seeing: Bool, progress: Int?) {
+    private func shareGlowStep(holding: Bool, progress: Int?) {
         guard multiplayerMatchID != nil else { return }
-        let step = SportsGlowStep.encode(seeing: seeing, progress: progress)
+        let step = SportsGlowStep.encode(holding: holding, progress: progress)
         guard step != glowSharedStep else { return }
         glowSharedStep = step
         MultiplayerService.shared.runtimeSetupStep(step)
     }
-    /// A look from the camera (ten a second): this phone on or off the TV, and the circle's progress.
+    /// A look from the camera (ten a second): whether it sees the TV, the TV's delay and the direction through it.
     func receiveGlow(_ sighting: SportsGlowSighting) {
         guard active, sport == "tennis", setupStage == .scan, glowActive else { return }
-        let dt = glowLastTick.map { max(0, min(0.25, sighting.time - $0)) } ?? 0
-        glowLastTick = sighting.time
         glowSeeing = sighting.seeing
         if sighting.seeing { glowLastSeenAt = sighting.time; glowFill.add(delay: sighting.delay, heading: sighting.heading) }
         let offset = glowClockOffset
         if abs(offset - SportsGlow.clockOffset) > 0.002 { SportsGlow.clockOffset = offset; motion.setGlowClockOffset(offset) }
-        if ownsTV || !sharesTV {
-            // the circle is this phone's: it fills only while every phone sharing the TV sees it
-            glowFill.step(dt, everyoneOn: sighting.seeing && playersOffTheTV.isEmpty)
-            glowProgress = glowFill.progress
-            shareGlowStep(seeing: sighting.seeing, progress: sharesTV ? Int(glowFill.progress * 10) * 10 : nil)
-            if glowFill.done { finishGlow() }
-        } else {
-            // the circle is the TV phone's: this phone says whether it sees the TV, and finishes when the circle is full
-            shareGlowStep(seeing: sighting.seeing, progress: nil)
-            let tv = tvPhone
-            let full = tv == nil || !(tv!.connected) || tv!.calibrated || SportsGlowStep.pastCircle(tv!.setupStep)
-            glowProgress = full ? 1 : SportsGlowStep.progress(tv?.setupStep) ?? 0
-            if full { finishGlow() }
-        }
+        tickGlow(at: sighting.time)
+    }
+    /// The circle moves on to host time `now` (from the camera's sightings and from glowTimer, so it runs with the camera off too).
+    private func tickGlow(at now: Double) {
+        guard active, sport == "tennis", setupStage == .scan, glowActive, now.isFinite else { return }
+        let dt = glowLastTick.map { max(0, min(0.25, now - $0)) } ?? 0
+        if glowLastTick.map({ now > $0 }) ?? true { glowLastTick = now }
+        // 11-26 (Adnan: "it requires us both to sit there and hold the button"; "the local tennis glitch should not be a thing"): every
+        // phone fills its own circle while its own button is held, whenever its player is ready. Nobody waits for anybody to hold at the
+        // same time. The TV phone's circle times the TV; each phone's circle gives its direction through the TV. The match starts once
+        // every player is set (the lobby's calibration), and a phone without the TV that finishes first waits for the TV phone's timing
+        // (advanceCalibration: "Waiting for the TV.").
+        glowFill.step(dt, holding: glowHolding, seeing: glowSeesTV)
+        glowProgress = glowFill.progress
+        shareGlowStep(holding: glowHolding, progress: ownsTV && sharesTV ? Int(glowFill.progress * 10) * 10 : nil)
+        if glowFill.done { finishGlow() }
     }
     /// The circle is full: the phone with the TV keeps the TV's delay; every phone takes its direction from where it pointed through the
     /// TV while it filled.
     private func finishGlow() {
         guard glowActive else { return }
-        glowActive = false; glowProgress = 1
+        glowActive = false; glowProgress = 1; glowHolding = false
+        glowTimer?.invalidate(); glowTimer = nil
         if ownsTV || !sharesTV, let raw = glowFill.delay {
             let delay = raw + SportsGlow.gameFrameLead
             tvDelay = delay; latencyReading = delay; checkTimingOnResume = false
@@ -446,8 +456,13 @@ final class SportsSession {
             SportsDiagnostics.write(String(format: "glow done delay=%.3f lag=%.3f readings=%d spread=%.3f link=%@", delay, lag, glowFill.delays.count,
                                            (glowFill.delays.max() ?? 0) - (glowFill.delays.min() ?? 0), "\(SportsTiming.currentLink())"))
             if multiplayerMatchID != nil { MultiplayerService.shared.runtimeSetupStep(SportsGlowStep.done) }
+        } else if ownsTV || !sharesTV {
+            // held to full without the camera timing the TV (off, or it never had the TV in view): this TV's saved timing
+            // (advanceCalibration), and the first swings fine-tune it
+            SportsDiagnostics.write("glow done without a reading readings=\(glowFill.delays.count) headings=\(glowFill.headings.count)")
+            if multiplayerMatchID != nil { MultiplayerService.shared.runtimeSetupStep(SportsGlowStep.done) }
         } else {
-            SportsDiagnostics.write("glow done (following the TV phone) headings=\(glowFill.headings.count)")
+            SportsDiagnostics.write("glow done on the phone without the TV headings=\(glowFill.headings.count)")
         }
         if haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         motion.lockGlowDirection(heading: glowFill.heading)
@@ -791,6 +806,7 @@ final class SportsSession {
             status = "Tennis needs the camera to find your TV."
             return
         }
+        golfUnlock = nil
         SportsDisplays.shared.refresh()
         let preview = Self.benchmark && !displayConnected
         NSLog("[SportsSession] launch sport=%@ mode=%@",sport,preview ? "phone-preview" : "external-controller")
@@ -841,6 +857,9 @@ final class SportsSession {
                  "loadout":p.loadoutPayload(sport:Sport(rawValue:sport) ?? .tennis)]
         runtimeExternalDisplay = displayConnected
         pending?["external"] = runtimeExternalDisplay
+        pending?["clubSkin"] = p.equipped(.club, sport: .golf).id
+        pending?["ballSkin"] = p.equipped(.ball, sport: .golf).id
+        pending?["accessorySkin"] = p.equipped(.accessory, sport: Sport(rawValue: sport) ?? .tennis).id
         pending?["emotes"] = matchEmotes
         for (key, value) in launchExtras { pending?[key] = value }
         // from the pointer menu: the match loads under the loading screen and starts as soon as it is built (no START to press: a
@@ -877,6 +896,13 @@ final class SportsSession {
         loading.begin(now: LoadingModel.clockNow, multiplayer: multiplayerMatchID != nil,
                       key: sport == "golf" ? "golf-\(golfCourse)" : sport == "tennis" ? "tennis-\(tennisVenue)" : sport)
         loading.onFinish = { [weak self] in self?.loadingFinished() }
+        // 11-24 (Adnan: AirPlay in game, "if not feasible ... warn people beforehand"): a solo game on this phone moves to a TV that
+        // starts mirroring mid-game (routeGameToExternalDisplay); a party or phone-casting game cannot, so it says so before it starts.
+        if phonePlay || castOnPhone || multiplayerCasting {
+            loading.tvNote = multiplayerMatchID == nil && !castOnPhone && !multiplayerCasting
+                ? GameTip(kind: .setup, title: "Got a TV?", text: "Start Screen Mirroring any time. The game moves to the TV and this phone becomes your controller.")
+                : GameTip(kind: .setup, title: "Playing on a TV?", text: "Start Screen Mirroring before the game. Once it starts, a party game stays on the phones.")
+        }
         // never put a TV loading window over the controller-only phone
         if multiplayerCalibrates && multiplayerControllerOnly { loading.cardAppeared(); loadCoveredRuntime(in: window) }
         else { SportsDisplays.shared.beginLoadingCover(in: window) { [weak self] in self?.loadCoveredRuntime(in: window) } }
@@ -1104,6 +1130,14 @@ final class SportsSession {
     /// Walk along the baseline before a serve: -1 left, 0 stop, 1 right (held buttons).
     func nudge(_ direction: Double) { command("nudge",value:direction) }
 
+    /// Who paused this Local Play golf or bowling game (MultiplayerService.updatePartyHold); empty while it plays.
+    private(set) var partyHoldNames: [String] = []
+    var partyHoldText: String { partyHoldNames.isEmpty ? "" : "\(ListFormatter.localizedString(byJoining: partyHoldNames)) paused the game" }
+    func setPartyHold(_ names: [String]) {
+        partyHoldNames = names
+        guard active else { return }
+        sendJSON(["version":1,"session":sessionID,"action":"partyHold","value":names.isEmpty ? 0 : 1,"reason":partyHoldText])
+    }
     func pause(reason:String="Paused on phone — tap Ready to continue") {
         guard active else { return }
         if checkingTiming {
@@ -1121,8 +1155,8 @@ final class SportsSession {
     }
     func resume() {
         guard displayConnected || multiplayerControllerOnly || phonePlay || castScreen else { pause(reason: "Reconnect your TV or Mac to continue."); return }
-        guard sport != "tennis" || setupStage == .playing else { status = SportsMotion.pointPrompt; return }
-        guard ready, phase == "steering" else { status="Tap Ready to set your center and play."; return }
+        guard sport != "tennis" || setupStage == .playing else { status = SportsMotion.pointPrompt; SportsDiagnostics.write("resume blocked setup=\(setupStage)"); return }
+        guard ready, phase == "steering" else { status="Tap Ready to set your center and play."; SportsDiagnostics.write("resume blocked ready=\(ready) phase=\(phase)"); return }
         menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true
         if !displayConnected && !phonePlay { SportsDisplays.shared.restorePhoneControls() }
         command("resume"); paused=false; status="Playing"
@@ -1132,8 +1166,15 @@ final class SportsSession {
     func readyToPlay() {
         if showsOnlineTennisSetup { finishMultiplayerCalibration(); return }
         // bowling with no TV plays on this phone (phonePlay): it is its own display
-        guard displayConnected || multiplayerControllerOnly || phonePlay || castScreen, active, ready, loading.finished else { return }
-        if multiplayerCalibrates { finishMultiplayerCalibration(); return }
+        guard displayConnected || multiplayerControllerOnly || phonePlay || castScreen, active, ready, loading.finished else {
+            SportsDiagnostics.write("ready blocked display=\(displayConnected) active=\(active) ready=\(ready) loaded=\(loading.finished)"); return
+        }
+        // 11-27 (Adnan: "once someone pauses resuming will not fix it"): a match already under way, so Ready / Resume ends a pause.
+        // Before, a local or online tennis player's Resume went to the setup's last step (finishMultiplayerCalibration), which does
+        // nothing once play has started, so the match stayed frozen for both phones; and a solo player's Resume gave up without a
+        // word if the court direction or the sensors had gone while the app was away.
+        let resuming = setupStage == .playing
+        if multiplayerCalibrates, !resuming { finishMultiplayerCalibration(); return }
         if sport == "tennis", setupStage == .scan || setupStage == .timing {
             menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true
             status = setupStage == .scan ? SportsMotion.pointPrompt : "Start the timing calibration to continue."
@@ -1145,9 +1186,26 @@ final class SportsSession {
             resume()
             return
         }
-        guard sport != "tennis" || motion.axisLocked else { return }
+        if sport == "tennis", !motion.axisLocked {
+            // mid-match the player is facing the TV they were playing on: take the direction from the phone as it is held
+            guard resuming, motion.forceAxisFromCurrentPose() else { SportsDiagnostics.write("ready blocked: no court direction"); return }
+            SportsDiagnostics.write("resume: the court direction was gone; taken from the phone's pose")
+        }
         // bowling reads its swing from the moment the ball is held, not from this centre: a phone that is not held still yet must not keep it paused
-        guard motion.calibrate() || sport == "bowling" else { return }
+        guard motion.calibrate() || sport == "bowling" else {
+            // the sensors stopped while the app was away: start them again and try once more in a moment
+            if resuming, resumeRetries < 4 {
+                resumeRetries += 1
+                SportsDiagnostics.write("resume: sensors not ready, retry \(resumeRetries)")
+                motion.start(tennis: sport == "tennis", travel: travel)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                    guard let self, self.active, self.paused, self.setupStage == .playing else { return }
+                    self.readyToPlay()
+                }
+            }
+            return
+        }
+        resumeRetries = 0
         phase = "steering"
         if sport == "golf" { sendGolfReady("recalibrate") } else { command("recalibrate") }
         setupStage = .playing
@@ -1442,7 +1500,8 @@ final class SportsSession {
     private func advanceSetupTurn(_ lobby: MultiplayerLobby) {
         guard setupTurnWaitingFor != nil, showsOnlineTennisSetup else { return }
         if let first = lobby.setupTurnAhead(of: MultiplayerService.shared.localID), !onlineComeback {
-            if first.name != setupTurnWaitingFor { setupTurnWaitingFor = first.name }
+            let waitingFor = MultiplayerService.shared.lobby?.displayName(of: first) ?? first.name
+            if waitingFor != setupTurnWaitingFor { setupTurnWaitingFor = waitingFor }
             return
         }
         SportsDiagnostics.write("online setup turn: this phone sets up now")
@@ -1492,6 +1551,7 @@ final class SportsSession {
             status = "Read the card on your phone, then tap Got it"; return
         }
         SportsDisplays.shared.finishLoadingCover()
+        SportsDisplays.shared.phoneOrientationChanged()   // (11-24: the loading screen was sideways only; the game may turn upright now)
         SportsDiagnostics.write("loaded \(sport) \(SportsDiagnostics.memory)")
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("presentation/\(sessionID)", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -1621,6 +1681,7 @@ final class SportsSession {
     enum PostGameStage: Int, CaseIterable { case victory, results, scorecard, xp, again }
     /// Which post-game screen the TV shows (nil before the end, or when the app does not draw it).
     var postGameStage: PostGameStage?
+    var golfUnlock: GolfUnlockNotice?
     /// A golf round's or bowling game's final sheet, everyone's (Unity's "golfCard" / "bowlingCard").
     var postGameBoard: PostGameBoard?
     /// Golf and bowling are over: with the app's window on the TV, its post-game starts (Unity has left the screen to it).
@@ -1704,11 +1765,27 @@ final class SportsSession {
     var golfHasNextHole = false
     private var runtimeExternalDisplay = false
     /// A display can arrive after a phone game has begun, including while it is loading.
+    /// 11-24 (Adnan: "people should be able to airplay to the TV while in game, not just when in menu"): a solo golf round or
+    /// bowling game played on this phone (handheld) moves to the TV when mirroring starts mid-game; the phone turns into the TV
+    /// controller. A party or phone-casting game stays where it is (the launch warned: HandheldTVNote).
     func routeGameToExternalDisplay() {
         guard active, ready, let window = SportsDisplays.shared.external else { return }
+        if castScreen || multiplayerCasting { return }
+        let fromHandheld = phonePlay
+        if fromHandheld {
+            guard multiplayerMatchID == nil else {
+                status = "TV connected: it shows your next game. This one stays on the phones."
+                SportsDisplays.shared.external?.isHidden = false
+                return
+            }
+            phonePlay = false
+            SportsDisplays.shared.endPhonePlay()
+            SportsDisplays.shared.phoneOrientationChanged()
+            SportsDiagnostics.write("handheld \(sport) moved to the TV mid-game")
+        }
         runtimeExternalDisplay = true
         SportsRuntime.shared().attach(to: window)
-        command("display")
+        command("display", value: fromHandheld ? 1 : 0)
         if loading.finished { showGameTVWindow() }
         SportsDisplays.shared.endPreview()
         SportsDisplays.shared.restorePhoneControls()
@@ -1763,7 +1840,7 @@ final class SportsSession {
         timingStartTask?.cancel(); timingStartTask = nil
         SportsDisplays.shared.hideTennisSetupOnTV()
         timer?.invalidate(); timer=nil; pending=nil; measuringDelay=false; checkingTiming=false
-        loading.cancel(); tutorialStep=nil; finishedMatch=nil; postGameStage = nil; postGameBoard = nil; postGameChoice = 0; timingPrompt=false; endGlow(); setupStage = .scan
+        loading.cancel(); tutorialStep=nil; finishedMatch=nil; postGameStage = nil; postGameBoard = nil; postGameChoice = 0; golfUnlock = nil; timingPrompt=false; endGlow(); setupStage = .scan
         SportsRuntime.shared().pause(true); active=false; ready=false; paused=true; tennisControllerActive=false; calibrationMode=false
         SportsDisplays.shared.endPreview(); status="Choose a sport."
         SportsDisplays.shared.showMenu()
@@ -1860,6 +1937,9 @@ final class SportsSession {
             case "bowlingGame": TennisMenu.shared.bowlingFinished(BowlingGameStats(line: event["message"] as? String ?? ""))
             case "bowlingCard": receivePostGameBoard(PostGameBoard(bowling: event["message"] as? String ?? ""))
             case "golfCard": receivePostGameBoard(PostGameBoard(golf: event["message"] as? String ?? ""))
+            case "golfUnlock":
+                let data = Data((event["message"] as? String ?? "").utf8)
+                golfUnlock = try? JSONDecoder().decode(GolfUnlockNotice.self, from: data)
             case "lesson": LessonCenter.shared.receive(event["message"] as? String ?? "")
             case "feedback":
                 receiveMatchSnapshot(event)
@@ -1889,6 +1969,10 @@ final class SportsSession {
                 if window != emoteWindow { emoteNotice = "" }
                 emoteWindow = window
             case "emoteResult": emoteNotice = event["message"] as? String ?? ""
+            case "tvLink": TVLinkMonitor.shared.receive(event["message"] as? String ?? "")
+            // 11-26: the frame-rate ladder (never under 30 fps or 720 lines)
+            case "perfStep": SportsDiagnostics.write("perf step \(event["message"] as? String ?? "")")
+            case "perfFloor": SportsDiagnostics.write("perf FLOOR \(event["message"] as? String ?? "")")
             case "introSkip":
                 let fields = (event["message"] as? String ?? "").split(separator: "|").compactMap { Int($0) }
                 let skip = fields.count == 3 ? IntroSkip(voted: fields[0], needed: fields[1], mine: fields[2] == 1) : nil

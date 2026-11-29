@@ -44,6 +44,10 @@ final class OnboardingFlow {
 
     /// The tutorial's order (Adnan: golf first, then tennis, then bowling).
     static let lessons: [Sport] = [.golf, .tennis, .bowling]
+    /// 11-24 (Adnan: "lets not make the tennis tutorial a requirement, people can go to training if they want to play that"): the
+    /// lessons the first PLAY runs and the games wait for. Tennis's lesson stays in Training; a first tennis match gets the calibration
+    /// guide on its safety card instead (PlaySafeSheet).
+    static let required: [Sport] = [.golf, .bowling]
 
     init(store: OnboardingStore = OnboardingStore(), progress: SportProgress = .shared,
          arguments: [String] = ProcessInfo.processInfo.arguments) {
@@ -98,7 +102,11 @@ final class OnboardingFlow {
     /// NEXT on a tip.
     func next() {
         switch step {
-        case .welcome: move(to: .customize)
+        // 11-26: right after Welcome, the one-time Local Network ask (our card, then Apple's), so local play is allowed before it's wanted
+        case .welcome: PermissionGate.shared.askLocalNetworkUpFront { [weak self] in
+            guard let self, self.step == .welcome else { return }
+            self.move(to: .customize)
+        }
         case .customize: keepLook()
         case .how: move(to: .goPlay)
         case .goPlay: enterTutorial()
@@ -208,13 +216,13 @@ final class OnboardingFlow {
     /// A lesson counts as out of the way: finished, skipped, or tennis put off on a phone with no TV.
     func cleared(_ sport: Sport) -> Bool { progress.finishedTutorial(sport) || store.lessonSkipped(sport) || (sport == .tennis && store.tennisDeferred) }
     /// The first lesson not done yet (nil when all are done).
-    var nextLesson: Sport? { Self.lessons.first { !progress.finishedTutorial($0) } }
+    var nextLesson: Sport? { Self.required.first { !progress.finishedTutorial($0) } }
     /// Any lesson can be started, in any order.
     func available(_ sport: Sport) -> Bool { sport.playable }
-    var lessonsDone: Int { Self.lessons.filter(progress.finishedTutorial).count }
+    var lessonsDone: Int { Self.required.filter(progress.finishedTutorial).count }
     /// This sport's games wait for its own lesson, or a skip (a phone that went through this onboarding).
     func needsLesson(_ sport: Sport) -> Bool {
-        store.sportGate && Self.lessons.contains(sport) && !progress.finishedTutorial(sport) && !store.lessonSkipped(sport)
+        store.sportGate && Self.required.contains(sport) && !progress.finishedTutorial(sport) && !store.lessonSkipped(sport)
     }
     /// The sport a menu station plays (nil for the lessons themselves and everything that is not a game).
     static func sport(forStation id: String) -> Sport? {
@@ -240,7 +248,7 @@ final class OnboardingFlow {
     var menuState: String {
         let done = Self.lessons.filter(progress.finishedTutorial).map { "\"\($0.rawValue)\"" }.joined(separator: ",")
         let deferred = store.tennisDeferred && !progress.finishedTutorial(.tennis) ? "\"tennis\"" : ""
-        let gate = Self.lessons.filter(needsLesson).map { "\"\($0.rawValue)\"" }.joined(separator: ",")
+        let gate = Self.required.filter(needsLesson).map { "\"\($0.rawValue)\"" }.joined(separator: ",")
         return "{\"locked\":false,\"next\":\"\(nextLesson?.rawValue ?? "")\",\"done\":[\(done)],\"deferred\":[\(deferred)],\"gate\":[\(gate)]}"
     }
 
@@ -258,7 +266,7 @@ final class OnboardingFlow {
     // MARK: The Tutorial (all three, one after another)
 
     /// The lessons the Tutorial still has to run, in order (done and skipped ones drop out; tennis put off on a phone with no TV too).
-    var tutorialLeft: [Sport] { Self.lessons.filter { !cleared($0) } }
+    var tutorialLeft: [Sport] { Self.required.filter { !cleared($0) } }
     /// The first PLAY (or the Tutorial card): one card for the whole Tutorial, then its first lesson.
     func startTutorial() {
         celebrating = nil; celebratingAll = false
@@ -267,14 +275,15 @@ final class OnboardingFlow {
         Analytics.track("tutorial_run_start", ["first": first.rawValue])
         PlaySafeGate.shared.present(PlaySafeGate.Request(sport: first, kind: .tutorial, holding: false,
             onAccept: { [weak self] in self?.launchOrDefer(first) }, onDefer: nil,
+            onSkip: { [weak self] in self?.skipTutorial() },
             onCancel: { [weak self] in self?.stopTutorial() }))
     }
     /// The Tutorial's next lesson's card ("Golf done. Next up, tennis (2 of 3)"), or its end.
     func continueTutorial(after done: Sport?) {
         guard chaining else { return }
         guard let next = tutorialLeft.first else { finishTutorial(); return }
-        let n = (Self.lessons.firstIndex(of: next) ?? 0) + 1
-        let note = done.map { "\($0.rawValue.capitalized) done. Next up, \(next.rawValue) (\(n) of \(Self.lessons.count))" }
+        let n = (Self.required.firstIndex(of: next) ?? 0) + 1
+        let note = done.map { "\($0.rawValue.capitalized) done. Next up, \(next.rawValue) (\(n) of \(Self.required.count))" }
         var onDefer: (@MainActor () -> Void)? = nil
         if next == .tennis && !tvConnected() { onDefer = { [weak self] in self?.deferTennis() } }
         PlaySafeGate.shared.present(PlaySafeGate.Request(sport: next, kind: .lesson, holding: false,
@@ -317,12 +326,32 @@ final class OnboardingFlow {
             onAccept: { [weak self] in self?.chaining = false; self?.launchLesson(sport) }, onDefer: nil,
             onSkip: { [weak self] in self?.skipLesson(sport); then() }))
     }
+    /// 11-25 (Adnan: "make sure tutorial is skippable"): the Tutorial card's Skip tutorial. Every lesson still to do counts as skipped,
+    /// so no sport asks for its lesson again; they all stay in Training.
+    func skipTutorial() {
+        for s in Self.required where !progress.finishedTutorial(s) { store.setLessonSkipped(s, true); store.setLessonStation(s, 0) }
+        chaining = false; celebrating = nil; celebratingAll = false
+        Analytics.track("tutorial_skip_all")
+        if step != .done { endGuided() } else { stateChanged() }
+    }
+    /// 11-25: Skip lesson on the phone while a lesson plays: it ends, counts as skipped, and the Tutorial (if running) offers the next one.
+    func skipRunningLesson() {
+        guard let sport = lessonSport else { return }
+        store.setLessonSkipped(sport, true); store.setLessonStation(sport, 0)
+        Analytics.track("tutorial_skip", ["sport": sport.rawValue, "in_lesson": "true"])
+        LessonCenter.shared.end()
+        lessonSport = nil; lessonBegan = nil
+        if SportsSession.shared.active { SportsSession.shared.end() }
+        TennisMenu.shared.goHome()
+        if chaining { continueTutorial(after: nil) }
+        else if step != .done, Self.required.allSatisfy(cleared) { endGuided() } else { stateChanged() }
+    }
     /// Skip lesson: the sport's games open now (no lesson reward; the Tutorial row can still play it).
     func skipLesson(_ sport: Sport) {
         store.setLessonSkipped(sport, true)
         store.setLessonStation(sport, 0)
         Analytics.track("tutorial_skip", ["sport": sport.rawValue])
-        if step != .done, !chaining, Self.lessons.allSatisfy(cleared) { endGuided() } else { stateChanged() }
+        if step != .done, !chaining, Self.required.allSatisfy(cleared) { endGuided() } else { stateChanged() }
     }
 
     /// Accepted: start (or resume) the lesson.
@@ -357,7 +386,7 @@ final class OnboardingFlow {
         lessonSport = nil
         // the Tutorial goes straight on to its next lesson's card; a lesson played from a gate or the Tutorial row ends on its card
         if chaining { continueTutorial(after: sport); return }
-        if step != .done, Self.lessons.allSatisfy(cleared) || lessonsDone > 0 { endGuided() } else { stateChanged() }
+        if step != .done, Self.required.allSatisfy(cleared) || lessonsDone > 0 { endGuided() } else { stateChanged() }
         if finished { celebrating = sport }
     }
     /// The card after a lesson: its next lesson (or nothing, to stay on the menu).
