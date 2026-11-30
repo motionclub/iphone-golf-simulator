@@ -1,0 +1,16 @@
+{
+  "description": "New players in the last 60 days and how many came back the next day and about a week later.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "with f as (select client_user, min((received_at at time zone 'utc')::date) as d0 from public.motionsports_events group by 1),\n days as (select distinct client_user, (received_at at time zone 'utc')::date as d from public.motionsports_events)\nselect count(*) filter (where d0 <= current_date-1)::int as eligible_day1,\n count(*) filter (where d0 <= current_date-1 and exists (select 1 from days where days.client_user=f.client_user and days.d=f.d0+1))::int as back_day1,\n count(*) filter (where d0 <= current_date-7)::int as eligible_day7,\n count(*) filter (where d0 <= current_date-7 and exists (select 1 from days where days.client_user=f.client_user and days.d between f.d0+6 and f.d0+8))::int as back_day7\nfrom f where f.d0 > current_date-60"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "New players coming back"
+}

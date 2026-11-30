@@ -1,0 +1,16 @@
+{
+  "description": "How many times each step of getting into a match happened in the last 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select t.label as step, count(e.id)::int as times\nfrom (values (1,'tv_required',null,'Stopped: no TV connected'),(2,'match_start',null,'Matches launched'),(3,'match_loaded',null,'Finished loading'),\n (4,'setup_stage','scan','Court scan'),(5,'setup_stage','timing','Timing check'),(6,'setup_stage','ready','Ready'),(7,'setup_stage','playing','Playing')) t(n,type,stage,label)\nleft join public.motionsports_events e on e.type=t.type and (t.stage is null or e.payload->>'stage'=t.stage) and e.received_at > now()-interval '30 days'\ngroup by t.n, t.label order by t.n"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Setup steps"
+}

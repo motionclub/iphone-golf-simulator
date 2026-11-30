@@ -1,0 +1,16 @@
+{
+  "description": "Daily forecast rounds and Daily Hole in One plays over 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select\n count(*) filter (where type='golf_round_done' and payload->>'daily'='true')::int as forecast_rounds,\n count(distinct client_user) filter (where type='golf_round_done' and payload->>'daily'='true')::int as forecast_players,\n count(*) filter (where type='hole_in_one_done')::int as hole_in_one_plays,\n count(distinct client_user) filter (where type='hole_in_one_done')::int as hole_in_one_players,\n round(coalesce(avg(case when payload->>'total' ~ '^-?[0-9]+(\\.[0-9]+)?$' then (payload->>'total')::numeric end) filter (where type='hole_in_one_done'),0),0)::int as hole_in_one_avg_points\nfrom public.motionsports_events where received_at > now()-interval '30 days'"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Daily modes"
+}

@@ -24,4 +24,29 @@ import XCTest
         XCTAssertGreaterThanOrEqual(Analytics.secondsSinceInstall, before)
         XCTAssertTrue(Analytics.events.allSatisfy { !$0.contains("\n") && $0.contains("text=two%20words%0Anext") })
     }
+    func testTelemetryEventCarriesTelemetryDeckShape() throws {
+        let telemetry = Telemetry.shared
+        telemetry.testAppID = "TEST-APP"; telemetry.discardQueue()
+        defer { telemetry.discardQueue(); telemetry.testAppID = nil }
+        Analytics.track("match_start", ["sport": "golf", "seconds": "12"])
+        let event = try XCTUnwrap(telemetry.queued.last)
+        XCTAssertEqual(event["appID"] as? String, "TEST-APP")
+        XCTAssertEqual(event["type"] as? String, "match_start")
+        XCTAssertEqual(event["isTestMode"] as? String, "true")
+        XCTAssertEqual(event["floatValue"] as? Double, 12)
+        XCTAssertEqual((event["clientUser"] as? String)?.count, 64)   // a SHA-256 hash, never the raw ID
+        XCTAssertFalse((event["sessionID"] as? String ?? "").isEmpty)
+        let payload = try XCTUnwrap(event["payload"] as? [String: String])
+        XCTAssertEqual(payload["sport"], "golf")
+        XCTAssertEqual(payload["TelemetryDeck.Device.operatingSystem"], "iOS")
+        XCTAssertNotNil(payload["TelemetryDeck.AppInfo.version"])
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(telemetry.queued))
+    }
+    func testNothingQueuesWhenSharingIsOff() {
+        let telemetry = Telemetry.shared, was = Analytics.sharing
+        telemetry.testAppID = "TEST-APP"; telemetry.discardQueue(); Analytics.sharing = false
+        defer { Analytics.sharing = was; telemetry.discardQueue(); telemetry.testAppID = nil }
+        Analytics.track("match_start")
+        XCTAssertTrue(telemetry.queued.isEmpty)
+    }
 }

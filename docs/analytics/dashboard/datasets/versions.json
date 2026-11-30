@@ -1,0 +1,16 @@
+{
+  "description": "Players on each app version over the last 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select coalesce(nullif(app_version,''),'unknown') as version, count(distinct client_user)::int as players, bool_or(test_mode) as test_builds,\n to_char(max(received_at) at time zone 'utc','YYYY-MM-DD') as last_seen from public.motionsports_events where received_at > now()-interval '30 days' group by 1 order by max(received_at) desc limit 10"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "App versions"
+}

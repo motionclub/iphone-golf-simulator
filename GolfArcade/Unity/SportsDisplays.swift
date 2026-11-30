@@ -441,6 +441,7 @@ final class SportsAppDelegate: NSObject, UIApplicationDelegate {
     // (Unity hears it from SportsRuntime, which forwards it to UnityAppController)
     func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
         SportsDiagnostics.write("memory warning \(SportsDiagnostics.memory)")
+        MainActor.assumeIsolated { Analytics.track("memory_warning", ["in_match": String(SportsSession.shared.active), "sport": SportsSession.shared.active ? SportsSession.shared.sport : ""]) }
         MatchHeroData.releaseCache()
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

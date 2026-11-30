@@ -1,0 +1,16 @@
+{
+  "description": "How often each menu screen was opened over the last 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select payload->>'destinationPath' as screen, count(*)::int as visits, count(distinct client_user)::int as players\nfrom public.motionsports_events where type='TelemetryDeck.Navigation.pathChanged' and received_at > now()-interval '30 days' group by 1 order by visits desc limit 12"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Menu screens visited"
+}

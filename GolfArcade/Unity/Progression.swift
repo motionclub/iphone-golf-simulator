@@ -318,6 +318,8 @@ final class Progression {
         if entry.level >= LevelCurve.maxLevel { entry.xp = min(entry.xp, LevelCurve.needed(entry.level) - 1) }
         entries[player.uuidString] = entry
         save()
+        Analytics.track("xp_awarded", ["xp": String(total), "won": String(won), "practice": String(practice), "level": String(entry.level)])
+        if entry.level > startLevel { Analytics.track("level_up", ["level": String(entry.level), "matches": String(entry.matches)]) }
         return PostMatchSummary(won: won, score: score, opponent: opponent, stats: stats, lines: lines, total: total, practice: practice,
                                 startLevel: startLevel, startXP: startXP, endLevel: entry.level, endXP: entry.xp)
     }

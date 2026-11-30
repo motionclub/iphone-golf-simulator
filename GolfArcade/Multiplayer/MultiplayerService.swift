@@ -8,7 +8,16 @@ import GameKit
 final class MultiplayerService {
     static let shared = MultiplayerService()
     private(set) var lobby: MultiplayerLobby?
-    private(set) var lastError: String?
+    private(set) var lastError: String? {
+        didSet { if let lastError, lastError != oldValue { Analytics.error("multiplayer_error", message: lastError, ["kind": partyKind]) } }
+    }
+    /// For analytics: what kind of lobby this is.
+    private var partyKind: String {
+        guard transport != nil else { return quickSport != nil ? "quick" : "none" }
+        if local != nil || sharedPhoneHost { return "nearby" }
+        if quickSport != nil { return "quick" }
+        return (transport as AnyObject?) === (gameCenter as AnyObject?) ? "gamecenter" : "friends"
+    }
     private(set) var searching = false
     private(set) var loadingNeedsDecision = false
     /// The player turned Local Network access off for this app: phones in the same room cannot find each other until they turn it on.
@@ -419,6 +428,7 @@ final class MultiplayerService {
         try await gc.untilSignedIn()
         TennisMenu.shared.online.identity(TennisMenu.shared)
         setScreen(SportsSession.shared.displayConnected)
+        Analytics.track("invite_accepted", ["via": "gamecenter"])
         try await gc.acceptStoredInvitation(invite)
     }
     /// In a lobby with other phones connected now: an automatic join never takes this phone out of it.
@@ -475,6 +485,7 @@ final class MultiplayerService {
         if transport === gc && !isParty { throw MultiplayerError.invalidOperation("Leave quick match before inviting a friend.") }
         if transport === gc && !isOwner { throw MultiplayerError.invalidOperation("The party host can invite more friends.") }
         if transport === gc { try broadcast("partyAdmission", payload: player.gamePlayerID) }
+        Analytics.track("invite_sent", ["via": "gamecenter"])
         try await gc.invite(player)
     }
     // MARK: friends' parties (the Club Hub relay: invites from the Friends list, no Game Center screen at any step)
@@ -511,10 +522,18 @@ final class MultiplayerService {
             throw MultiplayerError.unavailable("Connect your TV with AirPlay before finding an online tennis opponent. Sharing a TV? Choose Local Tennis.")
         }
         searching = true; quickSport = sport
+        Analytics.track("quick_match_search", ["sport": sport.rawValue, "players": String(golfPlayers)])
         searchGeneration += 1; let operation = searchGeneration
         defer { if operation == searchGeneration { searching = false } }
-        do { try await ensureGameCenter().quickMatch(sport: sport, count: golfPlayers) }
-        catch { if operation == searchGeneration { quickSport = nil; lastError = error.localizedDescription }; throw error }
+        let began = now
+        do {
+            try await ensureGameCenter().quickMatch(sport: sport, count: golfPlayers)
+            Analytics.track("quick_match_found", ["sport": sport.rawValue, "seconds": String(Int(now - began))])
+        }
+        catch {
+            Analytics.track("quick_match_failed", ["sport": sport.rawValue, "seconds": String(Int(now - began)), "cancelled": String(error is CancellationError)])
+            if operation == searchGeneration { quickSport = nil; lastError = error.localizedDescription }; throw error
+        }
     }
     func cancelSearch() { searchGeneration += 1; gameCenter?.cancelSearch(); searching = false; if transport == nil { quickSport = nil } }
     /// `quick`: a lobby for that sport that readies itself and starts as soon as it can (two phones playing tennis in one room). Golf and
@@ -798,6 +817,8 @@ final class MultiplayerService {
     /// (10-27: a joiner dropped 1 s after hello and no line said who hung up).
     func leave(_ why: String = "", file: String = #fileID, line: Int = #line) {
         if transport != nil || lobby != nil {
+            Analytics.track("party_leave", ["kind": partyKind, "owner": String(isOwner), "players": String(lobby?.participants.count ?? 0),
+                                            "why": String((why.isEmpty ? "\(file):\(line)" : why).prefix(60))])
             #if DEBUG
             debugLeaves.append(why.isEmpty ? "\(file):\(line)" : why)
             #endif
@@ -848,6 +869,7 @@ final class MultiplayerService {
         }
     }
     private func createLobby(owner: String) {
+        Analytics.track("party_lobby_created", ["kind": partyKind, "owner": String(owner == localID)])
         var me = identity(); me.seat = 0
         // (phone casting: the host is the screen, with no seat: everyone who joins plays)
         if castScreenSport != nil, owner == localID { me.seat = -1; me.castScreen = true }
@@ -872,9 +894,13 @@ final class MultiplayerService {
                 #endif
                 if !connected && lobby!.participants[i].connected { disconnected[id] = now; lobby!.participants[i].connected = false
                     if isParty { dropped[id] = now }
+                    Analytics.track("party_peer_dropped", ["kind": partyKind, "phase": lobby!.phase.rawValue])
                     if lobby!.participants[i].seat >= 0 { try? broadcast("suspend", payload: id); pushRuntime("suspend", payload: id) }
                 }
                 if connected {
+                    if !lobby!.participants[i].connected, let gone = dropped[id] ?? disconnected[id] {
+                        Analytics.track("party_peer_back", ["kind": partyKind, "seconds_away": String(Int(now - gone)), "phase": lobby!.phase.rawValue])
+                    }
                     dropped[id] = nil
                     if disconnected[id] != nil, [.loading,.calibrating,.playing].contains(lobby!.phase) {
                         // A phone whose connection really dropped reloads the game when it comes back, so it is neither loaded nor set up any more.

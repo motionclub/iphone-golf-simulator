@@ -1,0 +1,16 @@
+{
+  "description": "Gear items players equipped most in the last 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select payload->>'item' as item, payload->>'slot' as slot, payload->>'sport' as sport, count(*)::int as equips, count(distinct client_user)::int as players\nfrom public.motionsports_events where type='gear_equipped' and received_at > now()-interval '30 days' group by 1,2,3 order by equips desc, item limit 12"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Most equipped gear"
+}
