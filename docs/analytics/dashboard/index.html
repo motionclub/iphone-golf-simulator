@@ -1,0 +1,518 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+  .ms { display: flex; flex-direction: column; gap: var(--cds-gap-xl); font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+  .ms h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; text-wrap: balance; }
+  .ms h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; text-wrap: balance; }
+  .ms-sub { color: var(--color-fg-muted); margin: 0; max-width: 68ch; }
+  .ms-take { margin: 0; font-size: var(--cds-font-size-body); max-width: 68ch; }
+  .ms-head { display: flex; flex-direction: column; gap: var(--cds-gap-sm); }
+  .ms-chip { display: inline-flex; align-items: center; gap: var(--cds-gap-xs); width: fit-content; padding: 2px 10px; border-radius: 999px;
+    border: 1px solid var(--color-border-line); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .ms-chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--color-warn); }
+  .ms-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--cds-gap-md); }
+  .ms-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg);
+    display: flex; flex-direction: column; gap: var(--cds-gap-xs); min-width: 0; }
+  .ms-label { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); letter-spacing: .02em; }
+  .ms-big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .ms-delta { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+  .ms-delta .good { color: var(--color-ok); } .ms-delta .bad { color: var(--color-bad); }
+  .ms-section { display: flex; flex-direction: column; gap: var(--cds-gap-md); min-width: 0; }
+  .ms-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--cds-gap-xl); }
+  .ms-chart { position: relative; min-height: 240px; }
+  .ms-chart svg { display: block; width: 100%; }
+  .ms-chart svg text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+  .ms-legend { display: flex; gap: var(--cds-gap-md); flex-wrap: wrap; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .ms-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .ms-legend i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+  .ms-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover);
+    border-radius: var(--cds-radius); padding: var(--cds-pad-sm); font-size: var(--cds-font-size-caption); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ms-empty { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: 0; }
+  .ms-bars { display: flex; flex-direction: column; gap: var(--cds-gap-sm); min-height: 120px; }
+  .ms-bar { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; gap: var(--cds-gap-sm); align-items: center; font-size: var(--cds-font-size-caption); }
+  .ms-bar .track { height: 10px; background: var(--cds-chart-grid); border-radius: 5px; overflow: hidden; }
+  .ms-bar .fill { height: 100%; border-radius: 5px; }
+  .ms-bar .n { font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
+  .ms-scroll { overflow-x: auto; }
+  .ms table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: var(--cds-font-size-caption); }
+  .ms th { text-align: left; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); padding: 6px 8px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .ms td { padding: 6px 8px; border-bottom: 1px solid var(--color-border-line); }
+  .ms td.num, .ms th.num { text-align: right; }
+  .ms-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--cds-gap-md); }
+  .ms-mid { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-heading); font-variant-numeric: tabular-nums; }
+  .ms-h3 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); margin: 0; color: var(--color-fg-muted); }
+  .ms details { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); max-width: 72ch; }
+  .ms details dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+  .ms details dt { color: var(--color-fg); }
+</style>
+
+<div class="ms">
+  <header class="ms-head" id="top">
+    <h1>MotionSports Analytics</h1>
+    <p class="ms-take" id="take-empty" hidden>No events have reached the dashboard yet. It fills in as soon as someone plays a build with analytics, and counts from the first launch.</p>
+    <p class="ms-take" id="take-live" hidden><b data-draw="players7" data-source="summary" data-field="players_7d" data-row="0">—</b> players started <b data-draw="matches7" data-source="summary" data-field="matches_7d" data-row="0">—</b> matches in the last 7 days, averaging <b data-draw="session7" data-source="summary" data-field="avg_session_min_7d" data-row="0">—</b> minutes a visit.</p>
+    <span class="ms-chip" id="test-chip" hidden><span><b data-draw="testshare" data-source="test_share">—</b>% of this week's events come from test builds (simulator or Xcode), which are counted here too.</span></span>
+  </header>
+
+  <section class="ms-tiles" id="kpis" aria-label="Last 7 days">
+    <div class="ms-card" id="kpi-players">
+      <span class="ms-label">Players · last 7 days</span>
+      <span class="ms-big" data-draw="kpi-players" data-source="summary" data-field="players_7d" data-row="0">—</span>
+      <span class="ms-delta" data-draw="d-players" data-source="changes" data-field="change_pct" data-where="metric=players">—</span>
+    </div>
+    <div class="ms-card" id="kpi-sessions">
+      <span class="ms-label">Sessions · last 7 days</span>
+      <span class="ms-big" data-draw="kpi-sessions" data-source="summary" data-field="sessions_7d" data-row="0">—</span>
+      <span class="ms-delta" data-draw="d-sessions" data-source="changes" data-field="change_pct" data-where="metric=sessions">—</span>
+    </div>
+    <div class="ms-card" id="kpi-matches">
+      <span class="ms-label">Matches started · last 7 days</span>
+      <span class="ms-big" data-draw="kpi-matches" data-source="summary" data-field="matches_7d" data-row="0">—</span>
+      <span class="ms-delta" data-draw="d-matches" data-source="changes" data-field="change_pct" data-where="metric=matches">—</span>
+    </div>
+    <div class="ms-card" id="kpi-errors">
+      <span class="ms-label">Errors · last 7 days</span>
+      <span class="ms-big" data-draw="kpi-errors" data-source="summary" data-field="errors_7d" data-row="0">—</span>
+      <span class="ms-delta" data-draw="d-errors" data-source="changes" data-field="change_pct" data-where="metric=errors">—</span>
+    </div>
+  </section>
+
+  <section class="ms-section" id="daily">
+    <h2>Players and matches each day · last 30 days</h2>
+    <div class="ms-legend"><span><i data-draw="lg0"></i>Players</span><span><i data-draw="lg1"></i>Matches started</span></div>
+    <div class="ms-chart" data-draw="dailychart" data-source="daily"></div>
+  </section>
+
+  <section class="ms-section" id="sports">
+    <h2>Matches by sport · last 30 days</h2>
+    <div class="ms-scroll">
+      <table data-source="sport_table" data-row-key="sport" aria-label="Matches by sport">
+        <thead><tr><th data-field="sport">Sport</th><th class="num" data-field="players">Players</th><th class="num" data-field="play_hours">Hours played</th><th class="num" data-field="minutes_per_player">Minutes per player</th><th class="num" data-field="started">Started</th><th class="num" data-field="finished">Finished</th><th class="num" data-field="completion_pct">Finish rate</th><th class="num" data-field="quit">Quit mid-match</th><th class="num" data-field="load_failed">Failed to load</th><th class="num" data-field="avg_minutes">Minutes per match</th><th class="num" data-field="online">Online</th></tr></thead>
+        <tbody data-draw="sporttable"></tbody>
+      </table>
+    </div>
+    <p class="ms-empty">Hours played counts time in a match after it loads, with time in the background left out. Finish rate is matches that reached a result out of matches that loaded. Quit mid-match counts loaded matches left before the result.</p>
+  </section>
+
+  <section class="ms-section" id="playtime">
+    <h2>Minutes played each day, by sport · last 30 days</h2>
+    <div class="ms-legend"><span><i data-draw="lgs0"></i>Tennis</span><span><i data-draw="lgs1"></i>Golf</span><span><i data-draw="lgs2"></i>Bowling</span></div>
+    <div class="ms-chart" data-draw="sportminutes" data-source="sport_daily"></div>
+  </section>
+
+  <div class="ms-two">
+    <section class="ms-section" id="retention">
+      <h2>Players who come back</h2>
+      <div class="ms-bars" data-draw="retention" data-source="retention_rates"></div>
+      <p class="ms-empty">Of new players in the last 60 days: back the next day, and back about a week later (days 6 to 8).</p>
+    </section>
+    <section class="ms-section" id="party">
+      <h2>Parties and online play · last 30 days</h2>
+      <div class="ms-bars" data-draw="party" data-source="party"></div>
+    </section>
+  </div>
+
+  <section class="ms-section" id="errors">
+    <h2>Errors and crashes · last 7 days</h2>
+    <div class="ms-scroll">
+      <table data-source="errors" data-row-key="error,message,sport" aria-label="Errors">
+        <thead><tr><th data-field="error">Error</th><th data-field="message">Message</th><th data-field="sport">Sport</th><th class="num" data-field="times">Times</th><th class="num" data-field="players">Players</th><th data-field="last_seen">Last seen (UTC)</th></tr></thead>
+        <tbody data-draw="errortable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="ms-two">
+    <section class="ms-section" id="screens">
+      <h2>Most visited menu screens · last 30 days</h2>
+      <div class="ms-bars" data-draw="screens" data-source="screens"></div>
+    </section>
+    <section class="ms-section" id="versions">
+      <h2>App versions in use · last 30 days</h2>
+      <div class="ms-scroll">
+        <table data-source="versions" data-row-key="version" aria-label="App versions">
+          <thead><tr><th data-field="version">Version</th><th class="num" data-field="players">Players</th><th data-field="last_seen">Last seen</th><th data-field="test_builds">Test build</th></tr></thead>
+          <tbody data-draw="versiontable"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <section class="ms-section" id="setup">
+    <h2>Getting to the first swing · last 30 days</h2>
+    <div class="ms-stats">
+      <div class="ms-card"><span class="ms-label">Average seconds from launch to playing</span><span class="ms-mid" data-draw="stat" data-source="setup_summary" data-field="seconds_to_play" data-row="0" data-suffix=" s">—</span></div>
+      <div class="ms-card"><span class="ms-label">Timing checks that worked</span><span class="ms-mid" data-draw="stat" data-source="setup_summary" data-field="timing_ok" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Timing checks that failed</span><span class="ms-mid" data-draw="stat" data-source="setup_summary" data-field="timing_failed" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Median minutes from install to first match</span><span class="ms-mid" data-draw="stat" data-source="setup_summary" data-field="first_play_minutes" data-row="0" data-suffix=" min">—</span></div>
+    </div>
+    <div class="ms-two">
+      <div class="ms-section"><h3 class="ms-h3">Each setup step, counted</h3><div class="ms-bars" data-draw="setupbars" data-source="setup"></div></div>
+      <div class="ms-section"><h3 class="ms-h3">Where matches are played</h3><div class="ms-bars" data-draw="playmode" data-source="play_mode"></div></div>
+    </div>
+    <p class="ms-empty">Court scan and timing check happen in tennis with a TV. "Stopped: no TV connected" counts launches the app refused because tennis had no TV.</p>
+  </section>
+
+  <section class="ms-section" id="onboarding">
+    <h2>New player path · last 30 days</h2>
+    <div class="ms-bars" data-draw="onboardbars" data-source="onboarding"></div>
+    <p class="ms-empty">Players who reached each step. The biggest drop between two bars is where new players give up.</p>
+  </section>
+
+  <section class="ms-section" id="performance">
+    <h2>Phone performance by model · last 30 days</h2>
+    <div class="ms-scroll">
+      <table data-source="performance" data-row-key="model" aria-label="Phone performance by model">
+        <thead><tr><th data-field="model">iPhone model</th><th class="num" data-field="matches">Matches measured</th><th class="num" data-field="avg_fps">Average FPS</th><th class="num" data-field="hitches_per_min">Stutters per minute</th><th class="num" data-field="hot_matches">Matches that got hot</th><th class="num" data-field="overheat_events">Overheat alerts</th><th class="num" data-field="memory_warnings">Memory warnings</th><th class="num" data-field="crashes">Crashes and freezes</th></tr></thead>
+        <tbody data-draw="perftable"></tbody>
+      </table>
+    </div>
+    <p class="ms-empty">A stutter is a frame that took over 50 ms. Model names are Apple's codes (iPhone18,1 is an iPhone 17 Pro).</p>
+  </section>
+
+  <section class="ms-section" id="skill">
+    <h2>How well people play · last 30 days</h2>
+    <div class="ms-scroll">
+      <table data-source="skill" data-row-key="measure" aria-label="How well people play">
+        <thead><tr><th data-field="sport">Sport</th><th data-field="measure">Measure</th><th class="num" data-field="average">Average</th><th class="num" data-field="games">Games</th></tr></thead>
+        <tbody data-draw="skilltable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="ms-section" id="online">
+    <h2>Online play quality · last 30 days</h2>
+    <div class="ms-stats">
+      <div class="ms-card"><span class="ms-label">Online matches</span><span class="ms-mid" data-draw="stat" data-source="online" data-field="online_matches" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Quick match searches</span><span class="ms-mid" data-draw="stat" data-source="online" data-field="searches" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Opponents found</span><span class="ms-mid" data-draw="stat" data-source="online" data-field="found" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Searches that failed</span><span class="ms-mid" data-draw="stat" data-source="online" data-field="failed" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Average seconds to find an opponent</span><span class="ms-mid" data-draw="stat" data-source="online" data-field="seconds_to_find" data-row="0" data-suffix=" s">—</span></div>
+      <div class="ms-card"><span class="ms-label">Friends who dropped</span><span class="ms-mid" data-draw="stat" data-source="online" data-field="drops" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Friends who came back</span><span class="ms-mid" data-draw="stat" data-source="online" data-field="came_back" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Average seconds away before coming back</span><span class="ms-mid" data-draw="stat" data-source="online" data-field="seconds_away" data-row="0" data-suffix=" s">—</span></div>
+    </div>
+  </section>
+
+  <div class="ms-two">
+    <section class="ms-section" id="dailymodes">
+      <h2>Daily modes · last 30 days</h2>
+      <div class="ms-stats">
+      <div class="ms-card"><span class="ms-label">Daily forecast rounds</span><span class="ms-mid" data-draw="stat" data-source="daily_modes" data-field="forecast_rounds" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Players of the daily forecast</span><span class="ms-mid" data-draw="stat" data-source="daily_modes" data-field="forecast_players" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Daily Hole in One plays</span><span class="ms-mid" data-draw="stat" data-source="daily_modes" data-field="hole_in_one_plays" data-row="0" data-suffix="">—</span></div>
+      <div class="ms-card"><span class="ms-label">Average Hole in One points (of 3000)</span><span class="ms-mid" data-draw="stat" data-source="daily_modes" data-field="hole_in_one_avg_points" data-row="0" data-suffix="">—</span></div>
+      </div>
+    </section>
+    <section class="ms-section" id="settings">
+      <h2>Settings players use</h2>
+      <div class="ms-bars" data-draw="settingbars" data-source="settings"></div>
+      <p class="ms-empty">Share of players in the last 30 days, from each player's latest visit.</p>
+    </section>
+  </div>
+
+  <section class="ms-section" id="gear">
+    <h2>Most equipped gear · last 30 days</h2>
+    <div class="ms-scroll">
+      <table data-source="gear" data-row-key="item,slot,sport" aria-label="Most equipped gear">
+        <thead><tr><th data-field="item">Item</th><th data-field="slot">Slot</th><th data-field="sport">Sport</th><th class="num" data-field="equips">Times equipped</th><th class="num" data-field="players">Players</th></tr></thead>
+        <tbody data-draw="geartable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details id="definitions">
+    <summary>What each number means</summary>
+    <dl>
+      <dt>Player</dt><dd>One phone. The app makes a random ID on first launch and sends only its hash: no name, Game Center ID, camera or voice.</dd>
+      <dt>Session</dt><dd>One visit to the app. A new one starts after 5 minutes in the background.</dd>
+      <dt>Match</dt><dd>A game of tennis, golf or bowling that was launched, solo or online. Lessons and the Daily Hole in One count too.</dd>
+      <dt>Time played</dt><dd>Minutes inside a match after it finishes loading. Time with the app in the background is left out, and time is kept even if the app is closed mid-match.</dd>
+      <dt>Stutter</dt><dd>A frame that took over 50 ms to draw during a match, which players feel as a hitch.</dd>
+      <dt>Error</dt><dd>A match that failed to load, a game error, a multiplayer error, or a crash or hang that iOS reported on the next launch.</dd>
+      <dt>Test build</dt><dd>A Debug build from Xcode or a simulator. TestFlight and App Store builds are not test builds.</dd>
+      <dt>Opt-out</dt><dd>Players can turn off "Share anonymous usage data" in Settings, and then nothing is sent.</dd>
+    </dl>
+  </details>
+</div>
+
+<script>
+for (const id of ['setup', 'setup_summary', 'onboarding', 'performance', 'skill', 'online', 'daily_modes', 'gear', 'settings', 'play_mode', 'daily', 'sport_daily', 'summary', 'sports', 'errors', 'party', 'screens', 'versions', 'retention']) {
+  dash.loader(id, {
+    description: 'Reads the rows out of the Supabase SQL answer, which wraps them in a tagged block.',
+    fn: ({answer}) => {
+      const text = typeof answer === 'string' ? answer : (answer && typeof answer.result === 'string') ? answer.result : JSON.stringify(answer);
+      const m = text.match(/<untrusted-data-([A-Za-z0-9-]+)>\s*(\[[\s\S]*\])\s*<\/untrusted-data-\1>/);
+      if (!m) throw new Error(text.slice(0, 300));
+      const rows = JSON.parse(m[2]);
+      if (!Array.isArray(rows)) throw new Error('The query did not return rows.');
+      return rows;
+    }
+  });
+}
+
+dash.calc('changes', {
+  inputs: ['summary'],
+  title: 'Change vs the 7 days before',
+  description: 'Each 7-day count against the 7 days before it, as a percent change.',
+  fn: (summary) => {
+    const r = summary[0] || {};
+    return [['players', 'players_7d', 'players_prev_7d'], ['sessions', 'sessions_7d', 'sessions_prev_7d'],
+            ['matches', 'matches_7d', 'matches_prev_7d'], ['errors', 'errors_7d', 'errors_prev_7d']]
+      .map(([metric, now, prev]) => ({metric, now: +r[now] || 0, prev: +r[prev] || 0,
+        change_pct: +r[prev] ? Math.round(((+r[now] || 0) - +r[prev]) / +r[prev] * 100) : null}));
+  }
+});
+
+dash.calc('test_share', {
+  inputs: ['summary'],
+  title: 'Share of events from test builds',
+  description: 'Events from Debug or simulator builds out of all events in the last 7 days, in percent.',
+  fn: (summary) => { const r = summary[0] || {}; return +r.events_7d ? Math.round(+r.test_events_7d / +r.events_7d * 100) : 0; }
+});
+
+dash.calc('sport_table', {
+  inputs: ['sports'],
+  title: 'Matches by sport, with rates',
+  description: 'The per-sport counts with hours played, minutes per player, and the finish rate: finished out of loaded matches.',
+  fn: (sports) => sports.map((s) => ({sport: s.sport, players: +s.players, play_hours: Math.round(+s.play_minutes / 6) / 10,
+    minutes_per_player: +s.players ? Math.round(+s.play_minutes / +s.players * 10) / 10 : null, started: +s.started, finished: +s.finished,
+    completion_pct: +s.loaded ? Math.round(+s.finished / +s.loaded * 100) : null, quit: +s.quit, load_failed: +s.load_failed,
+    avg_minutes: +s.avg_minutes, online: +s.online}))
+});
+
+dash.calc('retention_rates', {
+  inputs: ['retention'],
+  title: 'Return rates',
+  description: 'New players who came back the next day, and 6 to 8 days later, out of those old enough to count.',
+  fn: (retention) => {
+    const r = retention[0] || {};
+    return [{window: 'Next day', eligible: +r.eligible_day1 || 0, back: +r.back_day1 || 0, rate: +r.eligible_day1 ? Math.round(+r.back_day1 / +r.eligible_day1 * 100) : null},
+            {window: 'A week later', eligible: +r.eligible_day7 || 0, back: +r.back_day7 || 0, rate: +r.eligible_day7 ? Math.round(+r.back_day7 / +r.eligible_day7 * 100) : null}];
+  }
+});
+
+window.msFmt = d3.format(',');
+window.msPlaceholder = (el, d, what) => {
+  if (d.status === 'loading') { el.classList.add('dash-skeleton'); return true; }
+  el.classList.remove('dash-skeleton');
+  if (d.status !== 'ok') { el.replaceChildren(); const p = document.createElement('p'); p.className = 'ms-empty'; p.textContent = d.status === 'error' ? `${what} didn't load.` : '—'; el.append(p); return true; }
+  return false;
+};
+window.msBars = (el, rows, label, value, source, field, keyField, color, suffix) => {
+  el.replaceChildren();
+  const max = d3.max(rows, (r) => +r[value] || 0) || 1;
+  for (const r of rows) {
+    const row = document.createElement('div'); row.className = 'ms-bar';
+    const name = document.createElement('span'); name.textContent = r[label];
+    const track = document.createElement('div'); track.className = 'track';
+    const fill = document.createElement('div'); fill.className = 'fill'; fill.style.width = `${(+r[value] || 0) / max * 100}%`; fill.style.background = color;
+    track.append(fill);
+    const n = document.createElement('span'); n.className = 'n';
+    n.dataset.source = source; n.dataset.field = field; n.dataset.where = `${keyField}=${encodeURIComponent(r[keyField])}`;
+    n.textContent = r[value] == null ? '—' : msFmt(+r[value]) + (suffix || '');
+    row.append(name, track, n); el.append(row);
+  }
+};
+</script>
+
+<script>
+dash.onData(() => {
+  const s = dash.data('summary');
+  const live = s.status === 'ok' && s.data[0] && +s.data[0].events_7d > 0;
+  const known = s.status === 'ok';
+  document.querySelectorAll('#take-empty').forEach((el) => { el.hidden = !known || live; });
+  document.querySelectorAll('#take-live').forEach((el) => { el.hidden = !live; });
+  const share = dash.data('test_share');
+  document.querySelectorAll('#test-chip').forEach((el) => { el.hidden = !(live && share.status === 'ok' && share.data > 0); });
+});
+
+const summaryField = (name, field, fmt) => dash.draw(name, (el) => {
+  const s = dash.data('summary');
+  if (s.status === 'loading') { el.classList.add('dash-skeleton'); return; }
+  el.classList.remove('dash-skeleton');
+  el.textContent = s.status === 'ok' && s.data[0] ? fmt(+s.data[0][field] || 0) : '—';
+});
+summaryField('players7', 'players_7d', msFmt);
+summaryField('matches7', 'matches_7d', msFmt);
+summaryField('session7', 'avg_session_min_7d', d3.format('.1f'));
+summaryField('kpi-players', 'players_7d', msFmt);
+summaryField('kpi-sessions', 'sessions_7d', msFmt);
+summaryField('kpi-matches', 'matches_7d', msFmt);
+summaryField('kpi-errors', 'errors_7d', msFmt);
+
+dash.draw('testshare', (el) => { const t = dash.data('test_share'); el.textContent = t.status === 'ok' ? String(t.data) : '—'; });
+
+const delta = (name, metric, upIsGood) => dash.draw(name, (el) => {
+  const c = dash.data('changes');
+  el.replaceChildren();
+  if (c.status !== 'ok') { el.textContent = '—'; return; }
+  const r = c.data.find((x) => x.metric === metric);
+  if (!r || r.change_pct == null) { el.textContent = r && r.now > 0 ? 'New this week' : 'No week before to compare'; return; }
+  const b = document.createElement('span');
+  const good = r.change_pct === 0 ? null : (r.change_pct > 0) === upIsGood;
+  if (good != null) b.className = good ? 'good' : 'bad';
+  b.textContent = `${r.change_pct > 0 ? '+' : ''}${r.change_pct}%`;
+  el.append(b, ' vs the 7 days before');
+});
+delta('d-players', 'players', true);
+delta('d-sessions', 'sessions', true);
+delta('d-matches', 'matches', true);
+delta('d-errors', 'errors', false);
+
+dash.draw('lg0', (el) => { el.style.background = dash.colors[0]; });
+dash.draw('lg1', (el) => { el.style.background = dash.colors[1]; });
+
+dash.draw('dailychart', (el) => {
+  const d = dash.data('daily');
+  if (msPlaceholder(el, d, 'The daily chart')) return;
+  el.replaceChildren();
+  const parse = d3.utcParse('%Y-%m-%d'), rows = d.data.map((r) => ({day: parse(r.day), players: +r.players, matches: +r.matches, raw: r}));
+  const width = el.clientWidth || 600, height = 240, m = {top: 12, right: 12, bottom: 26, left: 36};
+  const x = d3.scaleUtc().domain(d3.extent(rows, (r) => r.day)).range([m.left, width - m.right]);
+  const ymax = d3.max(rows, (r) => Math.max(r.players, r.matches)) || 0;
+  const y = d3.scaleLinear().domain([0, Math.max(4, ymax)]).nice().range([height - m.bottom, m.top]);
+  const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('height', height).attr('role', 'img')
+    .attr('aria-label', 'Players and matches started each day over the last 30 days');
+  svg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(width / 110))).tickFormat(d3.utcFormat('%b %-d')).tickSizeOuter(0))
+    .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)')).call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-axis)'));
+  svg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(4).tickFormat(d3.format('~s')).tickSize(-(width - m.left - m.right)))
+    .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'));
+  [['players', 0], ['matches', 1]].forEach(([key, i]) => {
+    svg.append('path').datum(rows).attr('fill', 'none').style('stroke', dash.colors[i]).attr('stroke-width', 2)
+      .attr('d', d3.line().x((r) => x(r.day)).y((r) => y(r[key])).curve(d3.curveLinear));
+    const last = rows[rows.length - 1];
+    if (last) svg.append('circle').attr('cx', x(last.day)).attr('cy', y(last[key])).attr('r', 3.5).style('fill', dash.colors[i]);
+  });
+  if (ymax === 0) svg.append('text').attr('x', (m.left + width - m.right) / 2).attr('y', height / 2 - 10).attr('text-anchor', 'middle').text('No players yet in the last 30 days');
+  const tip = document.createElement('div'); tip.className = 'ms-tip'; tip.hidden = true; el.append(tip);
+  const guide = svg.append('line').attr('y1', m.top).attr('y2', height - m.bottom).style('stroke', 'var(--cds-chart-reference)').style('opacity', 0);
+  svg.append('rect').attr('x', m.left).attr('y', m.top).attr('width', width - m.left - m.right).attr('height', height - m.top - m.bottom).attr('fill', 'transparent')
+    .on('pointermove', (ev) => {
+      const [px] = d3.pointer(ev), i = d3.bisectCenter(rows.map((r) => +r.day), +x.invert(px)), r = rows[i];
+      if (!r) return;
+      guide.attr('x1', x(r.day)).attr('x2', x(r.day)).style('opacity', 1);
+      tip.replaceChildren();
+      const h = document.createElement('div'); h.textContent = d3.utcFormat('%a %b %-d')(r.day);
+      const a = document.createElement('div'); a.textContent = `Players ${msFmt(r.players)}`;
+      const b = document.createElement('div'); b.textContent = `Matches ${msFmt(r.matches)}`;
+      tip.append(h, a, b); tip.hidden = false;
+      const left = Math.min(Math.max(0, x(r.day) / width * el.clientWidth + 10), el.clientWidth - tip.offsetWidth);
+      tip.style.left = `${left}px`; tip.style.top = '8px';
+    })
+    .on('pointerleave', () => { tip.hidden = true; guide.style('opacity', 0); });
+});
+
+dash.draw('lgs0', (el) => { el.style.background = dash.colors[0]; });
+dash.draw('lgs1', (el) => { el.style.background = dash.colors[1]; });
+dash.draw('lgs2', (el) => { el.style.background = dash.colors[2]; });
+
+dash.draw('sportminutes', (el) => {
+  const d = dash.data('sport_daily');
+  if (msPlaceholder(el, d, 'Minutes played')) return;
+  el.replaceChildren();
+  const sports = ['tennis', 'golf', 'bowling'], names = {tennis: 'Tennis', golf: 'Golf', bowling: 'Bowling'};
+  const parse = d3.utcParse('%Y-%m-%d'), byDay = d3.group(d.data, (r) => r.day);
+  const rows = [...byDay].map(([day, rs]) => {
+    const o = {day: parse(day)}; for (const s of sports) o[s] = +((rs.find((r) => r.sport === s) || {}).minutes) || 0; return o;
+  }).sort((a, b) => a.day - b.day);
+  const width = el.clientWidth || 600, height = 240, m = {top: 12, right: 12, bottom: 26, left: 40};
+  const x = d3.scaleUtc().domain(d3.extent(rows, (r) => r.day)).range([m.left, width - m.right]);
+  const ymax = d3.max(rows, (r) => Math.max(...sports.map((s) => r[s]))) || 0;
+  const y = d3.scaleLinear().domain([0, Math.max(10, ymax)]).nice().range([height - m.bottom, m.top]);
+  const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${width} ${height}`).attr('height', height).attr('role', 'img')
+    .attr('aria-label', 'Minutes played each day for tennis, golf and bowling over the last 30 days');
+  svg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(width / 110))).tickFormat(d3.utcFormat('%b %-d')).tickSizeOuter(0))
+    .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)')).call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-axis)'));
+  svg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(4).tickFormat(d3.format('~s')).tickSize(-(width - m.left - m.right)))
+    .call((g) => g.select('.domain').remove()).call((g) => g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'));
+  sports.forEach((s, i) => {
+    svg.append('path').datum(rows).attr('fill', 'none').style('stroke', dash.colors[i]).attr('stroke-width', 2)
+      .attr('d', d3.line().x((r) => x(r.day)).y((r) => y(r[s])).curve(d3.curveLinear));
+  });
+  if (ymax === 0) svg.append('text').attr('x', (m.left + width - m.right) / 2).attr('y', height / 2 - 10).attr('text-anchor', 'middle').text('No play time recorded yet');
+  const tip = document.createElement('div'); tip.className = 'ms-tip'; tip.hidden = true; el.append(tip);
+  const guide = svg.append('line').attr('y1', m.top).attr('y2', height - m.bottom).style('stroke', 'var(--cds-chart-reference)').style('opacity', 0);
+  svg.append('rect').attr('x', m.left).attr('y', m.top).attr('width', width - m.left - m.right).attr('height', height - m.top - m.bottom).attr('fill', 'transparent')
+    .on('pointermove', (ev) => {
+      const [px] = d3.pointer(ev), i = d3.bisectCenter(rows.map((r) => +r.day), +x.invert(px)), r = rows[i];
+      if (!r) return;
+      guide.attr('x1', x(r.day)).attr('x2', x(r.day)).style('opacity', 1);
+      tip.replaceChildren();
+      const h = document.createElement('div'); h.textContent = d3.utcFormat('%a %b %-d')(r.day); tip.append(h);
+      for (const s of sports) { const line = document.createElement('div'); line.textContent = `${names[s]} ${d3.format(',.1f')(r[s])} min`; tip.append(line); }
+      tip.hidden = false;
+      tip.style.left = `${Math.min(Math.max(0, x(r.day) / width * el.clientWidth + 10), el.clientWidth - tip.offsetWidth)}px`; tip.style.top = '8px';
+    })
+    .on('pointerleave', () => { tip.hidden = true; guide.style('opacity', 0); });
+});
+
+dash.draw('sporttable', (tb) => {
+  const d = dash.data('sport_table');
+  tb.replaceChildren();
+  if (d.status !== 'ok') { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = 11; td.textContent = d.status === 'error' ? "Matches by sport didn't load." : '—'; return; }
+  const pct = (v) => v == null ? '—' : `${v}%`;
+  for (const r of d.data) {
+    const tr = tb.insertRow();
+    const cells = [r.sport[0].toUpperCase() + r.sport.slice(1), msFmt(r.players), d3.format(',.1f')(r.play_hours), r.minutes_per_player == null ? '—' : d3.format(',.1f')(r.minutes_per_player), msFmt(r.started), msFmt(r.finished), pct(r.completion_pct), msFmt(r.quit), msFmt(r.load_failed), r.started ? d3.format('.1f')(r.avg_minutes) : '—', msFmt(r.online)];
+    cells.forEach((v, i) => { const td = tr.insertCell(); td.textContent = v; if (i) td.className = 'num'; });
+    tr.dataset.key = encodeURIComponent(r.sport);
+  }
+});
+
+dash.draw('retention', (el) => {
+  const d = dash.data('retention_rates');
+  if (msPlaceholder(el, d, 'Return rates')) return;
+  if (!d.data.some((r) => r.eligible > 0)) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'ms-empty'; p.textContent = 'Needs players who started at least a day ago.'; el.append(p); return; }
+  msBars(el, d.data, 'window', 'rate', 'retention_rates', 'rate', 'window', dash.colors[0], '%');
+});
+
+dash.draw('party', (el) => {
+  const d = dash.data('party');
+  if (msPlaceholder(el, d, 'Party numbers')) return;
+  msBars(el, d.data, 'step', 'times', 'party', 'times', 'step', dash.colors[2]);
+});
+
+dash.draw('screens', (el) => {
+  const d = dash.data('screens');
+  if (msPlaceholder(el, d, 'Screens')) return;
+  if (!d.data.length) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'ms-empty'; p.textContent = 'No menu visits yet.'; el.append(p); return; }
+  msBars(el, d.data, 'screen', 'visits', 'screens', 'visits', 'screen', dash.colors[3]);
+});
+
+const simpleTable = (name, id, cols, emptyText) => dash.draw(name, (tb) => {
+  const d = dash.data(id);
+  tb.replaceChildren();
+  if (d.status !== 'ok' || !d.data.length) {
+    const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = cols.length;
+    td.textContent = d.status === 'ok' ? emptyText : d.status === 'error' ? "This table didn't load." : '—';
+    return;
+  }
+  for (const r of d.data) {
+    const tr = tb.insertRow();
+    cols.forEach(([field, num, fmt]) => { const td = tr.insertCell(); td.textContent = fmt ? fmt(r[field]) : (r[field] ?? ''); if (num) td.className = 'num'; });
+  }
+});
+simpleTable('errortable', 'errors', [['error'], ['message'], ['sport'], ['times', true, msFmt], ['players', true, msFmt], ['last_seen']], 'No errors in the last 7 days.');
+simpleTable('versiontable', 'versions', [['version'], ['players', true, msFmt], ['last_seen'], ['test_builds', false, (v) => v ? 'Yes' : 'No']], 'No app versions seen yet.');
+dash.draw('stat', (el) => {
+  const d = dash.data(el.dataset.source);
+  if (d.status === 'loading') { el.classList.add('dash-skeleton'); return; }
+  el.classList.remove('dash-skeleton');
+  const r = d.status === 'ok' ? d.data[0] : null;
+  el.textContent = r && r[el.dataset.field] != null ? d3.format(',~f')(+r[el.dataset.field]) + (el.dataset.suffix || '') : '—';
+});
+const barSection = (name, id, label, value, color, suffix, emptyText) => dash.draw(name, (el) => {
+  const d = dash.data(id);
+  if (msPlaceholder(el, d, 'This section')) return;
+  if (!d.data.length) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'ms-empty'; p.textContent = emptyText; el.append(p); return; }
+  msBars(el, d.data, label, value, id, value, label, color, suffix);
+});
+barSection('setupbars', 'setup', 'step', 'times', dash.colors[0], '', 'No matches launched yet.');
+barSection('playmode', 'play_mode', 'mode', 'matches', dash.colors[1], '', 'No matches launched yet.');
+barSection('onboardbars', 'onboarding', 'step', 'players', dash.colors[0], '', 'No new players yet.');
+barSection('settingbars', 'settings', 'setting', 'on_pct', dash.colors[4] || dash.colors[0], '%', 'No settings reported yet.');
+simpleTable('perftable', 'performance', [['model'], ['matches', true, msFmt], ['avg_fps', true, d3.format('.1f')], ['hitches_per_min', true, d3.format('.1f')], ['hot_matches', true, msFmt], ['overheat_events', true, msFmt], ['memory_warnings', true, msFmt], ['crashes', true, msFmt]], 'No performance numbers yet. They arrive after a match ends.');
+simpleTable('skilltable', 'skill', [['sport', false, (v) => v ? v[0].toUpperCase() + v.slice(1) : ''], ['measure'], ['average', true, (v) => d3.format(',.1f')(+v)], ['games', true, msFmt]], 'No games recorded yet.');
+simpleTable('geartable', 'gear', [['item'], ['slot'], ['sport'], ['equips', true, msFmt], ['players', true, msFmt]], 'No gear changes yet.');
+</script>

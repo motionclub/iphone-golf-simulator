@@ -977,7 +977,10 @@ extension TennisMenu {
             if let slot = LockerSlot(rawValue: String(s.dropFirst(8))) { lockerSlot = slot }
         case let s where s.hasPrefix("lk-item-"):
             let itemID = String(s.dropFirst(8))
-            if let item = lockerShelf.first(where: { $0.id == itemID }) { lockerEdit { $0.equip(item, sport: lockerSport) } }
+            if let item = lockerShelf.first(where: { $0.id == itemID }) {
+                Analytics.track("gear_equipped", ["sport": lockerSport.rawValue, "slot": item.slot.rawValue, "item": item.id])
+                lockerEdit { $0.equip(item, sport: lockerSport) }
+            }
         case "lk-colour": if let c = lockerItemColourSlot { lockerOpenRange(c, from: id) }
         case "lk-skin": lockerOpenRange("skin", from: id)
         case "lk-shirt": lockerOpenRange("shirt", from: id)

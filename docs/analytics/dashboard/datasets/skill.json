@@ -1,0 +1,16 @@
+{
+  "description": "Average tennis, golf and bowling results over 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select t.sport, t.label as measure, round(coalesce(avg(case when e.payload->>t.field ~ '^-?[0-9]+(\\.[0-9]+)?$' then (e.payload->>t.field)::numeric end),0),1)::float as average, count(e.id)::int as games\nfrom (values (1,'tennis','tennis_stats','longest_rally','Longest rally (hits)'),(2,'tennis','tennis_stats','winners','Winners per match'),(3,'tennis','tennis_stats','perfect','Perfect hits per match'),\n (4,'golf','golf_round_done','to_par','Score to par per round'),(5,'golf','golf_round_done','birdies','Birdies per round'),\n (6,'bowling','bowling_game_done','score','Bowling score'),(7,'bowling','bowling_game_done','strikes','Strikes per game'),(8,'bowling','bowling_game_done','gutters','Gutter balls per game')) t(n,sport,type,field,label)\nleft join public.motionsports_events e on e.type=t.type and e.received_at > now()-interval '30 days' group by t.n, t.sport, t.label order by t.n"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "How well people play"
+}

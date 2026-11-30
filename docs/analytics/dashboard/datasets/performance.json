@@ -1,0 +1,16 @@
+{
+  "description": "Frame rate, stutters, heat, memory warnings and crashes per iPhone model over 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select coalesce(nullif(payload->>'modelName',''),'unknown') as model,\n count(*) filter (where type='match_performance')::int as matches,\n round(coalesce(avg(case when payload->>'avg_fps' ~ '^-?[0-9]+(\\.[0-9]+)?$' then (payload->>'avg_fps')::numeric end) filter (where type='match_performance'),0),1)::float as avg_fps,\n round(coalesce(avg(case when payload->>'hitches_per_min' ~ '^-?[0-9]+(\\.[0-9]+)?$' then (payload->>'hitches_per_min')::numeric end) filter (where type='match_performance'),0),1)::float as hitches_per_min,\n count(*) filter (where type='match_performance' and payload->>'thermal_max' in ('serious','critical'))::int as hot_matches,\n count(*) filter (where type='thermal_state')::int as overheat_events,\n count(*) filter (where type='memory_warning')::int as memory_warnings,\n count(*) filter (where type='TelemetryDeck.Error.occurred' and payload->>'id' like 'app_%')::int as crashes\nfrom public.motionsports_events where received_at > now()-interval '30 days' and type in ('match_performance','thermal_state','memory_warning','TelemetryDeck.Error.occurred')\ngroup by 1 order by matches desc, model limit 12"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Phone performance by model"
+}

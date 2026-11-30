@@ -1,0 +1,16 @@
+{
+  "description": "Players, sessions, matches, new installs and errors for each of the last 30 days (UTC).",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "with d as (select generate_series((now() at time zone 'utc')::date - 29, (now() at time zone 'utc')::date, interval '1 day')::date as day)\nselect to_char(d.day,'YYYY-MM-DD') as day, count(distinct e.client_user)::int as players, count(distinct e.session_id)::int as sessions,\n count(e.id) filter (where e.type='match_start')::int as matches, count(e.id) filter (where e.type='TelemetryDeck.Acquisition.newInstallDetected')::int as installs,\n count(e.id) filter (where e.type='TelemetryDeck.Error.occurred')::int as errors\nfrom d left join public.motionsports_events e on (e.received_at at time zone 'utc')::date = d.day group by d.day order by d.day"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Daily players and matches"
+}

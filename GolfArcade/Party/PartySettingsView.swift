@@ -43,6 +43,8 @@ struct PartySettingsSections: View {
     /// when the player chooses: how a friend's phone shows what happened when a join failed. Nothing is sent by itself.
     private var diagnosticsSection: some View {
         Section {
+            Toggle("Share anonymous usage data", isOn: Binding(get: { Analytics.sharing }, set: { Analytics.sharing = $0 }))
+                .accessibilityIdentifier("share-analytics")
             let files = SportsDiagnostics.files
             if files.isEmpty { Text("No diagnostics yet.").foregroundStyle(.secondary) }
             else {
@@ -50,7 +52,7 @@ struct PartySettingsSections: View {
                     .accessibilityIdentifier("send-diagnostics")
             }
         } header: { Text("Diagnostics") } footer: {
-            Text("Something went wrong joining a friend? Send these files to the developer by AirDrop or text. They hold what the game did, never your camera, voice or messages.")
+            Text("Usage data (which games are played, how long, what went wrong) is anonymous: no name, Game Center ID, camera, voice or messages. Something went wrong joining a friend? Send these files to the developer by AirDrop or text. They hold what the game did, never your camera, voice or messages.")
         }
     }
 

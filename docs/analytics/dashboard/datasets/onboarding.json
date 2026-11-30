@@ -1,0 +1,16 @@
+{
+  "description": "Players who reached each step of the first-time flow in the last 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select t.label as step, count(distinct e.client_user)::int as players\nfrom (values (1,'TelemetryDeck.Acquisition.newInstallDetected','Installed'),(2,'onboarding_step_view','Saw the welcome'),(3,'hero_created','Made a player'),\n (4,'onboarding_intro_done','Finished the intro'),(5,'tutorial_start','Started the tutorial'),(6,'tutorial_complete','Finished the tutorial'),\n (7,'onboarding_done','Finished onboarding'),(8,'first_play','Played a first match')) t(n,type,label)\nleft join public.motionsports_events e on e.type=t.type and e.received_at > now()-interval '30 days' group by t.n, t.label order by t.n"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "New player path"
+}

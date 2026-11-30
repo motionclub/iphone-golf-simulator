@@ -1,0 +1,16 @@
+{
+  "description": "Minutes played in each sport for each of the last 30 days (UTC), from play-time events.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "with d as (select generate_series((now() at time zone 'utc')::date - 29, (now() at time zone 'utc')::date, interval '1 day')::date as day),\n s as (select * from (values (1,'tennis'),(2,'golf'),(3,'bowling')) v(n,sport))\nselect to_char(d.day,'YYYY-MM-DD') as day, s.sport,\n round(coalesce(sum(case when e.payload->>'seconds' ~ '^[0-9]+$' then (e.payload->>'seconds')::numeric end),0)/60.0,1)::float as minutes\nfrom d cross join s left join public.motionsports_events e on e.type='play_time' and e.payload->>'sport'=s.sport and (e.received_at at time zone 'utc')::date = d.day\ngroup by d.day, s.n, s.sport order by d.day, s.n"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Minutes played per sport each day"
+}

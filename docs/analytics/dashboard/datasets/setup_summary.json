@@ -1,0 +1,16 @@
+{
+  "description": "Seconds from launch to playing, timing check results, and minutes from install to a first match.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select\n round(coalesce(avg(case when payload->>'seconds' ~ '^-?[0-9]+(\\.[0-9]+)?$' then (payload->>'seconds')::numeric end) filter (where type='setup_stage' and payload->>'stage'='playing'),0),0)::int as seconds_to_play,\n count(*) filter (where type='timing_check' and payload->>'result'='ok')::int as timing_ok,\n count(*) filter (where type='timing_check' and payload->>'result'='failed')::int as timing_failed,\n round(coalesce(percentile_cont(0.5) within group (order by case when payload->>'seconds_since_install' ~ '^-?[0-9]+(\\.[0-9]+)?$' then (payload->>'seconds_since_install')::numeric end) filter (where type='first_play'),0)::numeric/60.0,1)::float as first_play_minutes\nfrom public.motionsports_events where received_at > now()-interval '30 days'"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Setup timing"
+}

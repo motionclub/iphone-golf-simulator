@@ -1,0 +1,16 @@
+{
+  "description": "Share of players with each setting on, from each player's latest visit in 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "with latest as (select distinct on (client_user) payload from public.motionsports_events where type='settings' and received_at > now()-interval '30 days' order by client_user, received_at desc)\nselect t.label as setting, count(l.payload)::int as players,\n round(coalesce(100.0 * count(*) filter (where l.payload->>t.key='true') / nullif(count(l.payload),0),0),0)::int as on_pct\nfrom (values (1,'sound','Sound on'),(2,'haptics','Haptics on'),(3,'left_handed','Left-handed'),(4,'high_frame_rate','120 Hz on'),(5,'reduce_motion','Reduce motion'),(6,'tv_connected','TV connected at launch')) t(n,key,label)\nleft join latest l on true group by t.n, t.label order by t.n"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Settings players use"
+}

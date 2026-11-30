@@ -1,0 +1,16 @@
+{
+  "description": "Quick match searches and results, and friends dropping and coming back, over 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select\n count(*) filter (where type='quick_match_search')::int as searches,\n count(*) filter (where type='quick_match_found')::int as found,\n count(*) filter (where type='quick_match_failed' and payload->>'cancelled'='false')::int as failed,\n count(*) filter (where type='quick_match_failed' and payload->>'cancelled'='true')::int as cancelled,\n round(coalesce(avg(case when payload->>'seconds' ~ '^-?[0-9]+(\\.[0-9]+)?$' then (payload->>'seconds')::numeric end) filter (where type='quick_match_found'),0),0)::int as seconds_to_find,\n count(*) filter (where type='party_peer_dropped')::int as drops,\n count(*) filter (where type='party_peer_back')::int as came_back,\n round(coalesce(avg(case when payload->>'seconds_away' ~ '^-?[0-9]+(\\.[0-9]+)?$' then (payload->>'seconds_away')::numeric end) filter (where type='party_peer_back'),0),0)::int as seconds_away,\n count(*) filter (where type='match_start' and payload->>'online'='true')::int as online_matches\nfrom public.motionsports_events where received_at > now()-interval '30 days'"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Online play quality"
+}

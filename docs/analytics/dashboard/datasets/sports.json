@@ -1,0 +1,16 @@
+{
+  "description": "Players, play time, and started, loaded, finished, quit and failed matches per sport over the last 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select s.sport,\n count(e.id) filter (where e.type='match_start')::int as started,\n count(e.id) filter (where e.type='match_loaded')::int as loaded,\n count(e.id) filter (where e.type='match_finish')::int as finished,\n count(e.id) filter (where e.type='match_end' and e.payload->>'finished'='false' and e.payload->>'loaded'='true')::int as quit,\n count(e.id) filter (where e.type='TelemetryDeck.Error.occurred' and e.payload->>'id'='match_load_failed')::int as load_failed,\n count(e.id) filter (where e.type='match_start' and e.payload->>'online'='true')::int as online,\n count(distinct e.client_user) filter (where e.type='play_time')::int as players,\n round(coalesce(sum(case when e.payload->>'seconds' ~ '^[0-9]+$' then (e.payload->>'seconds')::numeric end) filter (where e.type='play_time'),0)/60.0,1)::float as play_minutes,\n round(coalesce(avg(case when e.payload->>'seconds' ~ '^[0-9]+$' then (e.payload->>'seconds')::numeric end) filter (where e.type='match_end' and e.payload->>'loaded'='true'),0)/60.0,1)::float as avg_minutes\nfrom (values (1,'tennis'),(2,'golf'),(3,'bowling')) s(n,sport) left join public.motionsports_events e on e.payload->>'sport'=s.sport and e.received_at > now()-interval '30 days'\ngroup by s.n, s.sport order by s.n"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Matches by sport"
+}

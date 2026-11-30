@@ -195,7 +195,9 @@ final class SportsSession {
     var phase = "calibrating"
     var tracking: SportsTrackingQuality = .lost
     var trackingWarning = ""
-    var setupStage: ControllerSetupStage = .scan
+    var setupStage: ControllerSetupStage = .scan {
+        didSet { if setupStage != oldValue { setupStageChanged() } }
+    }
     var axisGate = SportsAxisGate()
     /// A motion-controlled match has no touches, so iOS would auto-lock the phone mid-point: stay awake while a session is active.
     var active = false { didSet { if active != oldValue { UIApplication.shared.isIdleTimerDisabled = active } } }
@@ -818,6 +820,7 @@ final class SportsSession {
         let castOnPhone = castScreen && !displayConnected && !Self.benchmark
         let phoneGame = (sport == "bowling" || sport == "golf") && !displayConnected && !Self.benchmark && bay == nil && !castScreen && !multiplayerCasting
         guard let window = castOnPhone || phoneGame ? SportsDisplays.shared.phonePlayWindow() : bay != nil ? SportsDisplays.shared.external : Self.benchmark ? SportsDisplays.shared.benchmarkWindow() : multiplayerControllerOnly ? SportsDisplays.shared.multiplayerControllerWindow() : SportsDisplays.shared.gameWindow(preview:preview) else {
+            Analytics.track("tv_required", ["sport": sport, "online": String(multiplayerMatchID != nil)])
             status="Connect a TV or Mac with AirPlay or a wired display to play. This phone is your controller."; return
         }
         phonePlay = phoneGame
@@ -891,6 +894,9 @@ final class SportsSession {
         if Self.benchmark && ProcessInfo.processInfo.arguments.contains("--postgame-check") {
             pending?["sets"] = 1; pending?["games"] = 1
         }
+        matchBegan = ProcessInfo.processInfo.systemUptime; matchLoaded = false; playCheckpoint = nil; matchMode = pending?["mode"] as? String ?? ""
+        Analytics.track("match_start", analyticsMatch(["from_menu": String(fromMenu), "phone_play": String(phonePlay),
+                                                       "tv": String(displayConnected), "players": String(launchPlayers)]))
 
         score = TennisScore(); contacts = []; tutorialStep = nil
         loading.begin(now: LoadingModel.clockNow, multiplayer: multiplayerMatchID != nil,
@@ -933,6 +939,7 @@ final class SportsSession {
     }
     func failStartup(_ message: String) {
         SportsDiagnostics.write("startup failed: \(message)")
+        Analytics.error("match_load_failed", message: message, analyticsMatch(["seconds": matchSeconds]))
         end()
         status = message
         TennisMenu.shared.launchFailed(message)
@@ -1097,6 +1104,8 @@ final class SportsSession {
     }
     func receiveTimingResult(_ message: String) {
         guard checkingTiming, setupStage == .timing else { return }
+        Analytics.track("timing_check", analyticsMatch(["result": Double(message).map { $0.isFinite && $0 >= 0 ? "ok" : "failed" } ?? "failed",
+                                                        "ms": Double(message).map { $0.isFinite ? String(Int($0)) : "" } ?? "", "link": SportsTiming.currentLink().rawValue]))
         let note: String
         if let ms = Double(message), ms.isFinite, ms >= 0 {
             if ownsTV { SportsTiming.storeChain(ms / 1000, for: SportsTiming.currentTV(), defaults: timingStore); checkTimingOnResume = false }
@@ -1546,6 +1555,11 @@ final class SportsSession {
     /// player sees (court direction, motion) only now.
     private func loadingFinished() {
         guard active, ready else { return }
+        if !matchLoaded {
+            matchLoaded = true; playCheckpoint = ProcessInfo.processInfo.systemUptime
+            FrameMeter.shared.start()
+            Analytics.track("match_loaded", analyticsMatch(["seconds": matchSeconds]))
+        }
         // Play safe (PLAN_Onboarding_v3): the first game of each sport this run waits on its loading screen for the phone's card
         if multiplayerMatchID == nil, !Self.benchmark, PlaySafeGate.shared.hold(sport: sport, then: { [weak self] in self?.loadingFinished() }) {
             status = "Read the card on your phone, then tap Got it"; return
@@ -1630,6 +1644,7 @@ final class SportsSession {
         guard active, finishedMatch == nil else { return }
         finishedMatch = (won, score)
         if sport == "tennis" { postGameStage = .victory; postGameChoice = 0 }
+        Analytics.track("match_finish", analyticsMatch(["won": String(won), "score": String(score.prefix(40)), "seconds": matchSeconds]))
         SportsDiagnostics.write("match finished: phone Next enabled; external=\(displayConnected)")
         // Tennis keeps the court direction for the next match (quick start T1: stopping the sensors here is what made every rematch
         // point and calibrate again); end() decides how long the sensors stay up.
@@ -1744,6 +1759,55 @@ final class SportsSession {
     /// The last golf round's tally, as Unity reported it.
     var lastGolfRound: GolfRoundStats?
 
+    // MARK: analytics (Analytics.swift)
+    private var matchBegan: TimeInterval = 0
+    private var matchLoaded = false
+    /// Play time (Analytics "play_time"): counted from the end of loading, in pieces that end when the app goes to the background
+    /// or the match ends, so time is kept even when the app is closed from the background.
+    private var playCheckpoint: TimeInterval?
+    func recordPlayTime(ending: Bool = false) {
+        guard active, let from = playCheckpoint else { return }
+        let seconds = Int(max(0, ProcessInfo.processInfo.systemUptime - from))
+        if seconds >= 1 { Analytics.track("play_time", analyticsMatch(["seconds": String(seconds)])) }
+        playCheckpoint = ending ? nil : ProcessInfo.processInfo.systemUptime
+    }
+    /// Analytics: each step of getting set up (court scan, timing check, ready, playing), and the first time this phone ever plays.
+    private func setupStageChanged() {
+        guard active else { return }
+        Analytics.track("setup_stage", analyticsMatch(["stage": "\(setupStage)", "seconds": matchSeconds]))
+        if setupStage == .playing, !UserDefaults.standard.bool(forKey: "analytics.firstPlay") {
+            UserDefaults.standard.set(true, forKey: "analytics.firstPlay")
+            Analytics.track("first_play", analyticsMatch(["seconds_since_install": String(Int(Analytics.secondsSinceInstall))]))
+        }
+    }
+    /// Analytics: the player's settings, once a session.
+    func analyticsSettings() -> [String: String] {
+        let p = players.indices.contains(playerIndex) ? players[playerIndex] : nil
+        return ["sound": String(sound), "haptics": String(haptics), "high_frame_rate": String(phoneFrameRate == "120"), "frame_rate": phoneFrameRate,
+                "left_handed": String(p?.handedness == .left), "tv_connected": String(displayConnected), "reduce_motion": String(reduceMotion)]
+    }
+    /// Back from the background in a loaded match: play time counts again from now.
+    func resumePlayTime() { if active, matchLoaded { playCheckpoint = ProcessInfo.processInfo.systemUptime } }
+    /// In the background: this piece is counted and the clock stops.
+    func pausePlayTime() { recordPlayTime(ending: true) }
+    private var matchMode = ""
+    private var matchSeconds: String { String(Int(max(0, ProcessInfo.processInfo.systemUptime - matchBegan))) }
+    private var launchPlayers: Int {
+        if sport == "bowling", let names = launchExtras["mode"] as? String { return names.split(separator: "|").count }
+        return 1
+    }
+    /// What every match event carries: the sport, its mode and place, and whether it is online.
+    private func analyticsMatch(_ extra: [String: String]) -> [String: String] {
+        let mode = matchMode
+        var p: [String: String] = ["sport": sport, "online": String(multiplayerMatchID != nil),
+                                   "mode": sport == "bowling" ? "bowling" : (mode.count > 24 ? String(mode.prefix(24)) : mode),
+                                   "venue": sport == "golf" ? golfCourse : sport == "tennis" ? tennisVenue : bowlingVenue]
+        if holeInOneDay != 0 { p["mode"] = "hole_in_one" }
+        if LessonCenter.shared.active { p["mode"] = "lesson" }
+        for (k, v) in extra { p[k] = v }
+        return p
+    }
+
     private func sendGolfReady(_ action: String) {
         guard active else { return }
         var message: [String: Any] = ["version": 1, "session": sessionID, "action": action]
@@ -1792,6 +1856,7 @@ final class SportsSession {
         status = "Display connected. Waiting for a gameplay frame…"
     }
     func exitGame() {
+        Analytics.track("match_exit_tapped", analyticsMatch(["finished": String(finishedMatch != nil), "seconds": matchSeconds]))
         // an online match: back to the Plaza (a party goes back to its bench together)
         if multiplayerMatchID != nil { HubSession.shared.leaveOnlineMatch() }
         else if OnboardingFlow.shared.lessonSport != nil || LessonCenter.shared.active { OnboardingFlow.shared.gameLeft() }
@@ -1809,6 +1874,11 @@ final class SportsSession {
                                        after.map { String(format: "%.3f", $0) } ?? "-"))
     }
     func end() {
+        if active {
+            recordPlayTime(ending: true)
+            if let perf = FrameMeter.shared.stop() { Analytics.track("match_performance", analyticsMatch(perf)) }
+            Analytics.track("match_end", analyticsMatch(["finished": String(finishedMatch != nil), "loaded": String(matchLoaded), "seconds": matchSeconds]))
+        }
         PlaySafeGate.shared.sessionEnded()
         if active { saveLearnedLag(); SportsDisplays.shared.beginExitCover() }
         menuPauseVisible = false
@@ -1934,7 +2004,11 @@ final class SportsSession {
                 }
             case "bowling": bowlingState = event["message"] as? String ?? ""
             case "bowlCue": BowlingHaptics.cue(event["message"] as? String ?? "")
-            case "bowlingGame": TennisMenu.shared.bowlingFinished(BowlingGameStats(line: event["message"] as? String ?? ""))
+            case "bowlingGame":
+                let stats = BowlingGameStats(line: event["message"] as? String ?? "")
+                Analytics.track("bowling_game_done", ["score": String(stats.score), "strikes": String(stats.strikes), "spares": String(stats.spares),
+                                                      "gutters": String(stats.gutters), "players": String(stats.players), "rank": String(stats.rank), "venue": stats.venue])
+                TennisMenu.shared.bowlingFinished(stats)
             case "bowlingCard": receivePostGameBoard(PostGameBoard(bowling: event["message"] as? String ?? ""))
             case "golfCard": receivePostGameBoard(PostGameBoard(golf: event["message"] as? String ?? ""))
             case "golfUnlock":
@@ -2018,14 +2092,27 @@ final class SportsSession {
                 let parts = (event["message"] as? String ?? "").split(separator: "|").map(String.init)
                 if parts.count == 2 { Analytics.track("golf_hole_done", ["strokes": parts[0], "capped": parts[1]]) }
             case "rally": if let n=Int(event["message"] as? String ?? "") { SportProgress.shared.recordRally(n); SportsDiagnostics.write("rally persisted \(n)") }
-            case "matchStats": lastMatchStats = MatchStats(line: event["message"] as? String ?? "")
+            case "matchStats":
+                let stats = MatchStats(line: event["message"] as? String ?? "")
+                lastMatchStats = stats
+                if sport == "tennis" {
+                    Analytics.track("tennis_stats", analyticsMatch(["won": String(stats.won), "points_won": String(stats.pointsWon), "points_lost": String(stats.pointsLost),
+                        "aces": String(stats.aces), "winners": String(stats.winners), "longest_rally": String(stats.longest), "perfect": String(stats.perfect),
+                        "great": String(stats.great), "hits": String(stats.hits)]))
+                }
             case "holeInOne":
                 if let result = HoleInOneResult(line: event["message"] as? String ?? "") {
+                    Analytics.track("hole_in_one_done", ["day": String(result.day), "total": String(result.total), "aces": String(result.shots.filter { $0 == 1 }.count)])
                     DailyHoleInOne.shared.finished(result)
                     DailyShare.shared.finished(result)   // the one-tap share: the clip of the three shots is made now
                 }
             case "golfRound":
                 let stats = GolfRoundStats(line: event["message"] as? String ?? "")
+                if lastGolfRound == nil {
+                    Analytics.track("golf_round_done", analyticsMatch(["course": stats.course, "holes": String(stats.holes), "to_par": String(stats.toPar),
+                        "strokes": String(stats.strokes), "birdies": String(stats.birdies), "eagles": String(stats.eagles), "aces": String(stats.aces),
+                        "coins": String(stats.coins), "daily": String(stats.daily != 0), "seconds": matchSeconds]))
+                }
                 if lastGolfRound == nil { lastGolfRound = stats; TennisMenu.shared.golfRoundFinished(stats) }
             case "presentation":
                 recordPresentationEvent(event)
@@ -2037,6 +2124,7 @@ final class SportsSession {
             case "exit": if active { exitGame() }
             case "error":
                 let message = event["message"] as? String ?? "Unity error"
+                if ready { Analytics.error("unity_error", message: message, analyticsMatch([:])) }
                 if !ready { failStartup(message) }
                 else { status = message; pause(reason: message) }
             default: break

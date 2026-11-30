@@ -1,0 +1,16 @@
+{
+  "description": "Party, invite and quick-match events over the last 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select t.label as step, count(e.id)::int as times, count(distinct e.client_user)::int as players\nfrom (values (1,'party_lobby_created','Parties started'),(2,'invite_sent','Invites sent'),(3,'invite_accepted','Invites accepted'),(4,'party_joined','Joined a friend'),(5,'quick_match_search','Quick match searches'),(6,'party_peer_dropped','A friend dropped'),(7,'party_leave','Left a party')) t(n,type,label)\nleft join public.motionsports_events e on e.type=t.type and e.received_at > now()-interval '30 days' group by t.n, t.label order by t.n"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Party and online play"
+}

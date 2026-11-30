@@ -1,0 +1,16 @@
+{
+  "description": "Errors the app reported in the last 7 days, grouped by kind and message.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select payload->>'id' as error, left(coalesce(payload->>'message',''),120) as message, coalesce(payload->>'sport','') as sport, count(*)::int as times,\n count(distinct client_user)::int as players, to_char(max(received_at) at time zone 'utc','YYYY-MM-DD HH24:MI') as last_seen\nfrom public.motionsports_events where type='TelemetryDeck.Error.occurred' and received_at > now()-interval '7 days' group by 1,2,3 order by times desc, last_seen desc limit 15"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Errors and crashes"
+}

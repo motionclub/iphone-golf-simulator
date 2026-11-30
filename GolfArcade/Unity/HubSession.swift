@@ -226,7 +226,7 @@ final class HubSession {
 
     private func handleMenu(_ type: String, _ message: String) {
         switch type {
-        case "menuScreen": menuScreen = message; OnboardingFlow.shared.menuScreenChanged(message)
+        case "menuScreen": menuScreen = message; Analytics.screen(message); OnboardingFlow.shared.menuScreenChanged(message)
         // NEXT on a first-launch tip over the menu (MenuHud.Coach)
         case "menuCoach": OnboardingFlow.shared.coachNext(message)
         case "menuHover":
@@ -765,6 +765,7 @@ final class HubSession {
     /// Friends: the Friends list over the controller (who is online, one tap to invite anyone, invites you got). It never
     /// opens Game Center or a lobby screen. `afterSheet`: called as one of the controller's own sheets (☰) closes.
     func inviteFriends(afterSheet: Bool = false) {
+        Analytics.track("invite_friends_opened")
         haptic()
         if afterSheet { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.presentInvite() } }
         else { presentInvite() }
@@ -773,6 +774,7 @@ final class HubSession {
     @ObservationIgnored var presentInvite: @MainActor () -> Void = { ClubHub.shared.hubOpen = true; ClubHub.shared.start() }
     /// Joined a friend's party: whatever was open on this phone closes (the party is in the menu's line-up).
     func joinedParty(host: String) {
+        Analytics.track("party_joined")
         station = nil; returnBay = nil; onlineBench = nil
         if menu.screen != .main { menu.openFromPlaza(.main) }
     }

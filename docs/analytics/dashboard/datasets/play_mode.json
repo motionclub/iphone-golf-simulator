@@ -1,0 +1,16 @@
+{
+  "description": "Matches started on a TV, on the phone alone, or online, over 30 days.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select case when payload->>'phone_play'='true' then 'On the phone' when payload->>'online'='true' then 'Online' else 'On a TV' end as mode,\n count(*)::int as matches from public.motionsports_events where type='match_start' and received_at > now()-interval '30 days' group by 1 order by matches desc"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Where matches are played"
+}

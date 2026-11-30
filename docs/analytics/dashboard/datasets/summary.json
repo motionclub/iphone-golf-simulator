@@ -1,0 +1,16 @@
+{
+  "description": "Players, sessions, matches, errors and average visit length for the last 7 days and the 7 days before.",
+  "langs": {
+    "query": "sql"
+  },
+  "source": {
+    "args": {
+      "project_id": "nbzoipxipqpeivqsfflh",
+      "query": "select\n count(distinct client_user) filter (where received_at > now()-interval '7 days')::int as players_7d,\n count(distinct client_user) filter (where received_at <= now()-interval '7 days')::int as players_prev_7d,\n count(distinct session_id) filter (where received_at > now()-interval '7 days')::int as sessions_7d,\n count(distinct session_id) filter (where received_at <= now()-interval '7 days')::int as sessions_prev_7d,\n count(*) filter (where type='match_start' and received_at > now()-interval '7 days')::int as matches_7d,\n count(*) filter (where type='match_start' and received_at <= now()-interval '7 days')::int as matches_prev_7d,\n count(*) filter (where type='TelemetryDeck.Error.occurred' and received_at > now()-interval '7 days')::int as errors_7d,\n count(*) filter (where type='TelemetryDeck.Error.occurred' and received_at <= now()-interval '7 days')::int as errors_prev_7d,\n round(coalesce(avg(case when payload->>'seconds' ~ '^[0-9]+(\\.[0-9]+)?$' then (payload->>'seconds')::numeric end) filter (where type='app_background' and received_at > now()-interval '7 days'),0)/60.0,1)::float as avg_session_min_7d,\n count(*) filter (where received_at > now()-interval '7 days')::int as events_7d,\n count(*) filter (where test_mode and received_at > now()-interval '7 days')::int as test_events_7d\nfrom public.motionsports_events where received_at > now()-interval '14 days'"
+    },
+    "connector": "Supabase",
+    "kind": "call",
+    "tool": "execute_sql"
+  },
+  "title": "Last 7 days vs the 7 before"
+}
