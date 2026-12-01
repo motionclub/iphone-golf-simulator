@@ -134,7 +134,7 @@ enum MenuSetup {
             case "bay-golf-pass":
                 // (Everyone's phone: their game, everyone on their own phone; One phone: pass this one round)
                 if everyonesPhone, HubSession.shared.startLocalPlay(.golf, players: passPlayers) { return }
-                HubSession.shared.stopLocalPlay()
+                HubSession.shared.stopLocalPlay(); HubSession.shared.endNearbyGroup("playing on one phone")
                 menu.openFromPlaza(.localPlayers); menu.startPassThePhone(passPlayers)
             case "bay-bowling-play":
                 menu.openFromPlaza(.main); menu.begin(MenuLaunch(sport: .bowling, mode: .round), skipMap: true)
@@ -142,7 +142,7 @@ enum MenuSetup {
                 menu.openFromPlaza(.main); menu.begin(MenuLaunch(sport: .bowling, mode: .exhibition), skipMap: true)
             case "bay-bowling-pass":
                 if everyonesPhone, HubSession.shared.startLocalPlay(.bowling, players: passPlayers) { return }
-                HubSession.shared.stopLocalPlay()
+                HubSession.shared.stopLocalPlay(); HubSession.shared.endNearbyGroup("playing on one phone")
                 menu.openFromPlaza(.localPlayers); menu.startBowlingPassThePhone(passPlayers)
             default: break
             }

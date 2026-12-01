@@ -87,6 +87,19 @@ One more weak spot: a *first* join over peer-to-peer Wi-Fi can take several trie
 - Info.plist `NSBonjourServices` gains `_motionnear._tcp`, which iOS requires before it lets the app browse it.
 - Picture of the list: `proof/people-near-you.png` (SwiftUI render from the test).
 
+### Joining makes a group, like a party (12-01, Rocket League style)
+
+Adnan: *"when someone joins locally, they should join the party, not just be in the game, so when you leave the game they are still there"* and *"if the host leaves, everyone leaves and stays in the party, if a person leaves and they arent the host they can choose to leave the game only or leave the lobby as well."*
+
+- **Leaving a game keeps the group.** Leave game, or the game ending, sends everyone back to the group lobby. It no longer breaks the group up (`MultiplayerService.leaveGame` treats `nearbyPhones` like a party).
+- **The host leaves the game:** the game ends for everyone, and everyone stays in the group. The host's pause menu only has Leave game.
+- **A friend leaves:** the pause menu offers **Leave game** (they wait in the group; the others play on if 2+ are still playing) or **Leave party** (they leave the group too).
+- **Between games:**
+  - The host's phone shows **"Your group · Sam · Lee · pick any game"** with **End**.
+  - Friends see **"In Adnan's group · Adnan picks the game · you're ready"** with Leave.
+  - Opening any Local Play (golf, bowling, or the tennis "two phones" game) plays the **same group**, with no new invites. The sport changes, friends re-ready by themselves, and anyone who left the last game gets a seat again.
+- **Leaving Local Play** (Back) keeps the group. Only **End**, or the host starting a One-phone game, closes it.
+
 ## Files changed
 
 - `GolfArcade/Multiplayer/LocalMultiplayerTransport.swift`: re-dial in every phase, heartbeat and stale detection, listener restart, host reads hello first, room checked by id, no host-side error escalation, stuck queue → fresh link, `resumeLink`.
@@ -110,7 +123,7 @@ One more weak spot: a *first* join over peer-to-peer Wi-Fi can take several trie
 
 iOS Simulator (a private `localplay-1130` iPhone 17 Pro; `xcodegen generate`, then `xcodebuild test -scheme GolfArcade CODE_SIGNING_ALLOWED=NO`).
 
-**`LocalPlaySolidTests`: 20/20 pass** (12-01 run, with the never-drop, invite and people-list tests; `PermissionGateTests` 13/13; `MultiplayerTests` 129/131, the 2 being the pre-existing name failures below).
+**`LocalPlaySolidTests`: 22/22 pass** (12-01 run, with the never-drop, invite and people-list tests; `PermissionGateTests` 13/13; `MultiplayerTests` 129/131, the 2 being the pre-existing name failures below).
 
 Simulated drops and rejoins over an in-memory Nearby "star" (`RejoiningTransport`):
 - lobby blip keeps the seat

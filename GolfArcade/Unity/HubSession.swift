@@ -455,6 +455,8 @@ final class HubSession {
     /// Leave party (from a game too): out of the game and the party; this phone is back in its own Plaza.
     func leaveParty() {
         matchOver = nil
+        // 12-01: a friend leaving a Nearby group (pause › Leave party): out of the game and the group; the others play on
+        if partyService.nearbyPhones, !partyService.isOwner { partyService.leave("left the group"); nearbyJoinedID = nil }
         ClubHub.shared.leaveParty()
         if session.multiplayerMatchID != nil { session.end() }
         if menu.screen != .main && menu.screen != .title { menu.openFromPlaza(.main) }
@@ -463,18 +465,30 @@ final class HubSession {
     /// What each choice does for this player now (the pause menus say it before they leave).
     var leaveGameLine: String {
         let service = partyService
+        // 12-01 (Adnan: "if the host leaves, everyone leaves and stays in the party, if a person leaves and they arent the host they can
+        // choose to leave the game only or leave the lobby as well")
+        if service.nearbyPhones, let lobby = service.lobby {
+            if service.isOwner || lobby.phase == .results { return "The game ends for everyone, and your group stays together for the next one." }
+            let ends = lobby.competitors.filter { $0.id != service.localID }.count < 2
+            return ends ? "The game ends, and you stay in the group with everyone." : "The others play on. You stay in the group and wait for them."
+        }
         guard service.isParty, let lobby = service.lobby else { return "You go back to the Plaza." }
         if lobby.phase == .results { return "Everyone goes back to the Plaza together." }
         let ends = service.isOwner || lobby.competitors.filter { $0.id != service.localID }.count < 2
         return ends ? "The game ends for everyone, and the party goes back to the Plaza together." : "The others play on. You wait for them in the Plaza."
     }
     var leavePartyLine: String {
+        if partyService.nearbyPhones, !partyService.isOwner {
+            return "You leave \(partyService.hostName)'s group and its game. To play together again, they invite you again."
+        }
         let leader = partyService.lobby.flatMap { l in l.participants.first { $0.id == l.ownerID } }
         let whose = partyService.isOwner || leader == nil ? "the party" : "\(leader!.name)'s party"
         return "You leave \(whose) and go back to your own Plaza. To play together again, you need a new invite."
     }
     /// In a friends' party (the pause menus offer Leave party too).
-    var inParty: Bool { partyService.isParty && partyService.lobby != nil }
+    /// (12-01: a friend in a Nearby group too: Leave game keeps the group, Leave party leaves it. The host only leaves the game,
+    /// which brings everyone back to the group.)
+    var inParty: Bool { partyService.lobby != nil && (partyService.isParty || partyService.nearbyPhones && !partyService.isOwner) }
     /// The app is open again after `seconds` in the background (AwayPolicy): past the away limit an online match or a party is left
     /// (the others have already gone on without this phone), and the phone is back in the Plaza with a line saying why.
     func returned(after seconds: TimeInterval) {
@@ -1137,6 +1151,10 @@ final class HubSession {
         if nearbyLookingSince != nil { return }
         endNearbyBrowse(); stopLocalPlay()
         if nearbyHosting, partyService.lobby != nil { return }   // (already hosting; a hosted game that went is hosted again)
+        if ownsNearbyGroup {   // (12-01: the group from the last game plays tennis next)
+            do { try partyService.adoptNearbyGroup(for: .tennis); nearbyHosting = true; notice = "" } catch { notice = error.localizedDescription }
+            return
+        }
         nearbyHosting = false
         // a party of one waiting on an invite, or a stale lobby, gives way to the nearby game
         if partyService.isParty { ClubHub.shared.leaveParty() } else if partyService.lobby != nil { partyService.leave() }
@@ -1373,7 +1391,7 @@ final class HubSession {
         // this phone's own game (nobody in it yet) gives way
         if localPlaySport != nil { stopLocalPlay() }
         if station == Self.nearbyBay { stopHostingNearby(); station = nil }
-        if partyService.lobby != nil, !partyService.hasFriendsInLobby { partyService.leave("joining a friend's game") }
+        if partyService.lobby != nil { partyService.leave("joining a friend's game") }
         let endpoint = NWEndpoint.service(name: lobby, type: "_motionparty._tcp", domain: "local.", interface: nil)
         joinNearby(LocalMultiplayerTransport.DiscoveredLobby(id: lobby, name: name, endpoint: endpoint, sport: sport, players: 1))
     }
@@ -1504,7 +1522,7 @@ final class HubSession {
         if localPlaySport == sport { return sport }
         if ProcessInfo.processInfo.systemUptime < localPlayRetryAt { return nil }   // (hosting just failed: try again in a moment)
         // (a party of one waiting on an invite gives way, as for nearby tennis; friends in a party, or someone else's lobby, do not)
-        if partyService.lobby != nil, partyService.hasFriendsInLobby || !partyService.isParty { return nil }
+        if partyService.lobby != nil, partyService.hasFriendsInLobby || !partyService.isParty, !ownsNearbyGroup { return nil }
         return sport
     }
     /// The friends' phones in this phone's LOCAL PLAY game.
@@ -1546,6 +1564,14 @@ final class HubSession {
     }
     private func hostLocalPlay(_ sport: MultiplayerSport) {
         endNearbyBrowse()
+        // 12-01 (Adnan: "they should join the party ... so when you leave the game they are still there, ex. rocket league"): the
+        // group from the last game plays this one; nobody has to be invited again
+        if ownsNearbyGroup {
+            localPlaySport = sport; localPlayStartAt = nil
+            do { try partyService.adoptNearbyGroup(for: sport); nearbyHosting = true; SportsDiagnostics.write("local play \(sport.rawValue): the group from the last game plays") }
+            catch { localPlaySport = nil; notice = error.localizedDescription }
+            return
+        }
         if partyService.isParty { ClubHub.shared.leaveParty() } else if partyService.lobby != nil { partyService.leave() }
         localPlaySport = sport; localPlayStartAt = nil
         nearbyIdentity()
@@ -1559,7 +1585,24 @@ final class HubSession {
         localPlaySport = nil; localPlayStartAt = nil; localPlayLookUntil = nil; localPlayDeclined = false
         guard nearbyHosting else { return }
         nearbyHosting = false
+        // (12-01: friends in the group stay together when the menu leaves LOCAL PLAY; End on the group banner closes it)
+        if ownsNearbyGroup { return }
         if partyService.lobby == nil || partyService.lobby?.phase == .lobby { partyService.leave("local play closed") }
+    }
+    /// This phone hosts a Nearby group with friends' phones in it, between games: it stays together like a party (12-01).
+    var ownsNearbyGroup: Bool {
+        partyService.nearbyPhones && partyService.isOwner && partyService.hasFriendsInLobby && partyService.lobby?.phase == .lobby
+    }
+    /// The host's group banner (outside LOCAL PLAY): who is in it, with End.
+    var nearbyGroupNames: [String]? {
+        guard ownsNearbyGroup, !showsPeopleNear, !session.active else { return nil }
+        return localPlayFriendsAll.map(\.name)
+    }
+    /// End the group (the host's banner, or a one-phone game): every friend's phone is told and leaves.
+    func endNearbyGroup(_ why: String = "ended the group") {
+        guard partyService.nearbyPhones, partyService.isOwner else { return }
+        nearbyHosting = false; localPlaySport = nil; invited = [:]
+        partyService.leave(why)
     }
     private func localPlayTick() {
         let want = wantsLocalPlay
@@ -1629,7 +1672,8 @@ final class HubSession {
     }
     /// A phone waiting in someone else's nearby golf or bowling game (joined from the banner, the host still setting up).
     var nearbyWaiting: (host: String, sport: MultiplayerSport, screen: Bool)? {
-        guard partyService.isNearby, !partyService.isOwner, let lobby = partyService.lobby, lobby.phase == .lobby, lobby.sport != .tennis || lobby.hasCastScreen || partyService.reconnectingToHost
+        guard partyService.isNearby, !partyService.isOwner, let lobby = partyService.lobby, lobby.phase == .lobby,
+              lobby.sport != .tennis || lobby.hasCastScreen || partyService.reconnectingToHost || partyService.nearbyPhones
         else { return nil }
         let host = lobby.participants.first { $0.id == lobby.ownerID }?.name ?? "the host"
         return (host, lobby.sport, lobby.hasCastScreen)
