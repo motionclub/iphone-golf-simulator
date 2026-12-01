@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import GolfArcade
 
@@ -178,6 +179,37 @@ final class PartyJoinHarnessTests: XCTestCase {
         XCTAssertNotEqual(PartyGroup.of("H"), PartyGroup.of("J"))
         let gc = GameCenterTransport(); gc.localIDOverride = "H"
         XCTAssertEqual(gc.hostGroup(), PartyGroup.of("H"), "a phone's own party meets in its own group")
+    }
+
+    /// Invite friends (11-30): Game Center's own invite screen on the host makes the match; the friend's phone took the invite from
+    /// Messages (player(_:didAccept:) → GKMatchmaker.match(for:) → the same attach, for the sender's party). Both end in ONE party,
+    /// led by the phone that invited, each lobby listing both.
+    func testGameCenterInviteScreenMatchIsTheHostsParty() async {
+        let net = Net()
+        let host = phone("H", "Ann"), friend = phone("J", "Bea")
+        defer { host.service.leave("test over"); friend.service.leave("test over") }
+        let hl = Link("H", net: net), jl = Link("J", net: net)
+        hl.other = jl; jl.other = hl; hl.gc = host.gc; jl.gc = friend.gc
+        hl.present = ["J"]; hl.expected = 0; jl.present = ["H"]; jl.expected = 0
+        GameCenterTransport.connectPollMilliseconds = 1
+        defer { GameCenterTransport.connectPollMilliseconds = 200 }
+        host.gc.debugInvitedMatch(hl)
+        try? await friend.gc.debugAttachParty(jl, leader: "H", need: ["H"])
+        for _ in 0..<300 { net.time += 0.01; clock += 0.01; net.flush(); host.service.update(); friend.service.update(); await Task.yield() }
+        XCTAssertFalse(hl.hungUp || jl.hungUp, "nobody hung up")
+        XCTAssertTrue(host.service.isOwner, "the phone that invited leads"); XCTAssertFalse(friend.service.isOwner)
+        XCTAssertEqual(host.service.lobby?.id, friend.service.lobby?.id, "one party")
+        XCTAssertEqual(host.service.lobby?.participants.map(\.id).sorted(), ["H", "J"])
+        XCTAssertEqual(friend.service.lobby?.participants.map(\.id).sorted(), ["H", "J"])
+    }
+
+    /// Signed out, Game Center's invite screen never shows (the Game Center sign-in comes first, in ClubHub.inviteFriends).
+    func testInviteScreenNeedsGameCenter() {
+        let gc = GameCenterTransport(); gc.localIDOverride = "H"; gc.signedIn = { false }
+        XCTAssertThrowsError(try gc.presentInviteScreen(on: UIViewController(), message: "hi")) {
+            XCTAssertEqual($0.localizedDescription, "Sign in to Game Center first.")
+        }
+        XCTAssertFalse(gc.inviteScreenUp)
     }
 
     /// The symptom, replayed: two phones that both bring each other in (one shared group) are both hosts. Each lobby lists the other,

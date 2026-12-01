@@ -78,6 +78,11 @@ extension ClubHub {
             MultiplayerService.shared.setScreen(SportsSession.shared.displayConnected)
             try await MultiplayerService.shared.inviteGameCenterFriend(player)
         }
+        nativeInviteScreen = { message in
+            TennisMenu.shared.online.identity(TennisMenu.shared)
+            MultiplayerService.shared.setScreen(SportsSession.shared.displayConnected)
+            try MultiplayerService.shared.presentGameCenterInvites(message: message)
+        }
         ClubPush.registerIfAuthorized()
         ClubSignIn.start()
     }

@@ -486,6 +486,18 @@ final class MultiplayerService {
         try await gc.joinGroup(host: host, group: group, players: players)
     }
     func cancelGameCenterInvite(_ player: GKPlayer) { gameCenter?.cancelInvite(player.gamePlayerID) }
+    /// Invite friends (11-30): Game Center's own invite screen over whatever is on top (friends, contacts, any phone number, through
+    /// Messages). Its match becomes this phone's party; a party already connected invites into its own match.
+    func presentGameCenterInvites(message: String) throws {
+        guard !SportsSession.shared.active else { throw MultiplayerError.invalidOperation("Return to the Plaza before inviting friends.") }
+        let gc = ensureGameCenter()
+        if transport != nil && transport !== gc { throw MultiplayerError.invalidOperation("Leave your current party before starting a Game Center party.") }
+        if transport === gc && !isParty { throw MultiplayerError.invalidOperation("Leave quick match before inviting friends.") }
+        if transport === gc && !isOwner { throw MultiplayerError.invalidOperation("The party host can invite more friends.") }
+        guard let top = GameKitFriendsSource.topViewController() else { throw MultiplayerError.unavailable("There is nothing to show Game Center on right now.") }
+        Analytics.track("invite_sent", ["via": "gamecenter_screen"])
+        try gc.presentInviteScreen(on: top, message: message)
+    }
     func refreshGameCenterInvitations() async { await ensureGameCenter().refreshInvitations() }
     func inviteGameCenterFriend(_ player: GKPlayer) async throws {
         guard !SportsSession.shared.active else { throw MultiplayerError.invalidOperation("Return to the Plaza before inviting a friend.") }

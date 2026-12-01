@@ -281,6 +281,7 @@
 		B2C6AAA62B94BE88593294DC /* NativeGolfEquipment_hockey_Iron.json in Resources */ = {isa = PBXBuildFile; fileRef = FBF178AA7F190772862B3144 /* NativeGolfEquipment_hockey_Iron.json */; };
 		B2F82E3A41121B1554CB0348 /* MatchHero_Male_Rig.lzfse in Resources */ = {isa = PBXBuildFile; fileRef = F275F4DBB075EF1036A55EB5 /* MatchHero_Male_Rig.lzfse */; };
 		B3B38177BB4DF77A699D659C /* ClubHubTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECD09DF8795F916C646C71E6 /* ClubHubTests.swift */; };
+		477FD5BC0EB4D13B7CFEB094 /* FriendInvitesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CE3E709E84CB63DCA0140C4 /* FriendInvitesTests.swift */; };
 		B45560A3BAED9005D150A258 /* LocalMultiplayerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28AF710FE8A57EBCF1D59349 /* LocalMultiplayerTransport.swift */; };
 		B46C73537A736B6F460E2920 /* PartyChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 847439E0206CD7FAD829B45B /* PartyChatView.swift */; };
 		B54B7F3AB2AF84FD12B120E3 /* load-boxing-ringside-slip.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5536D617B5667F2B9DB8834D /* load-boxing-ringside-slip.jpg */; };
@@ -767,6 +768,7 @@
 		EB7D7464D78D75B99575B3FB /* MatchHero_KitV2_Tennis_Male_Top_N.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Tennis_Male_Top_N.ktx; sourceTree = "<group>"; };
 		EBEB4BDAB53313F45AFFF42A /* MatchHero_KitV2_Bowling_Male_Bottom_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Bowling_Male_Bottom_M.ktx; sourceTree = "<group>"; };
 		ECD09DF8795F916C646C71E6 /* ClubHubTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClubHubTests.swift; sourceTree = "<group>"; };
+		3CE3E709E84CB63DCA0140C4 /* FriendInvitesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendInvitesTests.swift; sourceTree = "<group>"; };
 		ED4B9FB5F0D253BFC803498A /* MatchHero_KitV2_Tennis_Male_Bottom_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Tennis_Male_Bottom_M.ktx; sourceTree = "<group>"; };
 		ED7F6DFE7EE689C0FBE54B9B /* MatchHero_KitV2_Golf_Female_GloveR_M.ktx */ = {isa = PBXFileReference; path = MatchHero_KitV2_Golf_Female_GloveR_M.ktx; sourceTree = "<group>"; };
 		EE72E4434CEDBDCEC4E060E0 /* Inter-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Inter-Bold.ttf"; sourceTree = "<group>"; };
@@ -1313,6 +1315,7 @@
 				FD847D695E8D0BD1DF7EBC3C /* CallWatcherTests.swift */,
 				F0DD250E7AAF7A09A1B5DB3F /* ClubEnvironmentTests.swift */,
 				ECD09DF8795F916C646C71E6 /* ClubHubTests.swift */,
+				3CE3E709E84CB63DCA0140C4 /* FriendInvitesTests.swift */,
 				37DC107D6A46FD6241BB3E1B /* DailyHoleInOneTests.swift */,
 				6D1BD8BC7E2CE2EAB1B5EDF9 /* DailyShareTests.swift */,
 				8CB91D7C4CB1D88BF5A5A8BA /* DressedHeroSnapshotTests.swift */,
@@ -1837,6 +1840,7 @@
 				6559AFC9A3A22ACBCEC3C393 /* CallWatcherTests.swift in Sources */,
 				1B5A554ADA614C986D6DF991 /* ClubEnvironmentTests.swift in Sources */,
 				B3B38177BB4DF77A699D659C /* ClubHubTests.swift in Sources */,
+				477FD5BC0EB4D13B7CFEB094 /* FriendInvitesTests.swift in Sources */,
 				7045775794CD54AA96E5F8D4 /* DailyHoleInOneTests.swift in Sources */,
 				129B3C13244107F2DC23E9DA /* DailyShareTests.swift in Sources */,
 				CF01B262D8E28A7A27E621FF /* DressedHeroSnapshotTests.swift in Sources */,
