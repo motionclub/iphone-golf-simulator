@@ -92,8 +92,6 @@ private struct GolfControllerText: View {
     }
 }
 
-/// The flick at the end of a look slide (GolfPhoneController.slideLook): quick and mostly vertical, it takes the aerial view all the
-/// way up or back down. `distance` is the travel it needs in the pad's own points. Returns true for up, false for down, nil for no flick.
 /// The wind vane drawn through an aim pad: a shaft with an arrowhead at the top (rotated to the way the wind blows).
 struct GolfPadWindVane: Shape {
     func path(in r: CGRect) -> Path {
@@ -108,31 +106,32 @@ struct GolfPadWindVane: Shape {
     }
 }
 
-enum GolfLookFlick {
-    static func direction(translation t: CGSize, velocity v: CGSize, distance: CGFloat) -> Bool? {
-        guard abs(t.height) >= distance, abs(t.height) > abs(t.width) * 1.6, abs(v.height) >= 200,
-              (v.height < 0) == (t.height < 0) else { return nil }
-        return t.height < 0
-    }
-}
+/// The classic aim joystick's sizes and reading (GolfPhoneController.aimStick).
+enum GolfAimStick {
+    /// The round pad's own size, its centre, and the thumb travel for the knob's full 48 points.
+    static let padSize: CGFloat = 156
+    static let padCentre = CGPoint(x: 78, y: 78)
+    static let padReach: CGFloat = 48
+    /// Closer to the centre than this, the drag leaves the aim alone (the thumb is still on the knob).
+    static let deadZone: CGFloat = 10
+    /// The TV controller's panel draws the pad at this scale, a little above the panel's middle (room for the reading below it).
+    static let panelScale: CGFloat = 1.75
+    static let panelLift: CGFloat = -16
+    static var panelReach: CGFloat { padReach * panelScale }
 
-/// Sliding up or down on the aim pad moves the aerial view with the finger (11-23, Adnan: "it still doesnt let you slide up"; only a
-/// quick flick used to count). Each drag is sorted once, when it has travelled `decideAfter` points: mostly vertical is a look slide,
-/// anything else is aim, for the rest of that drag.
-enum GolfLookSlide {
-    enum Axis { case aim, look }
-    /// (11-24, Adnan: "make sure its easy to fly up with the trackpad, its kinda tough now": 14 pt and 1.6x vertical was too strict,
-    /// a thumb's slide up drifts sideways; the climb was 170 / 110 pt, now 110 / 70)
-    static let decideAfter: CGFloat = 12
-    static func axis(translation t: CGSize) -> Axis? {
-        guard hypot(t.width, t.height) >= decideAfter else { return nil }
-        return abs(t.height) > abs(t.width) * 1.15 ? .look : .aim
+    struct Reading: Equatable { var across: Double; var forward: Double; var knob: CGSize }
+    /// The aim for a thumb at `location`: the unit direction from `centre` (+across right, +forward up the course) and the knob's
+    /// offset (pad points, at most 48). Nil inside the dead zone.
+    static func read(_ location: CGPoint, centre: CGPoint, reach: CGFloat) -> Reading? {
+        let dx = location.x - centre.x, dy = location.y - centre.y
+        let distance = hypot(dx, dy)
+        guard distance > deadZone, reach > 0 else { return nil }
+        let length = min(reach, distance) / reach * padReach
+        return Reading(across: Double(dx / distance), forward: Double(-dy / distance),
+                       knob: CGSize(width: dx / distance * length, height: dy / distance * length))
     }
-    /// The look (0 at the golfer, 1 the full aerial view) after sliding `dy` points (up is negative) from `start`; `range` points is a
-    /// whole climb.
-    static func value(start: Double, dy: CGFloat, range: CGFloat) -> Double {
-        max(0, min(1, start - Double(dy / range)))
-    }
+    /// The aerial button: up to the full aerial view, or back down to the golfer.
+    static func toggledLook(_ look: Double) -> Double { look > 0.5 ? 0 : 1 }
 }
 
 struct GolfPhoneController: View {
@@ -141,29 +140,16 @@ struct GolfPhoneController: View {
     /// Leave game or Leave party, waiting on its check (online: it says what happens to the others).
     private enum Leaving { case game, party }
     @State private var leaving: Leaving?
+    /// The aim is the classic joystick (11-30, Adnan: "Return to the classic joystick instead of the trackpad"): the thumb's angle
+    /// from the stick's centre is the aim, as before the 11-16 trackpad. `stickOffset` is the knob, in the 48-point units the round
+    /// pad was drawn in.
     @State private var stickOffset = CGSize.zero
-    /// Drag to aim works like a pointer (11-16, Adnan: "the trackpad is a bit too sensitive"): the finger moves the aim gently, in
-    /// any direction (GolfPhoneController.trackpad).
-    @State private var lastDrag: CGPoint?
-    @State private var pointer: CGVector?
-    /// How far one point of finger travel moves the aim's unit direction: about 0.2° per point near the current aim.
-    static let aimPointerGain: CGFloat = 0.0035
     @State private var draggingAim = false
     @State private var lastAimSent = -Double.infinity
-    /// The trackpad's last aim and when it was sent (11-24, Adnan: "you cant move to the right"): a new drag starts from it, not from
-    /// the game's reading, which comes 4 times a second and so put back part of the last drag when the thumb went again at once.
-    @State private var lastPointer: CGVector?
-    @State private var lastPointerAt = -Double.infinity
-    /// The aim when the drag began: a flick puts it back, so swiping for the aerial view doesn't also turn the aim.
-    @State private var dragStartAim: CGVector?
-    /// Slid up on the aim pad (11-20, Adnan: "swiping up on the controller doesnt let you go aerial mode"; 11-23 a slide, not only a
-    /// flick): the aiming camera climbs and looks up the hole to the pin (GolfGame's look, as the TV stick pushed up), 0 at the
-    /// golfer to 1 the full aerial view. It stays where the slide leaves it until a slide down or the shot.
+    /// The aerial view (GolfGame's look, as the TV stick pushed up: the aiming camera climbs and looks up the hole to the pin), 0 at
+    /// the golfer, 1 the full aerial view. The stick's up is aim, so the view has its own button (GolfAerial.toggle); it stays up
+    /// until tapped again or the shot.
     @State private var look: Double = 0
-    /// How the drag in progress is read (GolfLookSlide.axis); nil until it has moved far enough to tell.
-    @State private var dragAxis: GolfLookSlide.Axis?
-    @State private var lookAtDragStart: Double = 0
-    @State private var lastLookSent = -Double.infinity
     /// Handheld play: the hole map opened full screen from its corner of the game view.
     @State private var mapExpanded = Self.debugMapOpen
     private static var debugMapOpen: Bool {
@@ -220,9 +206,9 @@ struct GolfPhoneController: View {
             GamePauseMenu(session: session)
         }
         // (the game drops the aerial look for each new shot; the controller follows)
-        .onChange(of: session.golfPhase) { _, phase in if phase != "Aim" { look = 0; lastPointerAt = -.infinity } }
+        .onChange(of: session.golfPhase) { _, phase in if phase != "Aim" { look = 0 } }
         .onChange(of: session.paused) { _, paused in
-            if paused { draggingAim = false; stickOffset = .zero; lastDrag = nil; pointer = nil; dragStartAim = nil; dragAxis = nil }
+            if paused { draggingAim = false; stickOffset = .zero }
         }
     }
 
@@ -242,7 +228,7 @@ struct GolfPhoneController: View {
             clubSelector.frame(width: 424, height: 88).position(x: 232, y: 298)
             aimPanel.frame(width: 424, height: 420).position(x: 232, y: 572)
             swingSlot.frame(width: 424, height: 104).position(x: 232, y: 856)
-            Text(reading.party?.phase == "result" ? (reading.party?.shared == true ? "Next player starts automatically" : "Pick an emote · next player starts automatically") : reading.party?.myTurn == false ? "Watch the shot · react with your player" : "Drag to aim · tap to swing · tap again to cancel")
+            Text(reading.party?.phase == "result" ? (reading.party?.shared == true ? "Next player starts automatically" : "Pick an emote · next player starts automatically") : reading.party?.myTurn == false ? "Watch the shot · react with your player" : "Stick to aim · tap to swing · tap again to cancel")
                 .font(MapFont.semi(14)).foregroundStyle(.white.opacity(0.8))
                 .frame(width: 440).position(x: 232, y: 948)
         }.overlay {
@@ -329,32 +315,22 @@ struct GolfPhoneController: View {
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(skin.frame, lineWidth: 2.5))
     }
 
-    /// Drag to aim (boards 04-06): the hole map under a tint of the course's colour, corner brackets, the aim reticle that follows the
-    /// thumb, chevrons that nudge the aim, and the aim's reading. Over it, the shot's state cards (result, round over, a friend's turn, Ready).
+    /// The aim panel (the boards' drag-to-aim slot): the hole map under a tint of the course's colour, the classic joystick in the
+    /// middle (a drag anywhere on the panel works the stick: the thumb's angle from its centre is the aim), the wind, the map and
+    /// aerial buttons, the aim's reading, and over it all the shot's state cards (result, round over, a friend's turn, Ready).
     private var aimPanel: some View {
         GeometryReader { g in
             let size = g.size
+            let centre = CGPoint(x: size.width / 2, y: size.height / 2 + GolfAimStick.panelLift)
             ZStack {
                 GolfControllerMap(reading: reading, image: session.golfControllerMap, reference: isDesignPreview)
                     .opacity(0.6).accessibilityIdentifier("golf-course-preview")
                 LinearGradient(colors: [skin.surface.opacity(0.5), skin.bottom.opacity(0.7)], startPoint: .top, endPoint: .bottom)
-                AimBrackets().stroke(skin.line, style: StrokeStyle(lineWidth: 3.5, lineCap: .round)).padding(24)
-                // the curve the aim sends the ball along (board: a dashed arc to an arrowhead), turned with the aim
-                AimArc().stroke(skin.line.opacity(0.8), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [8, 8]))
-                    .frame(width: size.width * 0.5, height: size.height * 0.36).offset(y: -size.height * 0.16)
-                    .rotationEffect(.degrees(reading.aimDegrees), anchor: .bottom)
-                // the wind on the pad (11-24, Adnan: "it needs to show the direction of the wind on the trackpad"), in the aim arc's frame
-                if reading.wind >= 0.5 {
-                    GolfPadWindVane().fill(skin.cream.opacity(0.42))
-                        .frame(width: 34, height: min(size.width, size.height) * 0.62)
-                        .rotationEffect(.degrees(reading.aimDegrees + reading.windDegrees))
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
+                aimStick(baseOpacity: 0.42, windChip: false)  // (see-through: the hole map and the shot's line show under the stick)
+                    .frame(width: GolfAimStick.padSize, height: GolfAimStick.padSize)
+                    .scaleEffect(GolfAimStick.panelScale)
+                    .position(centre)
                 padWindChip.offset(x: -size.width / 2 + 70, y: -size.height / 2 + 38)
-                aimArrow("chevron.up", x: 0, y: -size.height / 2 + 30, label: "Aim up course") { lastPointerAt = -.infinity; session.aimGolf(across: 0, forward: 1) }
-                aimArrow("chevron.down", x: 0, y: size.height / 2 - 30, label: "Aim down course") { lastPointerAt = -.infinity; session.aimGolf(across: 0, forward: -1) }
-                aimArrow("chevron.left", x: -size.width / 2 + 30, y: 0, label: "Aim left") { nudge(-1) }
-                aimArrow("chevron.right", x: size.width / 2 - 30, y: 0, label: "Aim right") { nudge(1) }
                 // the hole map full screen (2026-11-16, Adnan: a map "ppl can click to expand … make sure thats a thing for airplay mode")
                 if session.golfControllerMap != nil || isDesignPreview {
                     Button { mapExpanded = true } label: {
@@ -363,36 +339,22 @@ struct GolfPhoneController: View {
                     }.buttonStyle(.plain).offset(x: size.width / 2 - 38, y: -size.height / 2 + 38)
                         .accessibilityLabel("Open the hole map").accessibilityIdentifier("golf-map-open")
                 }
-                Button {
-                    if canMenu { session.selectGolfMenu() }
-                    else if session.paused || !session.golfShotReady { session.readyToPlay() }
-                } label: {
-                    ZStack {
-                        Circle().strokeBorder(skin.cream, lineWidth: 4).frame(width: 64, height: 64)
-                        Circle().fill(skin.cream).frame(width: 18, height: 18)
-                        ForEach(0..<4, id: \.self) { i in
-                            Capsule().fill(skin.cream).frame(width: 4, height: 14).offset(y: -40).rotationEffect(.degrees(Double(i) * 90))
-                        }
-                    }.frame(width: 92, height: 92).contentShape(Circle()).shadow(color: .black.opacity(0.35), radius: 3, y: 2)
-                }.buttonStyle(.plain).offset(thumbOffset(scale: 2.2))
-                    .disabled(!canAim && !canMenu)
-                    .accessibilityLabel(canMenu ? "Select" : "Ready for shot")
-                    .accessibilityIdentifier("golf-aim-center")
-                Text(look > 0.05 && canAim ? "Aerial view · slide down" : reading.aimLabel == "STRAIGHT" ? "Drag to aim · slide up: aerial" : reading.aimLabel.capitalized).font(MapFont.bold(21)).foregroundStyle(skin.cream)
-                    .lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: size.width - 40)
-                    .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
-                    .offset(y: size.height / 2 - 74)
-                    .accessibilityIdentifier("golf-aim-reading")
+                HStack(alignment: .center) {
+                    Text(reading.aimLabel == "STRAIGHT" ? "Push the stick to aim" : reading.aimLabel.capitalized).font(MapFont.bold(19)).foregroundStyle(skin.cream)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+                        .accessibilityIdentifier("golf-aim-reading")
+                    Spacer(minLength: 8)
+                    aerialButton(height: 44)
+                }.padding(.horizontal, 18).frame(width: size.width).offset(y: size.height / 2 - 36)
                 stateCards.padding(18)
             }
             .contentShape(Rectangle())
             .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .local)
-                .onChanged { drag in padDrag(drag, centre: CGPoint(x: size.width / 2, y: size.height / 2), reach: 110, lookRange: 110, final: false) }
+                .onChanged { drag in updateJoystick(drag.location, centre: centre, reach: GolfAimStick.panelReach, final: false) }
                 .onEnded { drag in
-                    padDrag(drag, centre: CGPoint(x: size.width / 2, y: size.height / 2), reach: 110, lookRange: 110, final: true)
-                    // (the TV's menu ring re-arms when the stick comes back to the middle)
-                    if canMenu { session.aimGolf(across: 0, forward: 0) }
-                    draggingAim = false; stickOffset = .zero; lastDrag = nil; pointer = nil; dragStartAim = nil; dragAxis = nil
+                    updateJoystick(drag.location, centre: centre, reach: GolfAimStick.panelReach, final: true)
+                    releaseStick()
                 })
         }
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -507,40 +469,66 @@ struct GolfPhoneController: View {
             .accessibilityIdentifier("golf-start-swing")
     }
 
-    /// The handheld deck's round aim pad (a joystick on the course's surface).
-    private var aimPad: some View {
+    /// The classic aim joystick, drawn on the 156-point round pad (GolfAimStick.padSize) and scaled by its layout: the course's
+    /// surface in a ring, chevrons that nudge the aim, the wind through it, and the knob that follows the thumb (at rest it leans the
+    /// way the aim points; tapped, it is Ready, or Select on the TV's result buttons).
+    private func aimStick(baseOpacity: Double, windChip: Bool) -> some View {
         ZStack {
-            Circle().fill(skin.surface).overlay(Circle().stroke(skin.line, lineWidth: 5))
-            Image(systemName: "chevron.up").font(.system(size: 14, weight: .black)).foregroundStyle(skin.cream).offset(y: -58)
-            Image(systemName: "chevron.down").font(.system(size: 14, weight: .black)).foregroundStyle(skin.cream).offset(y: 58)
-            Image(systemName: "chevron.left").font(.system(size: 14, weight: .black)).foregroundStyle(skin.cream).offset(x: -58)
-            Image(systemName: "chevron.right").font(.system(size: 14, weight: .black)).foregroundStyle(skin.cream).offset(x: 58)
+            Circle().fill(skin.surface.opacity(baseOpacity)).overlay(Circle().stroke(skin.line, lineWidth: 5))
             if reading.wind >= 0.5 {
-                // the wind through the pad: its head and tail show past the thumb
+                // the wind through the pad: its head and tail show past the knob
                 GolfPadWindVane().fill(skin.cream.opacity(0.85)).frame(width: 28, height: 118)
                     .rotationEffect(.degrees(reading.aimDegrees + reading.windDegrees))
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
-            padWindChip.scaleEffect(0.85).offset(x: -62, y: -66)
+            aimArrow("chevron.up", x: 0, y: -58, label: "Aim up course") { session.aimGolf(across: 0, forward: 1) }
+            aimArrow("chevron.down", x: 0, y: 58, label: "Aim down course") { session.aimGolf(across: 0, forward: -1) }
+            aimArrow("chevron.left", x: -58, y: 0, label: "Aim left") { nudge(-1) }
+            aimArrow("chevron.right", x: 58, y: 0, label: "Aim right") { nudge(1) }
+            if windChip { padWindChip.scaleEffect(0.85).offset(x: -62, y: -66) }
             Button {
                 if canMenu { session.selectGolfMenu() }
                 else if session.paused || !session.golfShotReady { session.readyToPlay() }
             } label: {
                 Circle().fill(skin.cream).frame(width: 61, height: 61).overlay(Circle().strokeBorder(skin.frame, lineWidth: 3))
                     .overlay(Circle().fill(skin.ink).frame(width: 14, height: 14))
-            }.offset(thumbOffset(scale: 1))
+                    .shadow(color: .black.opacity(0.3), radius: 0, y: 3)
+            }.buttonStyle(.plain).offset(thumbOffset)
                 .disabled(!canAim && !canMenu)
                 .accessibilityLabel(canMenu ? "Select" : "Ready for shot")
                 .accessibilityIdentifier("golf-aim-center")
-        }.contentShape(Circle())
+        }
+    }
+
+    /// The handheld deck's aim stick (the classic joystick, its drag on the round pad itself).
+    private var aimPad: some View {
+        aimStick(baseOpacity: 1, windChip: true)
+            .contentShape(Circle())
             .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .local)
-                .onChanged { drag in padDrag(drag, centre: CGPoint(x: 78, y: 78), reach: 48, lookRange: 70, final: false) }
+                .onChanged { drag in updateJoystick(drag.location, centre: GolfAimStick.padCentre, reach: GolfAimStick.padReach, final: false) }
                 .onEnded { drag in
-                    padDrag(drag, centre: CGPoint(x: 78, y: 78), reach: 48, lookRange: 70, final: true)
-                    if canMenu { session.aimGolf(across: 0, forward: 0) }
-                    draggingAim = false; stickOffset = .zero; lastDrag = nil; pointer = nil; dragStartAim = nil; dragAxis = nil
+                    updateJoystick(drag.location, centre: GolfAimStick.padCentre, reach: GolfAimStick.padReach, final: true)
+                    releaseStick()
                 })
+            .accessibilityElement(children: .contain)   // one element for the stick (its children keep their own ids)
             .accessibilityIdentifier("golf-aim-joystick")
+    }
+
+    /// The aerial view on a button (the stick's up is aim): tap to fly up the hole, tap again for the golfer.
+    private func aerialButton(height: CGFloat) -> some View {
+        let up = look > 0.5
+        return Button { toggleAerial() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "binoculars.fill").font(.system(size: height * 0.34, weight: .black))
+                Text("AERIAL").font(MapFont.bold(height * 0.36))
+            }
+            .foregroundStyle(up ? skin.accentInk : skin.ink).padding(.horizontal, height * 0.32).frame(height: height)
+            .background(up ? skin.accent : skin.cream, in: Capsule())
+            .overlay(Capsule().strokeBorder(up ? skin.glow : skin.frame, lineWidth: up ? 3 : 2.5))
+        }.buttonStyle(.plain).disabled(!canAim).opacity(canAim ? 1 : 0.5)
+            .accessibilityLabel("Aerial view").accessibilityValue(up ? "On" : "Off")
+            .accessibilityHint(up ? "Back to the golfer" : "Look up the hole from above")
+            .accessibilityIdentifier("golf-aerial")
     }
 
     /// Tap to swing: motion counts only after this is tapped, so aiming or changing club can't be read as
@@ -564,92 +552,42 @@ struct GolfPhoneController: View {
             .accessibilityHint("Starts the swing at once. Tap again to cancel it.")
             .accessibilityIdentifier("golf-start-swing")
     }
-    private func thumbOffset(scale: CGFloat) -> CGSize {
-        if draggingAim { return CGSize(width: stickOffset.width * scale, height: stickOffset.height * scale) }
+    private var thumbOffset: CGSize {
+        if draggingAim { return stickOffset }
         guard let direction = reading.direction else { return .zero }
-        return CGSize(width: direction.x * 16 * scale, height: -direction.y * 16 * scale)
+        return CGSize(width: direction.x * 16, height: -direction.y * 16)
     }
-    /// `reach`: how far the thumb travels from `centre`. The shown stick is kept in the 48-point units the round pad was drawn in.
+    /// The classic stick: the thumb's angle from `centre` is the aim (sent every 1/60 s); `reach` is how far the thumb travels for
+    /// the knob's full 48 points. On the TV's result buttons the same stick steers their menu ring.
     private func updateJoystick(_ location: CGPoint, centre: CGPoint, reach: CGFloat, final: Bool) {
-        guard canAim || canMenu else { return }
-        if canAim && !canMenu { trackpad(location, centre: centre, reach: reach, final: final); return }
-        let dx = location.x - centre.x, dy = location.y - centre.y
-        let distance = hypot(dx, dy)
-        guard distance > 10 else { return }
+        guard canAim || canMenu, let stick = GolfAimStick.read(location, centre: centre, reach: reach) else { return }
         draggingAim = true
-        let length = min(reach, distance) / reach * 48
-        stickOffset = CGSize(width: dx / distance * length, height: dy / distance * length)
+        stickOffset = stick.knob
         let now = ProcessInfo.processInfo.systemUptime
         // (every 1/60 s: at 1/30 the aim line, marker and golfer on the TV turned in steps while the stick moved)
         guard final || now - lastAimSent >= 1.0 / 60 else { return }
         lastAimSent = now
-        session.aimGolf(across: dx / distance, forward: -dy / distance)
+        session.aimGolf(across: stick.across, forward: stick.forward)
     }
-    /// The drag moves the aim like a pointer (2026-11-16, Adnan: "too sensitive", then "i cant go up on the trackpad"): the aim's own
-    /// direction on the map (up = up the course) is nudged by the finger's movement, aimPointerGain per point, in any direction, and
-    /// sent as that direction; where the drag started does not matter.
-    private func trackpad(_ location: CGPoint, centre: CGPoint, reach: CGFloat, final: Bool) {
-        draggingAim = true
-        let dx = max(-reach, min(reach, location.x - centre.x)), dy = max(-reach, min(reach, location.y - centre.y))
-        stickOffset = CGSize(width: dx / reach * 48, height: dy / reach * 48)
-        if pointer == nil {
-            let recent = ProcessInfo.processInfo.systemUptime - lastPointerAt < 1.5
-            let d = (recent ? lastPointer : nil) ?? reading.direction.map { CGVector(dx: CGFloat($0.x), dy: CGFloat($0.y)) } ?? CGVector(dx: 0, dy: 1)
-            let n = max(0.001, hypot(d.dx, d.dy)); pointer = CGVector(dx: d.dx / n, dy: d.dy / n)
-            if dragStartAim == nil { dragStartAim = pointer }
-        }
-        if let last = lastDrag, var p = pointer {
-            p.dx += (location.x - last.x) * Self.aimPointerGain; p.dy -= (location.y - last.y) * Self.aimPointerGain
-            let n = max(0.001, hypot(p.dx, p.dy)); p = CGVector(dx: p.dx / n, dy: p.dy / n); pointer = p
-        }
-        lastDrag = final ? nil : location
-        let now = ProcessInfo.processInfo.systemUptime
-        if let p = pointer, final || now - lastAimSent >= 1.0 / 60 {
-            lastAimSent = now
-            session.aimGolf(across: Double(p.dx), forward: Double(p.dy))
-            lastPointer = p; lastPointerAt = now
-        }
-        if final { pointer = nil }
+    private func releaseStick() {
+        // (the TV's menu ring re-arms when the stick comes back to the middle)
+        if canMenu { session.aimGolf(across: 0, forward: 0) }
+        draggingAim = false; stickOffset = .zero
     }
-    /// One drag on an aim pad. While aiming, a mostly vertical drag is a look slide (GolfLookSlide): the aerial view follows the
-    /// finger, `lookRange` points for the whole climb, and a quick flick at the end goes all the way up or back down. Any other drag
-    /// (and every drag in the TV's menu ring) is the aim stick.
-    private func padDrag(_ drag: DragGesture.Value, centre: CGPoint, reach: CGFloat, lookRange: CGFloat, final: Bool) {
-        if dragAxis == nil, canAim && !canMenu, let axis = GolfLookSlide.axis(translation: drag.translation) {
-            dragAxis = axis
-            if axis == .look {
-                lookAtDragStart = look
-                // (the first few points went to the aim: put it back, so sliding for the view doesn't also turn the shot)
-                if let start = dragStartAim { session.aimGolf(across: Double(start.dx), forward: Double(start.dy)) }
-                draggingAim = false; stickOffset = .zero; lastDrag = nil; pointer = nil
-            }
-        }
-        if dragAxis == .look { slideLook(drag, range: lookRange, final: final); return }
-        updateJoystick(drag.location, centre: centre, reach: reach, final: final)
-    }
-    private func slideLook(_ drag: DragGesture.Value, range: CGFloat, final: Bool) {
+    private func toggleAerial() {
         guard canAim && !canMenu else { return }
-        var value = GolfLookSlide.value(start: lookAtDragStart, dy: drag.translation.height, range: range)
-        if final, let up = GolfLookFlick.direction(translation: drag.translation, velocity: drag.velocity, distance: GolfLookSlide.decideAfter) {
-            value = up ? 1 : 0
-        }
-        let now = ProcessInfo.processInfo.systemUptime
-        guard value != look || final, final || now - lastLookSent >= 1.0 / 30 else { return }
-        let before = look
-        look = value; lastLookSent = now
-        session.lookGolf(value)
-        // a tick at the top and at the bottom of the climb
-        if session.haptics, value != before, value == 1 || value == 0 { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        look = GolfAimStick.toggledLook(look)
+        session.lookGolf(look)
+        if session.haptics { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
     }
     private func aimArrow(_ symbol: String, x: CGFloat, y: CGFloat, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 20, weight: .black)).foregroundStyle(skin.cream)
-                .shadow(color: .black.opacity(0.35), radius: 1, y: 1).frame(width: 52, height: 52)
+            Image(systemName: symbol).font(.system(size: 14, weight: .black)).foregroundStyle(skin.cream)
+                .shadow(color: .black.opacity(0.35), radius: 1, y: 1).frame(width: 40, height: 40)
         }.offset(x: x, y: y).disabled(!canAim && !canMenu).accessibilityLabel(label)
             .accessibilityIdentifier("golf-\(label.lowercased().replacingOccurrences(of: " ", with: "-"))")
     }
     private func nudge(_ direction: Double) {
-        lastPointerAt = -.infinity
         session.setAim(direction)
         if session.haptics { UISelectionFeedbackGenerator().selectionChanged() }
     }
@@ -695,8 +633,12 @@ extension GolfPhoneController {
             Color.clear
             VStack(spacing: 10) { Spacer(minLength: 0); handheldStateCards }
                 .frame(maxWidth: .infinity).padding(.horizontal, 12).padding(.bottom, 12)
-            if session.ready && session.loading.finished && session.golfPhase == "Aim" && (session.golfControllerMap != nil || isDesignPreview) {
-                miniMap.padding(12)
+            if session.ready && session.loading.finished && session.golfPhase == "Aim" {
+                // the aerial view's button over the map's corner (the stick's up is aim)
+                VStack(alignment: .trailing, spacing: 10) {
+                    if canAim { aerialButton(height: 32) }
+                    if session.golfControllerMap != nil || isDesignPreview { miniMap }
+                }.padding(12)
             }
         }
     }
@@ -761,7 +703,7 @@ extension GolfPhoneController {
                     .frame(width: 40, height: 40).background(skin.surface, in: Circle())
                     .overlay(Circle().stroke(.white, lineWidth: 2.5))
             }.position(x: 440, y: 18).accessibilityLabel("Pause golf").accessibilityIdentifier("golf-pause")
-            Text(reading.party?.myTurn == false ? "WATCH THE SHOT" : "DRAG TO AIM · TAP TO SWING · TAP AGAIN TO CANCEL")
+            Text(reading.party?.myTurn == false ? "WATCH THE SHOT" : "STICK TO AIM · TAP TO SWING · TAP AGAIN TO CANCEL")
                 .font(GolfControllerStyle.font(10)).foregroundStyle(skin.ink)
                 .frame(width: 464).position(x: 232, y: 208)
         }
@@ -943,27 +885,5 @@ private struct GolfControllerClubIcon: View {
                 }
             }
         }
-    }
-}
-
-/// Drag to aim's corner brackets (board: four L marks inside the panel).
-private struct AimBrackets: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path(); let l: CGFloat = 26
-        for (x, y, dx, dy) in [(r.minX, r.minY, 1.0, 1.0), (r.maxX, r.minY, -1.0, 1.0), (r.minX, r.maxY, 1.0, -1.0), (r.maxX, r.maxY, -1.0, -1.0)] {
-            p.move(to: CGPoint(x: x + dx * l, y: y)); p.addLine(to: CGPoint(x: x, y: y)); p.addLine(to: CGPoint(x: x, y: y + dy * l))
-        }
-        return p
-    }
-}
-
-/// The aim's curve from the reticle up and over to an arrowhead.
-private struct AimArc: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        let start = CGPoint(x: r.midX, y: r.maxY), end = CGPoint(x: r.maxX * 0.9, y: r.minY + 6)
-        p.move(to: start); p.addQuadCurve(to: end, control: CGPoint(x: r.midX + r.width * 0.05, y: r.minY))
-        p.move(to: CGPoint(x: end.x - 14, y: end.y - 6)); p.addLine(to: end); p.addLine(to: CGPoint(x: end.x - 8, y: end.y + 13))
-        return p
     }
 }
