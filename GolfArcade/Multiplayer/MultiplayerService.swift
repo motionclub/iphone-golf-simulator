@@ -762,7 +762,10 @@ final class MultiplayerService {
     /// The leader runs the game, so the leader leaving ends it for everyone. A guest leaving is out of it: the game goes on while two
     /// still play, and otherwise ends with everyone back in the party (`playerLeft`). Not a party: the match and its lobby are left.
     func leaveGame() {
-        guard isParty else { leave("left the game"); return }
+        // 12-01 (Adnan: "when someone joins locally, they should join the party, not just be in the game, so when you leave the game
+        // they are still there, ex. rocket league"): phones in the same room are a group like a party: leaving the game (or its end)
+        // keeps everyone together in the lobby for the next one.
+        guard isParty || nearbyPhones else { leave("left the game"); return }
         guard let state = lobby, state.phase != .lobby else { if matchConfiguration != nil { stopRuntime() }; return }
         if isOwner { try? returnToLobby(rotateSeats: false); return }
         SportsDiagnostics.write("multiplayer: this phone leaves the game (\(state.phase.rawValue)); the party stays")
@@ -778,6 +781,13 @@ final class MultiplayerService {
         let remaining = Set(lobby!.participants.map(\.id))
         lobby?.queue.removeAll { !remaining.contains($0) }
         if rotateSeats && lobby?.sport == .tennis { rotate() }
+        // 12-01: a Nearby group plays its next game together: a friend who left the last one (Leave game) has a seat again
+        if nearbyPhones, var state = lobby {
+            for i in state.participants.indices where state.participants[i].seat < 0 && !state.participants[i].isCastScreen {
+                if let free = (0..<state.capacity).first(where: { n in !state.participants.contains { $0.seat == n } }) { state.participants[i].seat = free }
+            }
+            lobby = state
+        }
         for i in lobby!.participants.indices { lobby!.participants[i].ready = lobby!.participants[i].isGuest; lobby!.participants[i].loaded = false; lobby!.participants[i].calibrated = false; lobby!.participants[i].linkOK = false; lobby!.participants[i].view = nil; lobby!.participants[i].screenDelay = nil }
         awaitingCalibration.removeAll()
         lobby?.revision += 1; publishLobby()
@@ -986,6 +996,17 @@ final class MultiplayerService {
                 if lobby?.phase == .playing, let said = saidAvailable { try? sendControl("availability", payload: said ? "true" : "false") }
             }
         }
+    }
+    /// Host (Nearby): the group from the last game (friends still in this lobby) plays the next one: this sport now, everyone ready
+    /// again by themselves (a Nearby guest re-readies), and tennis starts by itself once all are in, as a fresh nearby tennis game does.
+    func adoptNearbyGroup(for sport: MultiplayerSport, venue: String? = nil) throws {
+        guard isOwner, nearbyPhones, let state = lobby, state.phase == .lobby else { throw MultiplayerError.invalidOperation("There is no group to play with.") }
+        if state.sport != sport || (venue != nil && state.venue != venue) {
+            try configure(sport, venue: venue ?? (sport == .golf ? "cliffside" : sport == .bowling ? SportsSession.shared.bowlingVenue : "resort"))
+        }
+        quickSport = sport
+        try? setReady(true)
+        SportsDiagnostics.write("multiplayer: the nearby group plays \(sport.rawValue) next (\(lobby?.participants.count ?? 0) in it)")
     }
     /// Host (Nearby): take a friend's phone out of this game on purpose (the people list's Remove, for a phone that is not coming
     /// back). Never done automatically (12-01). Their phone hears why if it is still there.
@@ -1312,7 +1333,7 @@ final class MultiplayerService {
         case "return":
             // after the result anyone may bring the lobby back; in a friends' party a player may leave the game early (Leave game)
             if lobby?.phase == .results || lobby?.phase == .interrupted { try? returnToLobby(rotateSeats: !isParty) }
-            else if isParty, [.loading, .calibrating, .playing].contains(lobby?.phase ?? .lobby) { playerLeft(p.sender, "left the game") }
+            else if isParty || nearbyPhones, [.loading, .calibrating, .playing].contains(lobby?.phase ?? .lobby) { playerLeft(p.sender, "left the game") }
             return
         case "look":
             guard lobby?.phase == .lobby, now - (lastLook[p.sender] ?? -Double.infinity) >= 0.1 - 1e-6,
@@ -1680,6 +1701,7 @@ final class MultiplayerService {
         // In a friends' party only the people on the bench play: everyone else stays where they are in the Plaza. A game this phone
         // left (Leave game) never takes it back.
         if isParty, (config.participants.first { $0.id == localID }.map { $0.seat >= 0 || $0.isCastScreen } ?? false) == false || config.matchID == leftMatch { return }
+        if nearbyPhones, leftMatch != nil, config.matchID == leftMatch { return }   // (a game this phone left stays left; the group goes on)
         // the last match's packets (and any overflow report) must not use up this match's room in the bridge
         runtimeClear()
         silent.removeAll(); silenceArmedAt = .infinity; local?.holdForReconnect = true; recentReliable.removeAll()

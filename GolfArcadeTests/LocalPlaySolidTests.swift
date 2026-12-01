@@ -204,6 +204,43 @@ final class LocalPlaySolidTests: XCTestCase {
         XCTAssertEqual(p.host.lobby?.canStart, true, "the next TEE OFF starts at once")
     }
 
+    /// 12-01 (Adnan: "when someone joins locally, they should join the party, not just be in the game, so when you leave the game they
+    /// are still there, ex. rocket league"): leaving the game, or its end, keeps everyone together in the lobby for the next one.
+    func testLeavingANearbyGameKeepsTheGroupTogether() throws {
+        let p = try nearbyLobby(); defer { close(p) }
+        try play(p)
+        p.guest.leaveGame()   // the friend leaves mid-game (pause › Leave game)
+        XCTAssertNotNil(p.guest.lobby, "still in the group")
+        XCTAssertEqual(p.host.lobby?.phase, .lobby, "two players: the game ends, the group goes back to its lobby")
+        XCTAssertEqual(p.host.lobby?.participants.count, 2)
+        XCTAssertEqual(p.guest.lobby?.phase, .lobby)
+        // the next game with the same group, then the host leaves it: still together
+        try p.host.adoptNearbyGroup(for: .golf)
+        XCTAssertEqual(p.host.lobby?.canStart, true, "the friend is ready again by itself")
+        try play(p)
+        p.host.leaveGame()
+        XCTAssertEqual(p.host.lobby?.phase, .lobby); XCTAssertEqual(p.host.lobby?.participants.count, 2)
+        XCTAssertNotNil(p.guest.lobby); XCTAssertEqual(p.guest.lobby?.phase, .lobby)
+        p.host.leaveGame(); p.guest.leaveGame()   // (in the lobby: nothing happens, nobody leaves the group)
+        XCTAssertEqual(p.host.lobby?.participants.count, 2)
+    }
+
+    /// The pause menu's choice (12-01: "if a person leaves and they arent the host they can choose to leave the game only or leave the
+    /// lobby as well"): a friend gets Leave game and Leave party; the host only leaves the game (everyone back to the group).
+    func testAFriendChoosesLeaveGameOrLeaveTheGroupAndTheHostOnlyLeavesTheGame() throws {
+        let p = try nearbyLobby(); defer { close(p) }
+        let host = HubSession(), friend = HubSession()
+        host.partyService = p.host; friend.partyService = p.guest
+        XCTAssertFalse(host.inParty, "the host: Leave game only (it ends the game; the group stays)")
+        XCTAssertTrue(friend.inParty, "a friend: Leave game or Leave party")
+        XCTAssertTrue(host.leaveGameLine.contains("group stays together"), host.leaveGameLine)
+        XCTAssertTrue(friend.leavePartyLine.contains("group"), friend.leavePartyLine)
+        try play(p)
+        friend.leaveParty()
+        XCTAssertNil(p.guest.lobby, "Leave party: out of the group")
+        XCTAssertEqual(p.host.lobby?.participants.map(\.id), ["h"], "the host's group lists it gone")
+    }
+
     /// Back in the app: the link is told (a guest dials at once, a host listens again).
     func testComingBackToTheAppWakesTheLink() throws {
         let p = try nearbyLobby(); defer { close(p) }
@@ -261,11 +298,24 @@ final class LocalPlaySolidTests: XCTestCase {
         // a dropped friend shows on the TV as reconnecting, keeps their place
         XCTAssertFalse(host.localPlayNames.contains { $0.contains("reconnecting") })
 
-        // Back to the golf modes: the player left LOCAL PLAY, so the game closes (and the friend hears why)
+        // Back to the golf modes (12-01: like a party): the friend stays in the group; Your group · End closes it
         host.receive(["type": "menuScreen", "session": "h", "message": "modes:golf"])
         host.nearbyTick()
-        XCTAssertFalse(host.nearbyHosting); XCTAssertNil(hostService.lobby)
-        XCTAssertNil(guestService.lobby, "the friend's phone left with it")
+        XCTAssertFalse(host.nearbyHosting); XCTAssertEqual(hostService.lobby?.participants.count, 2, "the group stays together")
+        XCTAssertNotNil(guestService.lobby)
+        XCTAssertEqual(host.nearbyGroupNames?.count, 1, "Your group · <friend> · End")
+        // bowling's LOCAL PLAY next: the same group plays it, nobody invited again
+        let lobbyID = hostService.lobby?.id
+        host.receive(["type": "menuLocal", "session": "h", "message": "bay-bowling-pass"])
+        host.receive(["type": "menuSetup", "session": "h", "message": "bay-bowling-pass"])
+        host.receive(["type": "menuScreen", "session": "h", "message": "setup"])
+        host.nearbyTick()
+        XCTAssertEqual(hostService.lobby?.id, lobbyID, "the same group"); XCTAssertEqual(hostService.lobby?.sport, .bowling)
+        XCTAssertEqual(host.localPlayNames.count, 2); XCTAssertTrue(host.nearbyHosting)
+        host.receive(["type": "menuScreen", "session": "h", "message": "modes:bowling"]); host.nearbyTick()
+        host.endNearbyGroup()
+        XCTAssertNil(hostService.lobby)
+        XCTAssertNil(guestService.lobby, "End: the friend's phone leaves with it")
         XCTAssertTrue(guestService.lastError?.contains("closed the game") == true, guestService.lastError ?? "")
     }
 

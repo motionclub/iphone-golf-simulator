@@ -610,13 +610,24 @@ struct HubNearbyBanner: View {
     static func game(_ sport: String) -> String { sport == "golf" ? "golf" : sport == "bowling" ? "bowling" : "tennis" }
     static func icon(_ sport: String) -> String { sport == "golf" ? "figure.golf" : sport == "bowling" ? "figure.bowling" : "tennis.racket" }
     var body: some View {
-        if let waiting = hub.nearbyWaiting {
+        if let group = hub.nearbyGroupNames {
+            // 12-01: the host's group between games (like a party): it stays together until End
+            row {
+                Image(systemName: "person.3.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(IslandUI.lime)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your group").font(IslandUI.font(17, bold: true)).accessibilityIdentifier("hub-nearby-group")
+                    Text(group.joined(separator: " · ") + " · pick any game").font(IslandUI.font(13)).foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 4)
+                Button("End") { hub.endNearbyGroup() }.font(IslandUI.font(15, bold: true)).tint(.white).padding(.trailing, 8).accessibilityIdentifier("hub-nearby-group-end")
+            }
+        } else if let waiting = hub.nearbyWaiting {
             row {
                 Image(systemName: Self.icon(waiting.sport.rawValue)).font(.system(size: 20, weight: .bold)).foregroundStyle(IslandUI.lime)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(hub.partyService.reconnectingToHost ? "Reconnecting to \(waiting.host)…" : waiting.screen ? "On \(waiting.host)'s screen" : "In \(waiting.host)'s \(Self.game(waiting.sport.rawValue)) game")
+                    Text(hub.partyService.reconnectingToHost ? "Reconnecting to \(waiting.host)…" : waiting.screen ? "On \(waiting.host)'s screen" : "In \(waiting.host)'s group")
                         .font(IslandUI.font(17, bold: true)).lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("hub-nearby-waiting")
-                    Text(hub.partyService.reconnectingToHost ? "Keep the phones close · your place is kept" : waiting.screen && hub.movedScreenAway ? "You start it when everyone's in" : "\(waiting.host) starts it · you're ready").font(IslandUI.font(13)).foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(hub.partyService.reconnectingToHost ? "Keep the phones close · your place is kept" : waiting.screen && hub.movedScreenAway ? "You start it when everyone's in" : "\(waiting.host) picks the game · you're ready").font(IslandUI.font(13)).foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 Spacer(minLength: 4)
                 if waiting.screen, hub.movedScreenAway {
