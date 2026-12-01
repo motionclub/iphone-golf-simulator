@@ -60,6 +60,7 @@
 		1B9F40116EBECA6A0437EEFB /* Rubik.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 45CE66401D1A0F712363CAED /* Rubik.ttf */; };
 		1BE0AA2B8F263A60B28D4EF4 /* MatchHero_KitV2_Bowling_Male_Bottom_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = EBEB4BDAB53313F45AFFF42A /* MatchHero_KitV2_Bowling_Male_Bottom_M.ktx */; };
 		1CCF65D2F058E9F3FCC51938 /* MatchHero_KitV2_Tennis_Male_SockR_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 15E434DE16AF2B8DCF41D6EB /* MatchHero_KitV2_Tennis_Male_SockR_N.ktx */; };
+		1D77F7661335C917C8C5A2E1 /* NearbyPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54A5E3D0E0E2B98A15CE0624 /* NearbyPresence.swift */; };
 		1DC6B7D91400F7552D4DB2C9 /* SportsGlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A78BE3BD9CB4D4A0B6215C /* SportsGlowTests.swift */; };
 		1F4FCDC24735D21751F2A24F /* skin-event-tennis-resort.png in Resources */ = {isa = PBXBuildFile; fileRef = 2F8A3AB7D09CFB04C24103B0 /* skin-event-tennis-resort.png */; };
 		1F6305CDB7C4533FCC293708 /* MatchHero_Acc_Female_golf_bag_Bag_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 43755527CE7E6D0892DFF83D /* MatchHero_Acc_Female_golf_bag_Bag_N.ktx */; };
@@ -523,6 +524,7 @@
 		521E8B49396D310C62D25CF6 /* MatchHero_Acc_Female_tennis_cap_Cap_N.ktx */ = {isa = PBXFileReference; path = MatchHero_Acc_Female_tennis_cap_Cap_N.ktx; sourceTree = "<group>"; };
 		52F0627C7EE5956A45F4BF0C /* PermissionGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionGate.swift; sourceTree = "<group>"; };
 		543A087074864F8642426479 /* load-tennis-resort-volley.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-tennis-resort-volley.jpg"; sourceTree = "<group>"; };
+		54A5E3D0E0E2B98A15CE0624 /* NearbyPresence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyPresence.swift; sourceTree = "<group>"; };
 		5536D617B5667F2B9DB8834D /* load-boxing-ringside-slip.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "load-boxing-ringside-slip.jpg"; sourceTree = "<group>"; };
 		55A78BE3BD9CB4D4A0B6215C /* SportsGlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportsGlowTests.swift; sourceTree = "<group>"; };
 		56845D5F889A6D5B772C0639 /* PartyJoinHarnessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyJoinHarnessTests.swift; sourceTree = "<group>"; };
@@ -842,6 +844,7 @@
 				28AF710FE8A57EBCF1D59349 /* LocalMultiplayerTransport.swift */,
 				796B68D1474085908DEF295A /* MultiplayerModels.swift */,
 				B2D32604D7AA56400118E27E /* MultiplayerService.swift */,
+				54A5E3D0E0E2B98A15CE0624 /* NearbyPresence.swift */,
 				4A6F86382ACEB06D3165F7A4 /* PartyJoinCoordinator.swift */,
 			);
 			path = Multiplayer;
@@ -1756,6 +1759,7 @@
 				BC241C2B4316FF5AB5FDAC0F /* MultiplayerModels.swift in Sources */,
 				8B0F5FC8CBAEFA3177B9B926 /* MultiplayerService.swift in Sources */,
 				74E2D2ACD4EAB97F8F4D3DFA /* NativeGolfEquipment.swift in Sources */,
+				1D77F7661335C917C8C5A2E1 /* NearbyPresence.swift in Sources */,
 				8A7AB605DA18EA834489BB37 /* OnboardingFlow.swift in Sources */,
 				EB485BFCB4AE85E3E1FD3F62 /* OnboardingStore.swift in Sources */,
 				187D919D6ECC98B9CFCCF7E2 /* OnboardingTV.swift in Sources */,

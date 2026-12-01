@@ -416,15 +416,18 @@ enum MultiplayerTuning {
     /// ends for it; meanwhile the owner holds its place (and tennis' CPU plays it).
     static let reconnectSeconds = 30.0
     /// 11-30: a Nearby guest that lost its host outside a match (the lobby, while the host picks a course) dials it again for this
-    /// long, showing "Reconnecting…"; in a match it waits the whole away limit. The host keeps that guest's place in its lobby
-    /// a little longer (`nearbyHostGraceSeconds`), so a guest that gets back in time is always taken back into its own seat.
-    static let nearbyRejoinSeconds = 90.0
-    static let nearbyHostGraceSeconds = 105.0
+    /// long, showing "Reconnecting…", in the lobby and in a match alike; it gets its own seat back.
+    /// 12-01 (Adnan: "never do that"): a Nearby guest never gives up on its host by itself; it keeps dialling and says it is
+    /// reconnecting (with Leave) until the host is back or the player leaves. The host never frees a dropped friend's place by itself.
+    static let nearbyRejoinSeconds = Double.infinity
+    /// A first join over peer-to-peer Wi-Fi can take a while to reach the host (both radios have to meet): the guest dials again for
+    /// this long before it says the game could not be reached.
+    static let nearbyFirstJoinSeconds = 30.0
     /// Nearby link heartbeat (11-30): every connected phone sends an empty frame this often; a link that has carried nothing
     /// for `linkStaleSeconds` is treated as dead (the guest dials again at once, the host drops it and waits). Replaces the
     /// 5 s TCP keepalive, which cut links during ordinary peer-to-peer Wi-Fi stalls and never noticed a stuck one.
     static let linkHeartbeatSeconds = 0.5
-    static let linkStaleSeconds = 6.0
+    static let linkStaleSeconds = 10.0   // (12-01: a laggy room re-dials less; the seat is kept either way)
     /// Packets heard from a quiet competitor before play resumes.
     static let resumeBeats = 3
     /// How often a competitor's phone tells the owner it is still there during play (10 per second).

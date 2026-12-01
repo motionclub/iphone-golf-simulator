@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import Network
 @testable import GolfArcade
 
@@ -97,15 +98,38 @@ final class LocalPlaySolidTests: XCTestCase {
         XCTAssertEqual(p.host.lobby?.canStart, true, "TEE OFF plays with them")
     }
 
-    /// The host keeps a dropped friend's place while their phone dials back, then frees it (START never waits on a ghost).
-    func testTheHostHoldsADroppedFriendsPlaceThenFreesIt() throws {
+    /// 12-01 (Adnan: "it should not disconnect someone locally, never do that"): the host keeps a dropped friend's place for as long as
+    /// it takes, in the lobby and mid-game; only the host's own Remove takes them out.
+    func testADroppedFriendIsNeverTakenOutByTheGameItself() throws {
         let p = try nearbyLobby(); defer { close(p) }
         p.star.cutLink("g")
-        p.hostRuntime.time += MultiplayerTuning.nearbyRejoinSeconds; p.host.update()
-        XCTAssertEqual(p.host.lobby?.participants.count, 2, "within the guest's own patience: still listed")
-        XCTAssertGreaterThanOrEqual(MultiplayerTuning.nearbyHostGraceSeconds, MultiplayerTuning.nearbyRejoinSeconds, "the host waits at least as long as the guest dials")
-        p.hostRuntime.time += MultiplayerTuning.nearbyHostGraceSeconds - MultiplayerTuning.nearbyRejoinSeconds + 1; p.host.update()
-        XCTAssertEqual(p.host.lobby?.participants.map(\.id), ["h"], "gone longer: the place is free")
+        p.hostRuntime.time += 3600; p.host.update(); p.guestRuntime.time += 3600; p.guest.update()
+        XCTAssertEqual(p.host.lobby?.participants.count, 2, "an hour later: still listed")
+        XCTAssertNotNil(p.guest.lobby, "and the friend's phone is still in the game"); XCTAssertTrue(p.guest.reconnectingToHost)
+        XCTAssertTrue(MultiplayerTuning.nearbyRejoinSeconds.isInfinite, "a guest never gives up dialling by itself")
+        p.star.heal("g")
+        XCTAssertEqual(p.host.lobby?.participants.first { $0.id == "g" }?.connected, true)
+        // the host's Remove (the people list) is the only way out besides Leave
+        p.star.cutLink("g")
+        try p.host.removeNearbyPlayer("g")
+        XCTAssertEqual(p.host.lobby?.participants.map(\.id), ["h"])
+    }
+
+    /// Mid-game: a friend whose phone is away (or whose link dropped) keeps their seat however long it takes; the host's phone says
+    /// it waits, and the friend's own phone never ends the game on its host's absence either.
+    func testMidGameNobodyIsDroppedForBeingAwayOrLaggy() throws {
+        let p = try nearbyLobby(); defer { close(p) }
+        try play(p)
+        p.star.cutLink("g")
+        for _ in 0..<5 { p.hostRuntime.time += 600; p.host.update(); p.guestRuntime.time += 600; p.guest.update() }
+        XCTAssertGreaterThanOrEqual(p.host.lobby?.participants.first { $0.id == "g" }?.seat ?? -1, 0, "50 minutes away: still seated")
+        XCTAssertFalse(p.hostRuntime.received.contains { $0.kind == "drop" }, "the game never dropped them")
+        XCTAssertEqual(p.guest.lobby?.phase, .playing, "the friend's phone kept its game")
+        XCTAssertFalse(p.guestRuntime.received.contains { $0.kind == "stop" })
+        XCTAssertEqual(AwayPolicy.outcome(away: 3000, inOnlineMatch: true, inParty: true, droppedFromMatch: false), .leaveMatch, "(online matches keep their limit)")
+        XCTAssertTrue(p.guest.nearbyPhones, "…but a nearby game is exempt (HubSession.returned)")
+        p.star.heal("g")
+        XCTAssertEqual(p.host.lobby?.participants.first { $0.id == "g" }?.connected, true)
     }
 
     /// A blip while the round loads used to end the friend's match at once ("The host disconnected"); now it waits and carries on.
@@ -420,5 +444,101 @@ final class LocalPlaySolidTests: XCTestCase {
         raw.start(queue: .main); defer { raw.cancel() }
         try await Task.sleep(for: .seconds(11))
         XCTAssertEqual(hostErrors, [])
+    }
+
+    // MARK: People near you: presence and invites (12-01)
+
+    /// Two phones' presences over loopback: an invite reaches only the phone it names; Join and No thanks come back to the inviter; an
+    /// invite nobody answers counts as no.
+    func testAnInviteReachesThePhoneItNamesAndItsAnswerComesBack() async throws {
+        let host = NearbyPresence(), friend = NearbyPresence()
+        defer { host.stop(); friend.stop() }
+        host.start(name: "Adnan", status: .free); friend.start(name: "Sam", status: .free)
+        try await until(5, "listening") { host.debugPort != nil && host.debugPort != 0 && friend.debugPort != nil && friend.debugPort != 0 }
+        var got: [NearbyPresence.Invite] = [], answers: [String: Bool] = [:]
+        friend.onInvite = { got.append($0) }
+        host.onAnswer = { answers[$0] = $1 }
+        let at = NWEndpoint.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: friend.debugPort!)!)
+        let yes = host.invite(at: at, sport: "golf", lobby: "Adnan~\(UUID().uuidString)")
+        try await until(5, "invite arrives") { got.count == 1 }
+        XCTAssertEqual(got.first?.name, "Adnan"); XCTAssertEqual(got.first?.sport, "golf"); XCTAssertEqual(got.first?.from, host.id)
+        friend.answer(got[0].id, accept: true)
+        try await until(5, "Join comes back") { answers[yes] != nil }
+        XCTAssertEqual(answers[yes], true)
+        let no = host.invite(at: at, sport: "bowling", lobby: "Adnan~\(UUID().uuidString)")
+        try await until(5, "second invite") { got.count == 2 }
+        friend.answer(got[1].id, accept: false)
+        try await until(5, "No thanks comes back") { answers[no] != nil }
+        XCTAssertEqual(answers[no], false)
+        let saved = NearbyPresence.answerSeconds; NearbyPresence.answerSeconds = 0.5; defer { NearbyPresence.answerSeconds = saved }
+        let ignored = host.invite(at: at, sport: "golf", lobby: "Adnan~\(UUID().uuidString)")
+        try await until(8, "an unanswered invite is a no") { answers[ignored] != nil }
+        XCTAssertEqual(answers[ignored], false)
+    }
+
+    /// LOCAL PLAY with people near: the host's phone lists them, Invite asks only that phone ("Adnan invites you"), Join puts it in
+    /// the game (no banner on anyone else), and the list then shows it in. Nobody is joined by just being near.
+    func testLocalPlayListsPeopleNearAndAnInvitedFriendJoins() async throws {
+        let savedEnabled = HubSession.presenceEnabled; HubSession.presenceEnabled = true; defer { HubSession.presenceEnabled = savedEnabled }
+        let savedChoice = MenuSetup.everyonesPhone; MenuSetup.everyonesPhone = true; defer { MenuSetup.everyonesPhone = savedChoice }
+        let saved = SportsSession.shared.displayConnected; SportsSession.shared.displayConnected = true
+        let savedContext = ClubHub.shared.context; ClubHub.shared.context = { ClubHubContext() }
+        TennisMenu.shared.debugShow(.main); OnboardingFlow.shared.exitToMenu()
+        let gate = OnboardingFlow.shared.store.sportGate; OnboardingFlow.shared.store.sportGate = false
+        defer { OnboardingFlow.shared.store.sportGate = gate }
+        let bus = MultiplayerTests.Bus(), hostRuntime = MultiplayerTests.Runtime(), guestRuntime = MultiplayerTests.Runtime()
+        let hostService = hostRuntime.service(), guestService = guestRuntime.service()
+        let host = HubSession(), guest = HubSession()
+        host.partyService = hostService; guest.partyService = guestService
+        defer { host.presence?.stop(); guest.presence?.stop(); hostService.leave(); guestService.leave(); ClubHub.shared.context = savedContext; HubTestState.restore(display: saved); withExtendedLifetime(bus) {} }
+        host.debugLive(session: "h"); guest.debugLive(session: "g")
+        host.nearbyBrowse = { _, _ in }; guest.nearbyBrowse = { _, _ in }
+        let lobbyName = LocalMultiplayerTransport.advertisedName("Adnan", token: UUID().uuidString)
+        host.nearbyLobbyName = { _ in lobbyName }
+        host.nearbyHost = { hub in try hub.partyService.host(using: bus.link("host"), quick: hub.localPlaySport ?? .tennis, nearby: true) }
+        var dialled: [String] = []
+        guest.nearbyJoin = { hub, offer in dialled.append(offer.id); try hub.partyService.connect(using: bus.link("guest"), quick: MultiplayerSport(rawValue: offer.sport), nearby: true) }
+
+        host.receive(["type": "menuLocal", "session": "h", "message": "bay-golf-pass"])
+        host.receive(["type": "menuSetup", "session": "h", "message": "bay-golf-pass"])
+        host.receive(["type": "menuScreen", "session": "h", "message": "setup"])
+        host.nearbyTick(); guest.nearbyTick()
+        XCTAssertTrue(host.nearbyHosting, "LOCAL PLAY hosts at once (no look-then-join)")
+        XCTAssertTrue(host.showsPeopleNear, "…and shows People near you")
+        XCTAssertFalse(guest.showsPeopleNear)
+        XCTAssertNil(guest.pendingInvite, "nobody is asked just for being near")
+        XCTAssertEqual(host.presenceStatus, .hosting(sport: "golf", lobby: lobbyName))
+        let friendPresence = try XCTUnwrap(guest.presence)
+        try await until(5, "the friend's phone says it is here") { (friendPresence.debugPort ?? 0) != 0 }
+        // (Bonjour finds Sam's phone on a device; here the person is given its loopback address)
+        let sam = NearbyPresence.Person(id: friendPresence.id, name: "Sam", status: .free,
+                                         endpoint: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: friendPresence.debugPort!)!))
+        host.invitePerson(sam)
+        XCTAssertEqual(host.invited[sam.id], .sent)
+        try await until(5, "Sam's phone is asked") { guest.pendingInvite != nil }
+        XCTAssertEqual(guest.pendingInvite?.sport, "golf"); XCTAssertEqual(guest.pendingInvite?.lobby, lobbyName)
+        guest.acceptInvite()
+        XCTAssertEqual(dialled, [lobbyName], "Join dials the host's game directly")
+        try await until(5, "the host hears yes") { host.invited[sam.id] == .accepted }
+        guest.nearbyTick(); host.nearbyTick()
+        XCTAssertEqual(hostService.lobby?.participants.count, 2, "Sam is in the game")
+        XCTAssertNil(guest.pendingInvite)
+        XCTAssertEqual(guest.presenceStatus, .busy, "in a game: shown as playing to others")
+    }
+
+    /// People near you, as the host's phone shows it (for the README).
+    func testPeopleNearYouPanelRenders() throws {
+        let hub = HubSession()
+        hub.debugPeople([
+            .init(id: UUID().uuidString, name: "Sam", status: .free, endpoint: .hostPort(host: "127.0.0.1", port: 9)),
+            .init(id: UUID().uuidString, name: "Maya", status: .hosting(sport: "bowling", lobby: "Maya~x"), endpoint: .hostPort(host: "127.0.0.1", port: 9)),
+            .init(id: UUID().uuidString, name: "Lee", status: .busy, endpoint: .hostPort(host: "127.0.0.1", port: 9))])
+        let card = VStack(spacing: 8) { NearbyPeoplePanel(hub: hub) }.padding(14).frame(width: 393).background(Color(red: 0.1, green: 0.3, blue: 0.25))
+        let renderer = ImageRenderer(content: card); renderer.scale = 3
+        let image = try XCTUnwrap(renderer.uiImage)
+        XCTAssertGreaterThan(image.size.height, 120)
+        if let dir = ProcessInfo.processInfo.environment["LOCALPLAY_PROOF_DIR"], let png = image.pngData() {
+            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("people-near-you.png"))
+        }
     }
 }

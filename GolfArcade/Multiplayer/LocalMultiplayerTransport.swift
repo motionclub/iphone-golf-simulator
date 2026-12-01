@@ -67,6 +67,8 @@ final class LocalMultiplayerTransport: RejoiningTransport {
     private var joined: DiscoveredLobby?
     /// Guest: it reached the host's lobby at least once (from then on a broken link is dialled again, not reported).
     private var connectedOnce = false
+    /// 12-01: until when a first join keeps dialling (peer-to-peer Wi-Fi can take several tries to meet the first time).
+    private var firstJoinUntil = 0.0
     private var reconnectUntil: Double?
     /// When anything last arrived over each peer's TCP link (heartbeats included); peers that send heartbeats.
     private var heard: [String: Double] = [:]
@@ -77,6 +79,8 @@ final class LocalMultiplayerTransport: RejoiningTransport {
     static let maxGuests = 3
     private var token = ""
     var joinCode: String { Self.joinCode(for: token) }
+    /// The Bonjour name this lobby is advertised under (an invite names it, so the friend's phone can dial it directly).
+    var serviceName: String? { hosting ? Self.advertisedName(advertisedHost, token: token) : nil }
     static func joinCode(for token: String) -> String {
         String(token.replacingOccurrences(of: "-", with: "").prefix(6)).uppercased()
     }
@@ -229,11 +233,14 @@ final class LocalMultiplayerTransport: RejoiningTransport {
         guard connections.isEmpty, pending.isEmpty, listener == nil else { throw MultiplayerError.invalidOperation("Leave the current lobby first.") }
         guard let secret = lobby.id.components(separatedBy: "~").last, UUID(uuidString: secret) != nil else { throw MultiplayerError.incompatible }
         browser?.cancel(); browser = nil; host = false; hosting = false; token = secret; joined = lobby; reconnectUntil = nil; connectedOnce = false
+        firstJoinUntil = uptime + MultiplayerTuning.nearbyFirstJoinSeconds
         keepLinks(epoch: generation)
         connect(NWConnection(to: lobby.endpoint, using: parameters()))
     }
     /// A guest that has been in its host's lobby (or was told to hold for a match) dials it again when the link breaks.
     private var canRejoin: Bool { !host && joined != nil && (connectedOnce || holdForReconnect) }
+    /// A first join still within its window dials again instead of reporting the first failure.
+    private var firstJoinRetrying: Bool { !host && joined != nil && !connectedOnce && !holdForReconnect && uptime < firstJoinUntil }
     private func connect(_ c: NWConnection) {
         // (the host takes more dials than it has room for: a phone dialling back may come in before its old link is noticed gone;
         // room is checked once the hello says who it is)
@@ -290,6 +297,17 @@ final class LocalMultiplayerTransport: RejoiningTransport {
     /// have passed; otherwise, or after that, the error goes up (the service then leaves the lobby, or its match ends).
     private func lost(_ error: Error) {
         guard !host else { return }
+        if firstJoinRetrying, let lobby = joined, connections.isEmpty {
+            // (no "reconnecting" here: the service has no lobby yet, the join banner says "Joining…")
+            guard pending.isEmpty else { return }
+            let epoch = generation
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, self.generation == epoch, self.connections.isEmpty, self.pending.isEmpty, !self.connectedOnce else { return }
+                self.redials += 1; self.connect(NWConnection(to: lobby.endpoint, using: self.parameters()))
+            }
+            return
+        }
         guard canRejoin, let lobby = joined, connections.isEmpty else { reconnectUntil = nil; onError?(error); return }
         let until = reconnectUntil ?? uptime + rejoinSeconds; reconnectUntil = until
         guard uptime < until else { giveUp(lobby, error); return }
@@ -314,7 +332,7 @@ final class LocalMultiplayerTransport: RejoiningTransport {
             guard let data, let hello = try? JSONDecoder().decode(Hello.self, from: data) else { c.cancel(); return }
             if let reason = hello.reason {
                 // (a guest dialling back to a host that still holds its dead link may hear "full": it dials again, quietly)
-                if !self.canRejoin { self.onError?(MultiplayerError.unavailable(reason)) }
+                if !self.canRejoin && !self.firstJoinRetrying { self.onError?(MultiplayerError.unavailable(reason)) }
                 c.cancel(); return
             }
             guard hello.version == MultiplayerPacket.version else { self.onError?(MultiplayerError.incompatible); c.cancel(); return }

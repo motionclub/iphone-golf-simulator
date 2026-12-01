@@ -96,7 +96,22 @@ struct SportsHome: View {
             if session.displayConnected, let tip = TVLinkMonitor.shared.tip { TVLinkTipBanner(tip: tip).padding(.horizontal, 14).padding(.top, 58) }
         }
         // a friend's phone nearby is hosting tennis: "Join <name>'s tennis game?", one tap joins (over any menu; never in a match)
-        .overlay(alignment: .top) { if !session.active { HubNearbyBanner(hub: hub).padding(.horizontal, 14).padding(.top, 58) } }
+        .overlay(alignment: .top) {
+            if !session.active {
+                VStack(spacing: 8) {
+                    HubNearbyBanner(hub: hub)
+                    // 12-01: LOCAL PLAY on everyone's phone (and nearby tennis): who is near, to invite
+                    if hub.showsPeopleNear { NearbyPeoplePanel(hub: hub) }
+                }.padding(.horizontal, 14).padding(.top, 58)
+            }
+        }
+        // 12-01: the host's phone mid-game when a friend's link dropped: their place is kept, and it says so
+        .overlay(alignment: .top) {
+            if session.active, hub.partyService.isOwner, hub.partyService.nearbyPhones, hub.partyService.lobby?.phase == .playing,
+               case let away = (hub.partyService.lobby?.participants ?? []).filter({ !$0.connected && $0.seat >= 0 && !$0.isGuest }).map(\.name), !away.isEmpty {
+                NearbyWaitingForFriendBanner(names: away).padding(.horizontal, 14).padding(.top, 58)
+            }
+        }
         // two phones: the host picks which phone is the screen (no TV; a TV is the screen otherwise)
         .overlay(alignment: .bottom) {
             if !session.active, !session.displayConnected, let sport = hub.localPlaySport, MultiplayerLobby.castSports.contains(sport),

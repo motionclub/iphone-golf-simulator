@@ -41,6 +41,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_motionparty._tcp</string>
+		<string>_motionnear._tcp</string>
 		<string>_airplay._tcp</string>
 	</array>
 	<key>NSGKFriendListUsageDescription</key>

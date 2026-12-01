@@ -602,9 +602,9 @@ struct TwoPhoneScreenPicker: View {
     }
 }
 
-/// "Join Adnan's tennis game?": a friend's phone in the same room is hosting (nearby tennis, or LOCAL PLAY golf or bowling). One tap
-/// joins: tennis starts at once, golf and bowling when the host presses TEE OFF / START (the banner says so meanwhile, with Leave);
-/// ✕ hides that game. While joining it says so, with Cancel.
+/// A friend's phone in the same room invited this one ("Adnan invites you to play golf": Join / No thanks; 12-01, it used to offer
+/// every game nearby to every phone). Joined: "In Adnan's golf game" with Leave (or "Reconnecting to Adnan…"). While joining it says
+/// so, with Cancel.
 struct HubNearbyBanner: View {
     let hub: HubSession
     static func game(_ sport: String) -> String { sport == "golf" ? "golf" : sport == "bowling" ? "bowling" : "tennis" }
@@ -637,17 +637,21 @@ struct HubNearbyBanner: View {
                 Spacer(minLength: 4)
                 Button("Cancel") { hub.cancelNearbyJoin() }.font(IslandUI.font(15, bold: true)).tint(.white).accessibilityIdentifier("hub-nearby-cancel")
             }
-        } else if let offer = hub.nearbyOffer {
+        } else if let invite = hub.pendingInvite {
+            // 12-01: only a phone that was invited is asked (the old banner offered every game nearby to every phone)
             row {
-                Image(systemName: offer.screen ? "iphone.gen3.radiowaves.left.and.right" : Self.icon(offer.sport)).font(.system(size: 20, weight: .bold)).foregroundStyle(IslandUI.lime)
-                Text(offer.screen ? "Play \(Self.game(offer.sport)) on \(offer.name)'s screen?" : "Join \(offer.name)'s \(Self.game(offer.sport)) game?").font(IslandUI.font(17, bold: true)).lineLimit(2).minimumScaleFactor(0.7)
-                    .accessibilityIdentifier("hub-nearby-offer")
+                Image(systemName: Self.icon(invite.sport)).font(.system(size: 20, weight: .bold)).foregroundStyle(IslandUI.lime)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(invite.name) invites you").font(IslandUI.font(17, bold: true)).lineLimit(1).minimumScaleFactor(0.7)
+                        .accessibilityIdentifier("hub-nearby-invite")
+                    Text("to play \(Self.game(invite.sport)) nearby").font(IslandUI.font(13)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                }
                 Spacer(minLength: 4)
-                Button { hub.joinNearby() } label: {
+                Button { hub.acceptInvite() } label: {
                     Text("Join").font(IslandUI.font(17, bold: true)).foregroundStyle(IslandUI.navy).padding(.horizontal, 18).frame(minHeight: 44).background(IslandUI.lime, in: Capsule())
-                }.buttonStyle(.plain).accessibilityIdentifier("hub-nearby-join")
-                Button { hub.dismissNearby() } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).frame(width: 36, height: 44) }
-                    .buttonStyle(.plain).accessibilityLabel("Not now").accessibilityIdentifier("hub-nearby-dismiss")
+                }.buttonStyle(.plain).accessibilityIdentifier("hub-nearby-invite-join")
+                Button { hub.declineInvite() } label: { Text("No thanks").font(IslandUI.font(14, bold: true)).frame(minHeight: 44) }
+                    .buttonStyle(.plain).padding(.trailing, 6).accessibilityIdentifier("hub-nearby-invite-decline")
             }
         }
     }
@@ -708,5 +712,92 @@ struct HubFailedPanel: View {
             }
         }
         .accessibilityIdentifier("hub-failed")
+    }
+}
+
+/// 12-01 (Adnan: "local play, then show whos near ... u can choose who to invite"): while this phone hosts a game that friends' phones
+/// can join, the phones near it, each with Invite (or Join, when that friend hosts a game of their own). Friends in the game show as
+/// in; one whose link dropped shows Reconnecting, and only the host's Remove takes them out (never by itself).
+struct NearbyPeoplePanel: View {
+    let hub: HubSession
+    @State private var open = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
+                HStack {
+                    Image(systemName: "person.2.wave.2.fill").foregroundStyle(IslandUI.lime)
+                    Text("People near you").font(IslandUI.font(17, bold: true))
+                    if !hub.nearbyPeople.isEmpty { Text("\(hub.nearbyPeople.count)").font(IslandUI.font(14, bold: true)).foregroundStyle(IslandUI.navy).padding(.horizontal, 8).background(IslandUI.lime, in: Capsule()) }
+                    Spacer()
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 14, weight: .bold))
+                }.frame(minHeight: 36).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("nearby-people-toggle")
+            if open {
+                ForEach(hub.reconnectingFriends, id: \.id) { friend in
+                    personRow(friend.name, detail: "Reconnecting… their place is kept") {
+                        Button("Remove") { hub.removeFriend(friend) }.font(IslandUI.font(14, bold: true)).tint(.white).accessibilityIdentifier("nearby-remove-\(friend.name)")
+                    }
+                }
+                if hub.nearbyPeople.isEmpty {
+                    HStack(spacing: 10) {
+                        ProgressView().tint(IslandUI.lime)
+                        Text("Looking for phones nearby… Friends open the app with Wi-Fi on (no shared network needed).")
+                            .font(IslandUI.font(13)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+                    }.accessibilityIdentifier("nearby-people-empty")
+                } else {
+                    ScrollView { VStack(spacing: 6) { ForEach(hub.nearbyPeople) { person in row(person) } } }.frame(maxHeight: 220)
+                }
+            }
+        }
+        .foregroundStyle(.white).padding(12)
+        .background(IslandUI.dark.opacity(0.96), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(IslandUI.lime.opacity(0.7), lineWidth: 2))
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("nearby-people")
+    }
+    @ViewBuilder private func row(_ person: NearbyPresence.Person) -> some View {
+        if hub.personInGame(person) {
+            personRow(person.name, detail: "In your game") { Image(systemName: "checkmark.circle.fill").foregroundStyle(IslandUI.lime).font(.system(size: 22)) }
+        } else if case .hosting(let sport, _) = person.status {
+            personRow(person.name, detail: "Hosting \(HubNearbyBanner.game(sport))") { action("Join", id: "nearby-join-\(person.name)") { hub.joinPerson(person) } }
+        } else if person.status == .busy {
+            personRow(person.name, detail: "Playing", dim: true) { EmptyView() }
+        } else {
+            switch hub.invited[person.id] {
+            case .sent?: personRow(person.name, detail: "Invited…") { ProgressView().tint(IslandUI.lime) }
+            case .accepted?: personRow(person.name, detail: "Joining…") { ProgressView().tint(IslandUI.lime) }
+            case .declined?: personRow(person.name, detail: "Can't play right now") { action("Ask again", id: "nearby-invite-\(person.name)") { hub.invitePerson(person) } }
+            case nil: personRow(person.name, detail: "Nearby") { action("Invite", id: "nearby-invite-\(person.name)") { hub.invitePerson(person) } }
+            }
+        }
+    }
+    private func action(_ title: String, id: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Text(title).font(IslandUI.font(15, bold: true)).foregroundStyle(IslandUI.navy).padding(.horizontal, 14).frame(minHeight: 40).background(IslandUI.lime, in: Capsule())
+        }.buttonStyle(.plain).accessibilityIdentifier(id)
+    }
+    private func personRow<Trailing: View>(_ name: String, detail: String, dim: Bool = false, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "iphone").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white.opacity(dim ? 0.4 : 0.85)).frame(width: 24)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(IslandUI.font(16, bold: true)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(detail).font(IslandUI.font(12)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+            }.opacity(dim ? 0.55 : 1)
+            Spacer(minLength: 4)
+            trailing()
+        }.padding(.vertical, 4).padding(.horizontal, 6).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// 12-01: the host's phone during a nearby game, when a friend's link dropped: the game keeps their place and says so (nobody is
+/// ever taken out by the game itself).
+struct NearbyWaitingForFriendBanner: View {
+    let names: [String]
+    var body: some View {
+        MapStatusCard(skin: .current, title: "Waiting for \(names.joined(separator: " and ")) to reconnect…",
+                      detail: "Their place is kept. Keep the phones close together.") {
+            ProgressView().controlSize(.small)
+        }
+        .accessibilityIdentifier("nearby-waiting-friend")
     }
 }
