@@ -4,7 +4,7 @@
 #import "UnityAppController+Rendering.h"
 #include <atomic>
 
-// SportsTVLink.mm: TV frame measuring and skipping.
+// SportsTVLink.mm: TV frame measuring (log only).
 extern "C" void SportsRegisterTVLink();
 extern "C" void SportsTVLinkAttach(CAMetalLayer *layer, UIScreen *screen);
 
@@ -41,22 +41,19 @@ extern "C" void SportsTVLinkAttach(CAMetalLayer *layer, UIScreen *screen);
 // preferred (largest) one: 4K on a 4K Apple TV. Four times the pixels to render, encode, send
 // and decode, for a picture the player sits across the room from. Stream at 1080p at most.
 static __weak UIScreen *sportsTVScreen;   // the TV screen set up last (SportsPrepareExternalDisplay)
-static int sportsTVClockOn;              // the game loop runs on the TV's clock (SportsTVLinkClock below)
+static int sportsTVClockOn;              // the game loop runs on the TV's clock (`-sportsTVClock YES` only)
 
-// TVLink.cs may ask for 720 lines instead (a TV that could not hold 60 at 1080 last time: half the pixels to encode, send and decode).
-static int sportsTVMaxLines = 1080;
-extern "C" void SportsTVLinkSetLines(int lines) { sportsTVMaxLines = lines >= 1080 ? 1080 : lines >= 720 ? 720 : 1080; }
+// 11-30: always 1080 at most (the 11-26 720-line stream for a TV that struggled is gone with the rest of the automatic adaptation).
 static void SportsCapExternalMode(UIScreen *screen) {
     UIScreenMode *best = nil;
-    // A screen already set up (the menu moving into a match) keeps its mode: 720 or 1080 is chosen when a TV connects, not mid-session.
+    // A screen already set up (the menu moving into a match) keeps its mode.
     if (screen == sportsTVScreen && screen.currentMode.size.height <= 1080) return;
-    const CGFloat maxH = sportsTVMaxLines, maxW = maxH * 16 / 9;
+    const CGFloat maxH = 1080, maxW = maxH * 16 / 9;
     for (UIScreenMode *mode in screen.availableModes) {
         CGSize size = mode.size;
         if (size.width > maxW || size.height > maxH) continue;
         if (!best || size.width * size.height > best.size.width * best.size.height) best = mode;
     }
-    if (!best && maxH < 1080) { sportsTVMaxLines = 1080; SportsCapExternalMode(screen); return; }   // no 720 mode: 1080 as before
     if (!best || [screen.currentMode isEqual:best]) return;
     NSLog(@"[SportsDisplay] external mode %@ -> %@", NSStringFromCGSize(screen.currentMode.size), NSStringFromCGSize(best.size));
     screen.currentMode = best;
@@ -134,9 +131,6 @@ extern "C" void SportsRegisterPointCapture();
 extern "C" id SportsMakePointRenderDelegate(id existing);
 @implementation SportsUnityAppController
 - (void)preStartUnity { [super preStartUnity]; SportsRegisterPointCapture(); SportsRegisterTVLink(); }
-// Counted, so a switch to the TV's clock can check that the TV's link really ticks (see SportsTVLinkClock).
-static std::atomic<unsigned> sportsLoopTicks{0};
-- (void)repaintDisplayLink { sportsLoopTicks++; [super repaintDisplayLink]; }
 - (void)shouldAttachRenderDelegate {
     [super shouldAttachRenderDelegate];
     self.renderDelegate=SportsMakePointRenderDelegate(self.renderDelegate);
@@ -180,27 +174,5 @@ static std::atomic<unsigned> sportsLoopTicks{0};
         }];
 }
 @end
-
-// TVLink.cs: pace the game loop by the TV's own refresh (1) or the phone's (0). Frames then go out exactly when the TV's screen takes
-// them, instead of on the phone's clock, which drifts against the TV's and makes it show a frame twice now and then. If the TV's link
-// does not tick within half a second (an AirPlay screen whose link never fires would freeze the game), the phone's clock comes back
-// and the log says so. Returns 1 when the clock is (now) the one asked for, 0 when there is nothing to switch.
-extern "C" int SportsTVLinkClock(int tv) {
-    SportsUnityAppController *controller = (SportsUnityAppController*)GetAppController();
-    if (![controller respondsToSelector:@selector(sportsDriveLoopFromScreen:)]) return 0;
-    UIScreen *screen = sportsTVScreen;
-    if (tv && !screen) return 0;
-    if ((tv != 0) == (sportsTVClockOn != 0)) return 1;
-    sportsTVClockOn = tv;
-    [controller sportsDriveLoopFromScreen:tv ? screen : nil];
-    if (!tv) return 1;
-    unsigned before = sportsLoopTicks.load();
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (!sportsTVClockOn || sportsLoopTicks.load() - before >= 10) return;
-        NSLog(@"[TVLink] the TV's clock ticked %u times in 0.5 s: back to the phone's", sportsLoopTicks.load() - before);
-        sportsTVClockOn = 0; [controller sportsDriveLoopFromScreen:nil];
-    });
-    return 1;
-}
 
 IMPL_APP_CONTROLLER_SUBCLASS(SportsUnityAppController)

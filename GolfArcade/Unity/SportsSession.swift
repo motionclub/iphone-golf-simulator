@@ -40,38 +40,16 @@ final class SportsSession {
     var sound = (UserDefaults.standard.object(forKey:"range.soundEnabled") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(sound,forKey:"range.soundEnabled") }
     }
-    /// Render at 120fps on ProMotion phones. Off by default: 60 is the guaranteed target,
-    /// 120 is smoother where the phone can hold it.
-    /// Settings → Display → Phone frame rate, for games drawn on the phone's own screen (a TV is always 1080p at 60): "auto" (the
-    /// default: 120 on a ProMotion phone with an A17 Pro or newer, 60 on the rest), "60" or "120". (11-22: replaces the old "120 fps on
-    /// the phone" switch, which was off by default; a phone that had it on keeps 120.)
-    var phoneFrameRate = (UserDefaults.standard.string(forKey:"sports.phoneFrameRate"))
-        ?? ((UserDefaults.standard.object(forKey:"sports.highFrameRate") as? Bool) == true ? "120" : "auto") {
-        didSet { UserDefaults.standard.set(phoneFrameRate,forKey:"sports.phoneFrameRate") }
-    }
-    /// Settings → Display → Picture: "smooth" (the default: the frame rate comes first, effects step down to hold it) or "sharp" (every
-    /// effect and the panel's full resolution on the phone; older phones may drop frames). Unity TennisQuality.Sharp.
-    var picture = UserDefaults.standard.string(forKey:"sports.picture") ?? "smooth" {
-        didSet { UserDefaults.standard.set(picture,forKey:"sports.picture") }
-    }
-    /// The phone's own screen: 120 or 60 (Unity keeps it only if the panel reaches 120, and drops to 60 if the phone cannot hold it).
-    var phoneFps: Int {
-        let panel = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.session.role == .windowApplication }?.screen.maximumFramesPerSecond ?? 60
-        if panel < 120 || ProcessInfo.processInfo.isLowPowerModeEnabled { return 60 }
-        switch phoneFrameRate {
-        case "60": return 60
-        case "120": return 120
-        default: return Self.chipGeneration >= 16 ? 120 : 60
+    /// Settings → Display → Quality: "auto" (the phone-model table: GraphicsSettings.autoQuality) until the player picks a preset, then
+    /// theirs. Sent with every menu and match load; a change goes to the running menu at once (HubSession.sendGraphics). Always 60 fps.
+    var graphicsQuality = GraphicsSettings.storedChoice() {
+        didSet {
+            GraphicsSettings.store(graphicsQuality)
+            if graphicsQuality != oldValue { HubSession.shared.sendGraphics(); sendGraphics() }
         }
     }
-    /// The hardware model's generation ("iPhone16,1" → 16: A17 Pro and newer are 16+), as Unity's TennisQuality.ForModel reads it; 0 off a phone.
-    static let chipGeneration: Int = {
-        var info = utsname(); uname(&info)
-        let model = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        guard model.hasPrefix("iPhone"), let comma = model.firstIndex(of: ",") else { return 0 }
-        return Int(model[model.index(model.startIndex, offsetBy: 6)..<comma]) ?? 0
-    }()
+    /// The preset the game uses now ("low" … "ultra").
+    var graphicsPreset: GraphicsQuality { GraphicsSettings.resolved(choice: graphicsQuality) }
     /// A match is on with no other phone in it: the app's background checks (Game Center inbox, iCloud, friends) slow down or wait.
     var soloMatchActive: Bool { active && multiplayerMatchID == nil }
     var tennisCamera = UserDefaults.standard.string(forKey: "sports.tennisCamera") ?? "chase" {
@@ -167,18 +145,6 @@ final class SportsSession {
     /// (SteeringFilter.peakConfirm, read when the next match or court direction starts).
     var swingPrediction = (UserDefaults.standard.object(forKey:"sports.swingPrediction") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(swingPrediction,forKey:"sports.swingPrediction") }
-    }
-    /// Settings → Controls → 120 Hz swing input (off unless turned on, 11-22): on a TV the match loop reads the swing at 120 Hz while the
-    /// TV is still drawn at 60 (Unity InputRate). It runs the whole game twice per TV frame, and any pass over 8.3 ms gave the TV a late
-    /// frame: off by default so every TV gets a steady 60.
-    var fastInput = (UserDefaults.standard.object(forKey:"sports.fastInput") as? Bool) ?? false {
-        didSet { UserDefaults.standard.set(fastInput,forKey:"sports.fastInput") }
-    }
-    /// 120 only when it is on, this phone's panel reaches 120 (ProMotion) and Low Power Mode (which caps it at 60) is off.
-    private var inputHz: Int {
-        let panel = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.session.role == .windowApplication }?.screen.maximumFramesPerSecond ?? 60
-        return fastInput && panel >= 120 && !ProcessInfo.processInfo.isLowPowerModeEnabled ? 120 : 60
     }
     /// How hard hits land in the hand, 0.55 soft .. 1 full (RacketFeel.strengths).
     var hapticStrength = (UserDefaults.standard.object(forKey:"arcade.hapticStrength") as? Double) ?? 1 {
@@ -851,7 +817,7 @@ final class SportsSession {
             matchEmotes = EmoteCatalog.normalized(local.loadout?.emotes)
         }
         motion.setAimProfile(storedAimProfile())
-        pending=["holeFlyover":holeFlyover,"intros":consumePresentationIntroCut(),"bigMoments":presentationBigMoments,"presentationConstrained":reduceMotion || ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical,"version":1,"session":sessionID,"action":"start","sport":sport,"playerID":p.id.uuidString,"playerName":p.name,"female":p.standardFemale,"skin":p.standardSkin,"left":p.handedness == .left,"sound":sound && !(multiplayerControllerOnly && !phonePlay && (sport == "tennis" || !displayConnected)),"phonePlay":phonePlay,"castScreen":castOnPhone,"castController":multiplayerCasting && !castScreen,"haptics":haptics,"touch":preview,"token":Int(sessionToken),"fps":phoneFps,"picture":picture,"inputHz":inputHz,"bench":SportsSession.benchmark,"difficulty":tennisDifficulty,"venue":sport == "tennis" ? tennisVenue : sport == "bowling" ? bowlingVenue : "resort",
+        pending=["holeFlyover":holeFlyover,"intros":consumePresentationIntroCut(),"bigMoments":presentationBigMoments,"presentationConstrained":reduceMotion || ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical,"version":1,"session":sessionID,"action":"start","sport":sport,"playerID":p.id.uuidString,"playerName":p.name,"female":p.standardFemale,"skin":p.standardSkin,"left":p.handedness == .left,"sound":sound && !(multiplayerControllerOnly && !phonePlay && (sport == "tennis" || !displayConnected)),"phonePlay":phonePlay,"castScreen":castOnPhone,"castController":multiplayerCasting && !castScreen,"haptics":haptics,"touch":preview,"token":Int(sessionToken),"fps":GraphicsSettings.fps,"quality":graphicsPreset.rawValue,"bench":SportsSession.benchmark,"difficulty":tennisDifficulty,"venue":sport == "tennis" ? tennisVenue : sport == "bowling" ? bowlingVenue : "resort",
                  "shirt":p.outfitHex("shirt") ?? "","shorts":p.outfitHex("shorts") ?? "","accent":p.outfitHex("accent") ?? "","racket":p.outfitHex("racket") ?? "",
                  "skinHex":p.skinHex,"hairHex":p.hairHex,
                  "tips":false,"overscan":overscan,"tennisCamera":tennisCamera,
@@ -881,7 +847,8 @@ final class SportsSession {
                 guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
                 return args[index + 1]
             }
-            if let fps = value("--visual-fps").flatMap(Int.init), [60, 120].contains(fps) { pending?["fps"] = fps }
+            // (11-30: always 60; `--visual-quality low|medium|high|ultra` benches one Graphics preset)
+            if let quality = value("--visual-quality"), GraphicsQuality(rawValue: quality) != nil { pending?["quality"] = quality }
             if let venue = value("--visual-venue"), ["resort", "skyscraper", "volcano"].contains(venue) { pending?["venue"] = venue }
             if sport == "golf", let course = value("--visual-course"), GolfCourseChoice.allCases.map(\.rawValue).contains(course) { pending?["course"] = course }
             if args.contains("--visual-female") { pending?["female"] = true }
@@ -960,6 +927,11 @@ final class SportsSession {
         if sport != "tennis" { command("postGameTV", value: SportsDisplays.shared.showsTVOverlay ? 1 : 0) }
     }
 
+    /// Settings → Display → Quality changed with a match loaded (Unity applies it at once; NativeSportsSession "graphics").
+    func sendGraphics() {
+        guard active else { return }
+        sendJSON(["version":1,"session":sessionID,"action":"graphics","quality":graphicsPreset.rawValue])
+    }
     func command(_ action:String, value:Double=0, value2:Double=0) {
         guard active else { return }
         NSLog("[SportsSession] command=%@ value=%.2f",action,value)
@@ -1783,7 +1755,7 @@ final class SportsSession {
     /// Analytics: the player's settings, once a session.
     func analyticsSettings() -> [String: String] {
         let p = players.indices.contains(playerIndex) ? players[playerIndex] : nil
-        return ["sound": String(sound), "haptics": String(haptics), "high_frame_rate": String(phoneFrameRate == "120"), "frame_rate": phoneFrameRate,
+        return ["sound": String(sound), "haptics": String(haptics), "frame_rate": String(GraphicsSettings.fps), "graphics_quality": graphicsQuality == GraphicsSettings.auto ? "auto_\(graphicsPreset.rawValue)" : graphicsPreset.rawValue,
                 "left_handed": String(p?.handedness == .left), "tv_connected": String(displayConnected), "reduce_motion": String(reduceMotion)]
     }
     /// Back from the background in a loaded match: play time counts again from now.
@@ -2045,8 +2017,6 @@ final class SportsSession {
             case "emoteResult": emoteNotice = event["message"] as? String ?? ""
             case "tvLink": TVLinkMonitor.shared.receive(event["message"] as? String ?? "")
             // 11-26: the frame-rate ladder (never under 30 fps or 720 lines)
-            case "perfStep": SportsDiagnostics.write("perf step \(event["message"] as? String ?? "")")
-            case "perfFloor": SportsDiagnostics.write("perf FLOOR \(event["message"] as? String ?? "")")
             case "introSkip":
                 let fields = (event["message"] as? String ?? "").split(separator: "|").compactMap { Int($0) }
                 let skip = fields.count == 3 ? IntroSkip(voted: fields[0], needed: fields[1], mine: fields[2] == 1) : nil

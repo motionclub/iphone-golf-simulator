@@ -8,13 +8,10 @@ namespace GolfArcade.Game
     /// the panel refreshes that fast; asking a 60Hz panel for 120 just burns battery.
     public static class FrameRate
     {
-        public static int Target(int requested, double panelHz) =>
-            requested >= 120 && panelHz >= 100 ? 120 : 60;
-
         /// FRAME_RATE_60B: the floor every scene starts from. A phone's default (`targetFrameRate` -1) is 30 fps, and only
         /// the scenes the app loads through NativeSportsSession (and Golf's Awake) asked for 60, so anything drawn before or
         /// outside them (the first frames, a scene opened another way) ran at 30. Every scene load lifts a target under 60 to 60;
-        /// higher targets (the optional 120 Hz loop) are left alone. vSync stays off: the target, not the panel, paces the game.
+        /// higher targets are left alone (11-30: none are set any more). vSync stays off: the target, not the panel, paces the game.
         public const int Floor = 60;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Hold()
@@ -26,9 +23,7 @@ namespace GolfArcade.Game
         static void Lifted(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode) => Lift();
         public static void Lift()
         {
-            // (11-26: a phone the ladder put on its steady 30 stays there; never under 30)
-            int floor = GolfArcade.Tennis.TennisQuality.Thirty ? PhoneClass.MinFps : Floor;
-            if (Application.targetFrameRate < floor) Application.targetFrameRate = floor;
+            if (Application.targetFrameRate < Floor) Application.targetFrameRate = Floor;
             QualitySettings.vSyncCount = 0;
         }
     }

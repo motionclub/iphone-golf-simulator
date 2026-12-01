@@ -11,7 +11,7 @@ namespace GolfArcade.Bowling
     public sealed class BowlingLaneMirror : MonoBehaviour
     {
         public static bool Enabled = true;
-        /// The mirror's size, as a fraction of the main camera's: 2 (half), or 4 once the frame governor needed the time (TennisQuality.StepDown;
+        /// The mirror's size, as a fraction of the main camera's: 2 (half), or 4 at the Low Graphics preset (GameGraphics.Apply;
         /// it was drawn every frame at half size whatever the phone could hold).
         public static int Divisor = 2;
         public static bool Running => active && Enabled;

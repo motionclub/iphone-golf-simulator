@@ -76,7 +76,6 @@ namespace GolfArcade.EnvironmentArt
         void Install(Transform parent, bool golf)
         {
             registered=true;activeInstances++;
-            gameObject.AddComponent<LuminousCoastFrameBudget>();
             if (!golf) {
                 foreach (var r in parent.GetComponentsInChildren<MeshRenderer>())
                     if (r.sharedMaterial && r.sharedMaterial.shader.name=="GolfArcade/TennisHorizon2") r.enabled=false;

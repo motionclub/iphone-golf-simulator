@@ -2,24 +2,6 @@ using UnityEngine;
 
 namespace GolfArcade.Tennis
 {
-    /// Holds the frame rate when a phone cannot (tennis and bowling; golf's Luminous Coast has its own, the same logic: FramePace). If
-    /// frames run late -- a slower phone, or one that has heated up -- a ProMotion phone at 120 drops to 60 first, then rendering quality
-    /// steps down one notch at a time. It never steps back up within a session: oscillating between two levels would itself read as a hitch.
-    public sealed class TennisFrameGovernor : MonoBehaviour
-    {
-        /// Seconds of grace after loading and after each change, when frame times are not representative.
-        public const float Settle = 4f;
-        readonly GolfArcade.Game.FrameWindow window = new GolfArcade.Game.FrameWindow(Settle);
-        readonly GolfArcade.Game.PacePolicy policy = new GolfArcade.Game.PacePolicy();
-        float calm; int inputRate = -1;
-
-        void Update()
-        {
-            if (Application.isEditor || GolfArcade.EnvironmentArt.LuminousCoastPilot.Active) return;
-            GolfArcade.Game.FramePace.Govern(this, window, policy, ref calm, ref inputRate, "governor");
-        }
-    }
-
     /// First use of a shader or particle material compiles its pipeline state, which on
     /// Metal is a visible hitch -- traditionally on the first serve or the first contact.
     /// This renders everything that will appear during play once, into an offscreen target

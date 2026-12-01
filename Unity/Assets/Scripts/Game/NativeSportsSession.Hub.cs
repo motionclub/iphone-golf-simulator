@@ -38,7 +38,7 @@ namespace GolfArcade.Game
         string menuSession; int menuToken; double lastMenuSample = -1; string menuReturn;
         /// True while the phone is driving the menu.
         public static bool HubActive { get; private set; }
-        /// The menu is up and settled (not loading, no match loading behind it): its governor judges it (FramePace, MenuFrameGovernor).
+        /// The menu is up and settled (not loading, no match loading behind it).
         public static bool MenuUp => live && HubActive && Active && live.hubMode && !live.loading && !live.behindPlaza;
         public HubWorld Hub => hub;
 
@@ -64,13 +64,11 @@ namespace GolfArcade.Game
             Left = m.left; Touch = true; touch = true;
             AudioListener.volume = MuteWhenAutomated.Volume(m.sound); Haptics.Enabled = m.haptics; Haptics.Warm();
             Time.timeScale = 1;
-            InputRate.Stop(); OnTV = m.external;
-            // 11-26: the menu's own ladder (its remembered steps on this screen), and its governor
-            FramePace.NewSession(); GolfArcade.Tennis.TennisQuality.BeginMenu(m.external);
-            if (!GetComponent<MenuFrameGovernor>()) gameObject.AddComponent<MenuFrameGovernor>();
-            Application.targetFrameRate = m.external ? TVLink.TargetFps : GolfArcade.Tennis.TennisQuality.CapFps(FrameRate.Target(m.fps, Screen.currentResolution.refreshRateRatio.value));
-            QualitySettings.vSyncCount = 0;
-            GolfArcade.Tennis.TennisQuality.FitScreen(m.external);
+            OnTV = m.external;
+            // 11-30: the Graphics preset the app sent (Settings → Graphics), at 60 fps; fixed until the player changes it
+            GameGraphics.Set(m.quality);
+            GameGraphics.Apply(m.external);
+            Debug.Log("[Graphics] menu: " + GameGraphics.Describe(m.external));
             // What the plaza used to inherit from GolfGame.Awake while Golf was the build's first scene (Boot.unity is now): the screen
             // never sleeps in the menu, and Unity keeps running behind the phone's own screens. (Its shadows are MenuLight.Lighting's.)
             Screen.sleepTimeout = SleepTimeout.NeverSleep; Application.runInBackground = true;
@@ -300,9 +298,7 @@ namespace GolfArcade.Game
         {
             if (!hub || loading) return;
             OnTV = tv; HubWorld.PhoneOnly = !tv;
-            FramePace.NewSession(); GolfArcade.Tennis.TennisQuality.BeginMenu(tv);   // (the other screen's remembered steps)
-            Application.targetFrameRate = tv ? TVLink.TargetFps : GolfArcade.Tennis.TennisQuality.CapFps(FrameRate.Target(60, Screen.currentResolution.refreshRateRatio.value));
-            GolfArcade.Tennis.TennisQuality.FitScreen(tv);
+            GameGraphics.Apply(tv);   // (the same preset on the other screen)
             FollowTheApp();
             if (hub.Camera) { hub.Camera.rect = new Rect(0, 0, 1, 1); hub.Camera.ResetAspect(); }
             if (tv && hub.Hud) hub.Hud.LeavePhone();

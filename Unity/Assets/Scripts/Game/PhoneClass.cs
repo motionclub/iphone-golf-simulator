@@ -7,9 +7,8 @@ namespace GolfArcade.Game
     /// allowing anything under 30 fps. we can degrade quality to the worst at 720p, nothing worse than that").
     ///
     /// From the hardware model identifier (`SystemInfo.deviceModel`, "iPhone14,5"), which no setting changes. The GPU share is the chip's
-    /// 3DMark Wild Life Extreme score against the A19 Pro's (6,300), A13/A14 scaled from Geekbench Metal (work/device-spec-1126). It only
-    /// chooses where a phone starts the first time it plays a sport; from then on the frame governor's own measurements (FramePace) and
-    /// what this phone needed before (TennisQuality's memory) decide.
+    /// 3DMark Wild Life Extreme score against the A19 Pro's (6,300), A13/A14 scaled from Geekbench Metal (work/device-spec-1126). Since
+    /// 11-30 it only picks the Graphics preset on first load (GameGraphics.AutoFor; the app's GraphicsSettings.swift has the same table).
     /// Launch with `-sportsPhoneClass A14` (any Chip name) to make this phone start like another one.
     public enum Chip { Unknown, A12OrOlder, A13, A14, A15Small, A15, A16, A17Pro, A18Small, A18, A18Pro, A19, A19ProSmall, A19Pro, Newer }
 
@@ -20,10 +19,6 @@ namespace GolfArcade.Game
 #else
         static string SportsLaunchString(string key) => "";
 #endif
-        /// The lines a phone's own screen or a TV is never drawn below (Adnan, 11-26: "the worst at 720p, nothing worse than that").
-        public const int MinLines = 720;
-        /// Nor is anything ever slower than this.
-        public const int MinFps = 30;
 
         static Chip? current;
         public static Chip Current => current ??= Resolve();
@@ -74,17 +69,5 @@ namespace GolfArcade.Game
         /// The rendering tier (TennisQuality.Settings): the full effects only where the GPU has the room for them.
         public static GolfArcade.Tennis.TennisQuality.Tier Tier(Chip chip) => GpuShare(chip) >= .7f ? GolfArcade.Tennis.TennisQuality.Tier.High
             : GpuShare(chip) >= .5f ? GolfArcade.Tennis.TennisQuality.Tier.Standard : GolfArcade.Tennis.TennisQuality.Tier.Low;
-
-        /// The lines a phone draws the first time it plays a sport, before it has measured itself: on the phone's own screen (at most the
-        /// 1080 it always had) and as the TV link's floor on a TV. The measured iPhone 17 Pro Max needs nearly all of a 60 fps frame for
-        /// bowling at 1080, so a chip with half its GPU starts with roughly half the pixels (pixels cost about what they shade).
-        public static int StartLines(Chip chip)
-        {
-            float share = GpuShare(chip);
-            if (share >= .7f) return 1080;
-            if (share >= .5f) return 900;
-            if (share >= .37f) return 810;
-            return MinLines;
-        }
     }
 }

@@ -18,8 +18,8 @@ namespace GolfArcade.Game
         [Serializable] public partial class Message {
             public int version; public string session, action, sport, playerID, playerName,reason;
             public bool female,left,sound=true,haptics=true,touch,external,bench; public int skin=2,token,fps=60,inputHz=60; public float value,value2,difficulty=-1;
-            /// Settings → Picture: "smooth" (the default: the frame rate first) or "sharp" (TennisQuality.Sharp).
-            public string picture;
+            /// Settings → Graphics → Quality: "low", "medium", "high", "ultra", or "" / "auto" (the phone-model table: GameGraphics.AutoFor).
+            public string quality;
             // Tennis menu choice: "campaign" or "training", and the campaign round's opponent.
             public string mode,opponent,opponentName,round; public int ultimate;
             // The match format (sets to win, games per set) and the coach's changeover lines, "|"-separated.
@@ -76,11 +76,11 @@ namespace GolfArcade.Game
         /// ignored and its clock still, until that player is back. Apart from this phone's own pause (`selfPaused`).
         public static bool PartyHold { get; private set; }
         bool selfPaused = true;
-        /// The match is drawn on a TV (or Mac) over AirPlay or a cable, not on the phone's own screen: always 1080p at 60 (FramePace judges its
-        /// late frames apart: a late TV frame may be AirPlay's).
+        /// The match is drawn on a TV (or Mac) over AirPlay or a cable, not on the phone's own screen: always 60 at the Graphics preset's
+        /// size (GameGraphics, TVLink).
         public static bool OnTV { get; private set; }
         static NativeSportsSession live;
-        /// A sport's match is up and drawn (not loading, not the menu): the only time the frame governors judge (FramePace).
+        /// A sport's match is up and drawn (not loading, not the menu).
         public static bool InMatch => live && live.Ready && Active && !live.hubMode && !live.loading;
         /// True while input comes from on-screen controls rather than phone motion. Serving
         /// cannot demand a raised-arm gesture from a player who is tapping a button.
@@ -136,12 +136,9 @@ namespace GolfArcade.Game
         {
             live=this;
             Emit("boot","");
-            TVLink.OnReport = line => Emit("tvLink", line);   // TVLinkMonitor.swift: the log, and a tip when the TV is the trouble
-            // 11-26: the frame-rate ladder (30 fps and 720 lines at the very least) in the app's diagnostics log
-            FramePace.OnStep = line => Emit("perfStep", line);
-            FramePace.OnFloor = line => Emit("perfFloor", line);
+            TVLink.OnReport = line => Emit("tvLink", line);   // TVLinkMonitor.swift: the app's log
             LoadTest.Install(gameObject);
-            Debug.Log($"[PhoneClass] {PhoneClass.Model} = {PhoneClass.Current} (GPU {PhoneClass.GpuShare(PhoneClass.Current):0.00} of an A19 Pro), tier {PhoneClass.Tier(PhoneClass.Current)}, starts at {PhoneClass.StartLines(PhoneClass.Current)} lines");
+            Debug.Log($"[PhoneClass] {PhoneClass.Model} = {PhoneClass.Current} (GPU {PhoneClass.GpuShare(PhoneClass.Current):0.00} of an A19 Pro), auto preset {GameGraphics.AutoFor(PhoneClass.Current)}");
             PresentationPolicy.Trace += PresentationTrace;
             TennisGame.RecordingPointStarted+=SportsRecorderBeginPoint;
             TennisGame.RecordingPointEnded+=SportsRecorderEndPoint;
@@ -243,7 +240,7 @@ namespace GolfArcade.Game
                 switch(m.action) {
                     case "pause": SetPaused(true,m.reason); break;
                     case "resume": SetPaused(false); break;
-                    case "end": EndHandheld(); InputRate.Stop(); PresentationStinger.Stop(); SportsMultiplayer.Shutdown(); SportsRecorderStop(); StopAllCoroutines(); loading=false; Ready=false; PartyHold=false; SetPaused(true); Emit("exit",tennis ? $"Rally hits: {tennis.Hits}" : "Golf session ended"); Active=false; Left=false; break;
+                    case "end": EndHandheld(); PresentationStinger.Stop(); SportsMultiplayer.Shutdown(); SportsRecorderStop(); StopAllCoroutines(); loading=false; Ready=false; PartyHold=false; SetPaused(true); Emit("exit",tennis ? $"Rally hits: {tennis.Hits}" : "Golf session ended"); Active=false; Left=false; break;
                     case "recordPoints": if(tennis) SportsRecorderEnable(m.value>0); break;
                     case "savePoint": if(tennis) SportsRecorderSave(); break;
                     case "ultimateSelect": break; // Ignore commands from older controllers.
@@ -268,8 +265,8 @@ namespace GolfArcade.Game
                     case "golfContinue": if(golf && !paused) golf.NativeContinue(); break;
                     case "club": if(golf && !paused && m.value!=0 && !float.IsNaN(m.value) && !float.IsInfinity(m.value)) golf.NativeClub(m.value<0?-1:1); break;
                     case "sound": AudioListener.volume=MuteWhenAutomated.Volume(m.value>0); break;
-                    // TVLinkMonitor.swift's network check: the TV's Wi-Fi keeps dropping out (1) or is steady (0)
-                    case "tvNetwork": TVLink.SetNetwork(m.value>0 || m.mode=="unstable"); break;
+                    // Settings → Graphics changed (the player's own choice: applied at once, on whichever screen the game is on)
+                    case "graphics": SetGraphics(m.quality); break;
                     case "haptics": Haptics.Enabled=m.value>0; Haptics.Release(); Haptics.Warm(); break;
                     case "display": if(!loading) { if(m.value>.5f) LeaveHandheld(); StartCoroutine(Present(true,"displayReady")); } break;   // value 1: a handheld game moving to a TV that arrived mid-game (11-24)
                     // Test harnesses draw a backswing on the TV with this; the app no longer sends it (no touch play).
@@ -304,10 +301,7 @@ namespace GolfArcade.Game
             return !float.IsNaN(length) && !float.IsInfinity(length) && length > .5f
                 ? System.Numerics.Quaternion.Normalize(q) : null;
         }
-        /// The match's requested input rate, kept for the display (re)attach that starts it.
-        int lastInputHz=60;
         IEnumerator Load(Message m) {
-            lastInputHz=m.inputHz;
             loading=true; Ready=false; Active=true; sharedLag=-1; learnedLagSent=-1; multiplayerSession=!string.IsNullOrEmpty(m.network); session=m.session; token=m.token; Left=m.left;Touch=m.touch; lastSwing=0; lastSwingStart=0; lastSwingAbort=0; lastSample=-1; target=0; steeringTracked=false;
             onsetStrength=default; provenOnset=0;
             touch=m.touch;
@@ -323,28 +317,24 @@ namespace GolfArcade.Game
             });
             AudioListener.volume=MuteWhenAutomated.Volume(m.sound); Haptics.Enabled=m.haptics; Haptics.Warm();   // automated runs stay silent
             PartyHold=false; Time.timeScale=1;
-            // 60 everywhere; 120 only when asked for and the panel can actually show it.
-            // A TV runs at 60: rendering faster only adds frames AirPlay has to drop, and a
-            // steady 60 is what keeps its delay steady.
-            InputRate.Stop(); InputRate.NewMatch(); OnTV=m.external;
+            OnTV=m.external;
             if(lowMemoryPending) UnloadUnused();
-            // A TV is 1080p at 60, always (the plugin caps the screen mode; ConfigureDisplay the drawing size). The phone's own screen follows
-            // the phone (Settings → Phone frame rate: Auto is 120 on ProMotion phones with an A17 Pro or newer, else 60), and a sport this
-            // phone could not hold at 120 starts at 60 for a few launches (PhoneRate).
-            int rate=m.external ? TVLink.TargetFps : PhoneRate.Choose(m.sport,m.fps,Screen.currentResolution.refreshRateRatio.value);
+            // 11-30: 60 fps on every screen, and the Graphics preset the app sent (auto-picked from the phone's model the first time, or the
+            // player's own): applied here, under the loading cover, and never changed by the game while it is up.
+            GameGraphics.Set(m.quality);
+            int rate=GameGraphics.Fps;
             Application.targetFrameRate=rate;
             QualitySettings.vSyncCount=0;
             PresentationPolicy.HoleFlyover=m.holeFlyover;
             PresentationPolicy.Configure(m.intros,m.presentationConstrained,m.bigMoments,!string.IsNullOrEmpty(m.network));
-            TennisQuality.Sharp=m.picture=="sharp";
-            FramePace.NewSession();
-            TennisQuality.Apply(m.sport,m.external);   // (the tier, then the steps this phone needed in this sport and on this screen before)
+            GameGraphics.Apply(m.external);
+            Debug.Log("[Graphics] "+m.sport+": "+GameGraphics.Describe(m.external));
             PresentationPolicy.Constrained |= TennisQuality.Current==TennisQuality.Tier.Low;
             // (a multiplayer golf phone without the TV draws only the upright controller sheet)
             // (bowling with no TV plays on the phone held upright: the lane runs up the screen under the controls)
             // (handheld golf: upright too, the game above the app's control deck)
             ConfigureHandheld(m);
-            TennisQuality.FitScreen(m.external);   // (on the phone's own screen the 3D is drawn 1080 lines across, not the panel's 1179–1320)
+            TennisQuality.FitScreen(m.external);   // (on the phone's own screen the 3D is drawn at the preset's lines, not the panel's 1179–1320)
             if(castScreen) CastScreenOrientation();
             // 11-25 (crash: UIKit's "no common orientation" when the TV came or went): Unity's view accepts upright and sideways and the
             // app's window decides (SportsAppDelegate's mask), so the two can never disagree mid-change
@@ -369,7 +359,7 @@ namespace GolfArcade.Game
                 yield return null;
             }
             Emit("loadProgress","1"); Emit("sceneReady","Scene loaded");
-            Application.targetFrameRate=rate;   // (golf's Awake sets 60 for the stand-alone build: the phone's own rate wins here)
+            Application.targetFrameRate=rate;   // (60: whatever a scene's Awake asked for)
             tennis=FindFirstObjectByType<TennisGame>(); golf=FindFirstObjectByType<GolfGame>(); bowling=FindFirstObjectByType<GolfArcade.Bowling.BowlingGame>();
             float deadline=Time.realtimeSinceStartup+15;
             while(m.sport=="tennis" && tennis && !tennis.Initialized && Time.realtimeSinceStartup<deadline) yield return null;
@@ -468,10 +458,6 @@ namespace GolfArcade.Game
             while(!frameRendered && Time.realtimeSinceStartup<deadline) yield return null;
             if(!frameRendered) { Emit("error","Gameplay camera did not render a frame. Return to the menu and retry."); yield break; }
             Ready=true; Emit(eventType,"Gameplay camera rendered");
-            // The match is up and the scene has set its own frame rate: tennis swing input goes to 120 Hz now if asked (InputRate).
-            // Golf stays on the plain 60 Hz loop: it runs every queued motion sample through the swing whatever the loop rate, and
-            // its heavier TV frame, drawn every other 120 Hz loop, stuttered whenever one missed its 8.3 ms slot.
-            if(tennis) InputRate.Begin(gameObject,external,lastInputHz); else InputRate.Stop();
             // A tennis phone with no TV of its own is only a controller: it needs the match state, not the picture, so once the first
             // frame has proved the scene loaded it stops drawing (the phone is also tracking motion and running the camera).
             if(SportsMultiplayer.Active && SportsMultiplayer.Instance.Configuration.sport=="tennis"
@@ -489,7 +475,6 @@ namespace GolfArcade.Game
         bool ConfigureDisplay(bool external) {
             // The scene's UIScreen can appear after Unity's initial display cache was built.
             // Native code registers and activates that exact screen and returns its cache index.
-            if(external) TVLink.BeforePrepare();   // a TV that needed 720 lines last time streams 720 (the plugin picks the screen mode)
             int index=external ? SportsPrepareExternalDisplay() : 0;
             if(index<0 || Display.displays.Length<=index || !gameplayCamera) return false;
             foreach(var camera in FindObjectsByType<Camera>(FindObjectsSortMode.None)) {
@@ -498,8 +483,7 @@ namespace GolfArcade.Game
                 camera.enabled=camera==gameplayCamera;
             }
             if(external) {
-                // 1080p at most goes over AirPlay (the plugin caps the screen mode) and no more is drawn; TVLink then keeps the picture at
-                // what this TV takes (its drawing size and, as the last resort, 30 fps).
+                // 1080p at most goes over AirPlay (the plugin caps the screen mode); TVLink draws the Graphics preset's size at 60.
                 var d=Display.displays[index];
                 TVLink.Attach(index);
                 Debug.Log($"[SportsDisplay] external system {d.systemWidth}x{d.systemHeight} rendering {d.renderingWidth}x{d.renderingHeight}");
@@ -524,6 +508,12 @@ namespace GolfArcade.Game
                 if(!canvas.GetComponent<GolfArcade.UI.PhoneScreenOnly>()) canvas.enabled=false;
             Debug.Log($"[SportsDisplay] Gameplay cameras routed to display {index}, active={Display.displays[index].active}");
             return true;
+        }
+        /// The player changed Settings → Graphics: the new preset on the screen the game is on now (TV: its drawing size too).
+        void SetGraphics(string quality) {
+            GameGraphics.Set(quality);
+            GameGraphics.Apply(OnTV);
+            Debug.Log("[Graphics] changed: "+GameGraphics.Describe(OnTV));
         }
         void SetPaused(bool value,string reason=null) { selfPaused=value; ApplyPause(reason); }
         void ApplyPause(string reason=null) {

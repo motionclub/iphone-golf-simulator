@@ -41,12 +41,11 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_motionparty._tcp</string>
-		<string>_airplay._tcp</string>
 	</array>
 	<key>NSGKFriendListUsageDescription</key>
 	<string>MotionSports shows which of your Game Center friends are online, so you can invite them to play.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>MotionSports finds and joins your friends’ games nearby, and checks the connection to your TV.</string>
+	<string>MotionSports finds and joins your friends’ games nearby.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -818,7 +818,7 @@ final class HubSession {
         var message = lookFields(p)
         message.merge(["version": 1, "session": sessionID, "action": "start", "sport": "hub", "token": Int(token),
                        "sound": session.sound, "haptics": session.haptics, "touch": true, "external": !onPhone, "phoneOnly": onPhone,
-                       "fps": 60, "left": p.handedness == .left, "emotes": p.equippedEmotes]) { _, new in new }
+                       "fps": GraphicsSettings.fps, "quality": session.graphicsPreset.rawValue, "left": p.handedness == .left, "emotes": p.equippedEmotes]) { _, new in new }
         if let returnBay, !onPhone { message["bay"] = returnBay }
         lastStartSent = Date()
         message["menu"] = true; message["leader"] = menuLeader; message["soloLocked"] = soloLocked; message["playerName"] = p.name
@@ -827,8 +827,11 @@ final class HubSession {
         sendJSON(message)
     }
 
-    /// TVLinkMonitor's network check, for the menu's TV picture (a match gets it through SportsSession.command).
-    func sendTVNetwork(unstable: Bool) { command("tvNetwork", mode: unstable ? "unstable" : "steady") }
+    /// Settings → Display → Quality changed: the running menu applies the new preset at once (Unity GameGraphics).
+    func sendGraphics() {
+        guard phase == .live, foreground else { return }
+        sendJSON(["version": 1, "session": sessionID, "action": "graphics", "quality": session.graphicsPreset.rawValue])
+    }
     private func command(_ action: String, mode: String? = nil, remote: String? = nil) {
         guard phase == .live, foreground else { return }
         var message: [String: Any] = ["version": 1, "session": sessionID, "action": action]
@@ -1554,8 +1557,6 @@ final class HubSession {
         case "hubPose": lastPose = message; sendPresence()
         case "emoteResult": notice = message
         case "tvLink": TVLinkMonitor.shared.receive(message)
-        case "perfStep": SportsDiagnostics.write("perf step \(message)")
-        case "perfFloor": SportsDiagnostics.write("perf FLOOR \(message)")
         case "error": if phase == .booting { fail(message) } else { notice = message }
         default: if type.hasPrefix("menu") { handleMenu(type, message) }
         }
