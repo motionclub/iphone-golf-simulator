@@ -745,7 +745,9 @@ struct NearbyPeoplePanel: View {
                             .font(IslandUI.font(13)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
                     }.accessibilityIdentifier("nearby-people-empty")
                 } else {
-                    ScrollView { VStack(spacing: 6) { ForEach(hub.nearbyPeople) { person in row(person) } } }.frame(maxHeight: 220)
+                    // (a short list stands as it is; a long one scrolls)
+                    if hub.nearbyPeople.count <= 4 { VStack(spacing: 6) { ForEach(hub.nearbyPeople) { person in row(person) } } }
+                    else { ScrollView { VStack(spacing: 6) { ForEach(hub.nearbyPeople) { person in row(person) } } }.frame(maxHeight: 220) }
                 }
             }
         }
