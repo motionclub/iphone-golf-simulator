@@ -44,6 +44,7 @@ namespace GolfArcade.Hub
             look = go.GetComponent<MatchHeroLook>();
             if (look) HeroAccessories.For(look).SetCarry(backItem != "none", backItem == "none" ? null : backItem);   // ACCESSORIES: the golf bag, the racket or nothing on the back
             if (look) ApplyHat();
+            if (look) ApplyFace();
             // the menu hero stands empty-handed: the racket stays in the bag until a match
             if (look && look.racketGrip) foreach (var r in look.racketGrip.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
             hero = HubHeroAnimator.Attach(go);
@@ -65,6 +66,14 @@ namespace GolfArcade.Hub
             if (hatItem == "none") acc.Unequip(AccessorySlot.Headwear);
             else if (hatItem == "tennis_cap" || hatItem == "golf_cap") acc.Equip(hatItem);
             else acc.Equip(look.golfKit ? "golf_cap" : "tennis_cap");
+        }
+        /// COSMETICS 11-29: the face item, HeroAccessories.FaceItems ("cigar") or "" / "none" = nothing.
+        string faceItem = "";
+        public void SetFace(string item) { item = System.Array.IndexOf(HeroAccessories.FaceItems, item) >= 0 ? item : ""; if (item == faceItem && (!look || HeroAccessories.For(look).Item(AccessorySlot.Face) == (item == "" ? null : item))) return; faceItem = item; if (look) ApplyFace(); }
+        void ApplyFace()
+        {
+            var acc = HeroAccessories.For(look);
+            if (faceItem == "") acc.Unequip(AccessorySlot.Face); else acc.Equip(AccessorySlot.Face, faceItem);
         }
         /// 11-25 LOCKER: which sport's kit the hero wears; true when it changed (the hero is rebuilt in it).
         string kitSport = "tennis";

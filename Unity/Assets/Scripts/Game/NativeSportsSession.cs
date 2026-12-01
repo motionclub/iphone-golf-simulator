@@ -29,7 +29,9 @@ namespace GolfArcade.Game
             public float bodySize=-1;
             public string tennisCamera; public string shirt,shorts,accent,racket,skinHex,hairHex; public bool tips=true; public float overscan;
             public string clubSkin, ballSkin, accessorySkin;
+            public string racketSkin, bowlingBallSkin;   // CANDY CANE 11-30: the tennis racket / bowling ball skins (PartyCosmetics), "standard" = none
             public string hat;    // 11-25 LOCKER: "" = the kit's own cap, "tennis_cap" | "golf_cap", "none"
+            public string face;   // COSMETICS 11-29: the locker's face pick, "cigar" | "" / "none" = nothing
             public string back;   // MENU HERO: the locker's back pick (HeroAccessories golf_bag | racket_back; "" = the bag)
             // The tennis court: "" / "resort", "skyscraper" or "volcano"; and a court colour (hex, "" = the venue's own).
             // Bowling reads the same key: "rooftop", "beachcourt" or "crater" (BowlingVenue.Parse; the old indoor keys map onto them).
@@ -308,6 +310,8 @@ namespace GolfArcade.Game
             PartyCosmetics.ClubSkin = PartyCosmetics.ValidClub(m.clubSkin);
             PartyCosmetics.BallSkin = PartyCosmetics.ValidBall(m.ballSkin);
             PartyCosmetics.AccessorySkin = PartyCosmetics.ValidExtra(m.accessorySkin);
+            PartyCosmetics.RacketSkin = PartyCosmetics.ValidRacket(m.racketSkin);
+            PartyCosmetics.BowlingBallSkin = PartyCosmetics.ValidBowlingBall(m.bowlingBallSkin);
             GolferStyle.Body=m.female?GolferStyle.BodyKind.Female:GolferStyle.BodyKind.Male;
             GolferStyle.SkinTone=m.skin;
             GolferStyle.Edit(look => {
@@ -377,7 +381,7 @@ namespace GolfArcade.Game
                   if(!string.IsNullOrEmpty(m.skinHex)) look.SkinTint=HeroKit.Hex(m.skinHex);
                   if(!string.IsNullOrEmpty(m.hairHex)) look.HairTint=HeroKit.Hex(m.hairHex);
                   look.BodySize=Mathf.Clamp01(m.bodySize<0?m.buildChoice/4f:m.bodySize);
-                  look.AccessoryFinish=m.accessorySkin; tennis.SetPlayerLook(look); }   // kept and re-applied on every rebuild
+                  look.AccessoryFinish=m.accessorySkin; look.RacketSkin=PartyCosmetics.RacketSkin; tennis.SetPlayerLook(look); }   // kept and re-applied on every rebuild
                 var mode=m.mode=="campaign" ? TennisGame.Mode.Campaign : m.mode=="training" ? TennisGame.Mode.Training : m.mode=="lesson" ? TennisGame.Mode.Tutorial
                     : TennisGame.Mode.Exhibition;
                 tennis.ConfigureMatch(mode,m.opponent,m.opponentName,m.round,m.sets,m.games,

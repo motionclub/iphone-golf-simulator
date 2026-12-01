@@ -70,11 +70,11 @@ enum LockerCatalog {
     /// Sports with a locker (and a gear shelf).
     static let sports: [Sport] = [.tennis, .golf, .bowling]
 
-    /// Slots a sport shows, in shelf order. Bowling has no held gear (the house ball).
+    /// Slots a sport shows, in shelf order. Bowling's held gear is the ball (the club ball, or a skin of it).
     static func slots(for sport: Sport) -> [LockerSlot] {
         switch sport {
         case .golf: [.skin, .club, .ball, .accessory, .shoes]
-        case .bowling: [.skin, .shoes]
+        case .bowling: [.skin, .ball, .shoes]
         default: [.skin, .racket, .accessory, .shoes]
         }
     }
@@ -87,6 +87,11 @@ enum LockerCatalog {
         LockerItem(id: "party.slugger", slot: .club, name: "Home Run", sports: [.golf], tintable: false),
         LockerItem(id: "party.balloon", slot: .club, name: "Pop Hound", sports: [.golf], tintable: false),
         LockerItem(id: "party.candy", slot: .club, name: "Sugar Rush", sports: [.golf], tintable: false),
+        // CANDY CANE (11-30): looks only; each plays exactly like the standard club / racket / ball (same grip, hit and physics)
+        LockerItem(id: "party.candycane", slot: .club, name: "Candy Cane", sports: [.golf], tintable: false),
+        LockerItem(id: "racket.candycane", slot: .racket, name: "Candy Cane", sports: [.tennis], tintable: false),
+        LockerItem(id: standardID, slot: .ball, name: "Club Ball", sports: [.bowling], tintable: false),
+        LockerItem(id: "bowl.candycane", slot: .ball, name: "Candy Cane", sports: [.bowling], tintable: false),
         LockerItem(id: "ball.orbit", slot: .ball, name: "Orbit", sports: [.golf], tintable: false),
         LockerItem(id: "ball.melon", slot: .ball, name: "Watermelon", sports: [.golf], tintable: false),
         LockerItem(id: "ball.checker", slot: .ball, name: "Race Day", sports: [.golf], tintable: false),
@@ -128,7 +133,8 @@ extension Player {
         // gear for tennis and golf only: older builds reject a loadout naming another sport, and bowling has one kit per slot (its colours travel below)
         MultiplayerLoadout(gear: Dictionary(uniqueKeysWithValues: [Sport.tennis, .golf].map { ($0.rawValue, loadoutPayload(sport: $0).filter { !["ball", "accessory"].contains($0.key) }) }),
                            skinHex: skinHex, colours: Dictionary(uniqueKeysWithValues: Player.outfitSlots.compactMap { slot in outfitHex(slot).map { (slot, $0) } }), emotes: equippedEmotes, shirtHex: outfitHex("shirt"), shortsHex: outfitHex("shorts"),
-                           hairHex: hairHex, haircut: haircut, shoesHex: outfitHex("accent"), clubSkin: equipped(.club, sport: .golf).id, ballSkin: equipped(.ball, sport: .golf).id, accessorySkin: equipped(.accessory, sport: .golf).id, tennisAccessorySkin: equipped(.accessory, sport: .tennis).id)
+                           hairHex: hairHex, haircut: haircut, shoesHex: outfitHex("accent"), clubSkin: equipped(.club, sport: .golf).id, ballSkin: equipped(.ball, sport: .golf).id, accessorySkin: equipped(.accessory, sport: .golf).id, tennisAccessorySkin: equipped(.accessory, sport: .tennis).id,
+                           racketSkin: equipped(.racket, sport: .tennis).id, bowlingBallSkin: equipped(.ball, sport: .bowling).id)
     }
     func equipped(_ slot: LockerSlot, sport: Sport) -> LockerItem {
         LockerCatalog.item(id: loadout?[sport.rawValue]?[slot.rawValue], sport: sport, slot: slot)
@@ -168,6 +174,8 @@ extension MultiplayerParticipant {
             if let id = loadout.ballSkin { p.equip(LockerCatalog.item(id: id, sport: .golf, slot: .ball), sport: .golf) }
             if let id = loadout.accessorySkin { p.equip(LockerCatalog.item(id: id, sport: .golf, slot: .accessory), sport: .golf) }
             if let id = loadout.tennisAccessorySkin { p.equip(LockerCatalog.item(id: id, sport: .tennis, slot: .accessory), sport: .tennis) }
+            if let id = loadout.racketSkin { p.equip(LockerCatalog.item(id: id, sport: .tennis, slot: .racket), sport: .tennis) }
+            if let id = loadout.bowlingBallSkin { p.equip(LockerCatalog.item(id: id, sport: .bowling, slot: .ball), sport: .bowling) }
             let skin = LockerColor.rgb(loadout.skinHex)
             p.look["skin"] = [0,skin.0,skin.1,skin.2]
             for (slot,hex) in loadout.colours { p.setOutfitHex(slot,hex) }

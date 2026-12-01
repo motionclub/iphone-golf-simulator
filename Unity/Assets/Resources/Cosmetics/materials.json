@@ -263,6 +263,17 @@
       "roughness": 0.61,
       "metallic": 0,
       "texture": "leather"
+    },
+    {
+      "name": "Party_candycane",
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.2,
+      "metallic": 0,
+      "texture": "candycane"
     }
   ]
 }

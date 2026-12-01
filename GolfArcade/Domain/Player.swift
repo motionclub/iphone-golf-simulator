@@ -30,6 +30,9 @@ struct Player: Codable, Identifiable, Equatable, Sendable {
     /// 11-25 LOCKER: the hat (the kit's own cap, a chosen cap, or none). Optional like the fields above.
     var hatValue: String?
     var hat: HatChoice { get { hatValue.flatMap(HatChoice.init(rawValue:)) ?? .sport } set { hatValue = newValue.rawValue } }
+    /// COSMETICS 11-29: what the hero has in the mouth (the lit cigar, or nothing). Optional like the fields above.
+    var faceValue: String?
+    var face: FaceChoice { get { faceValue.flatMap(FaceChoice.init(rawValue:)) ?? .nothing } set { faceValue = newValue == .nothing ? nil : newValue.rawValue } }
     /// Three controller slots. Optional storage keeps players.v1 saves compatible.
     var emoteIDs: [String]?
     var equippedEmotes: [String] { EmoteCatalog.normalized(emoteIDs) }
@@ -84,6 +87,15 @@ enum HatChoice: String, CaseIterable, Codable, Sendable {
     /// The HeroAccessories item id on the Unity side ("" = the kit's own, "none" = no hat).
     var accessoryID: String { switch self { case .sport: ""; case .tennis: "tennis_cap"; case .golf: "golf_cap"; case .bare: "none" } }
     var title: String { switch self { case .sport: "Sport cap"; case .tennis: "Tennis cap"; case .golf: "Golf cap"; case .bare: "No hat" } }
+}
+
+/// COSMETICS 11-29 (Adnan: "an equippable cigar that smokes"): the face item, worn on the menu hero.
+enum FaceChoice: String, CaseIterable, Codable, Sendable {
+    case nothing = "none"
+    case cigar
+    /// The HeroAccessories item id on the Unity side ("none": nothing in the mouth).
+    var accessoryID: String { switch self { case .nothing: "none"; case .cigar: "cigar" } }
+    var title: String { switch self { case .nothing: "None"; case .cigar: "Cigar" } }
 }
 
 enum EmoteCatalog {

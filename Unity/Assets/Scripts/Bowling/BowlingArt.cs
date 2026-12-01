@@ -10,7 +10,7 @@ namespace GolfArcade.Bowling
     {
         static GameObject pin, ball, colliders;
         static Mesh[] hulls;
-        static Material pinMaterial, ballMaterial;
+        static Material pinMaterial, ballMaterial, candyBallMaterial;
 
         static GameObject Load(ref GameObject cache, string path) => cache ? cache : cache = Resources.Load<GameObject>(path);
 
@@ -85,6 +85,37 @@ namespace GolfArcade.Bowling
             go.name = "ClubBall";
             foreach (var r in go.GetComponentsInChildren<MeshRenderer>(true)) r.sharedMaterial = ballMaterial;
             return go;
+        }
+
+        /// CANDY CANE (11-30): the bowler's ball skin. A skin is a surface only: the club ball's own LOD0 mesh — its 0.1085 m radius, its
+        /// finger and thumb holes (the axis BowlingHero.AlignHoles reads), its UVs — wears a coiled-candy-cane colour + normal map baked onto
+        /// exactly that mesh (work/candy-cane-cosmetics/tools/bake_ball.py). Physics never reads the visual ball (BowlingLane.BallRadius,
+        /// BowlingPinDeck), so the roll, the hook and the pin hits are the standard ball's. The skin draws LOD0 at every distance (its UVs are
+        /// the bake's); "standard" puts the club ball back. Greybox balls (no club art) are left alone.
+        public static void Skin(GameObject view, string id)
+        {
+            if (!view || !HasBall || view.name != "ClubBall") return;
+            id = GolfArcade.Game.PartyCosmetics.ValidBowlingBall(id);
+            var filters = view.GetComponentsInChildren<MeshFilter>(true);
+            var source = ball.GetComponentsInChildren<MeshFilter>(true);
+            if (filters.Length != source.Length) return;
+            Mesh lod0 = null;
+            foreach (var f in source) if (f.name.EndsWith("LOD0")) lod0 = f.sharedMesh;
+            if (id != "standard")
+            {
+                var albedo = Resources.Load<Texture2D>("CandyCane/Ball_Albedo"); var normal = Resources.Load<Texture2D>("CandyCane/Ball_Normal");
+                if (!albedo || !normal || !lod0) { Debug.LogError("[BowlingArt] candy cane ball assets missing"); id = "standard"; }
+                else if (!candyBallMaterial)
+                {
+                    candyBallMaterial = Lit(albedo, .86f); candyBallMaterial.name = "Candy cane ball";
+                    candyBallMaterial.SetTexture("_BumpMap", normal); candyBallMaterial.SetFloat("_BumpScale", 1); candyBallMaterial.EnableKeyword("_NORMALMAP");
+                }
+            }
+            for (int i = 0; i < filters.Length; i++)
+            {
+                filters[i].sharedMesh = id == "standard" ? source[i].sharedMesh : lod0;
+                if (filters[i].TryGetComponent<MeshRenderer>(out var r)) r.sharedMaterial = id == "standard" ? ballMaterial : candyBallMaterial;
+            }
         }
     }
 }

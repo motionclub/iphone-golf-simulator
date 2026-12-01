@@ -6,7 +6,7 @@ using UnityEngine;
 namespace GolfArcade.Tennis
 {
     /// The three accessory slots. Each holds at most one item; slots never touch each other or the body, head, clothes, rig or clips.
-    public enum AccessorySlot { Headwear, Glove, BackCarry }
+    public enum AccessorySlot { Headwear, Glove, BackCarry, Face }
 
     /// ACCESSORIES (work/accessories): basic hero accessories as separate swappable items. An item is its own skinned piece (renderer `Acc_*`), bound BY NAME to
     /// the hero's own bones or to a socket this component creates under a bone (`Headwear` under Head, `Back_Bag` under UpperChest; `HairRoot` is reserved
@@ -36,7 +36,11 @@ namespace GolfArcade.Tennis
             new ItemDef("golf_bag", AccessorySlot.BackCarry, "Golf carry bag", "F1F0EC", "1F2B57"),
             // MENU HERO (work/menu-hero): the hero's own classic racket slung across the back (built from the racket in the hand, no item data)
             new ItemDef("racket_back", AccessorySlot.BackCarry, "Racket on back", "FFFFFF", "FFFFFF"),
+            // COSMETICS 11-29: the lit cigar in the corner of the mouth, smoking (HeroCigar builds and fits it; no item data)
+            new ItemDef("cigar", AccessorySlot.Face, "Cigar", "FFFFFF", "FFFFFF"),
         };
+        /// The face items the locker offers ("none" = nothing).
+        public static readonly string[] FaceItems = { "cigar" };
         /// The back items the locker switches between (the player's pick is saved on the phone and sent with the plaza look).
         public static readonly string[] BackCarryItems = { "golf_bag", "racket_back" };
         public static ItemDef Def(string id) => Catalog.FirstOrDefault(d => d.id == id);
@@ -50,6 +54,8 @@ namespace GolfArcade.Tennis
             public bool visible = true; public Color? baseColour, trimColour; public List<(Material m, bool metal)> materials = new List<(Material, bool)>();
             /// racket_back: the cloned racket (plain mesh renderers under the Back_Racket socket, the racket's own materials).
             public GameObject rigidRoot; public List<Renderer> rigid = new List<Renderer>();
+            /// cigar: the prop + its smoke (HeroCigar on the Head bone).
+            public HeroCigar cigar;
         }
 
         public MatchHeroLook look;
@@ -108,6 +114,12 @@ namespace GolfArcade.Tennis
             {
                 var racket = BuildBackRacket(def); if (racket == null) return false;
                 worn[slot] = racket; Apply(racket); return true;
+            }
+            if (itemId == "cigar")
+            {
+                var c = HeroCigar.Build(look); if (!c) return false;
+                var ce = new Equipped { def = def, cigar = c, rigidRoot = c.gameObject };
+                worn[slot] = ce; Apply(ce); return true;
             }
             string sex = look.female ? "Female" : "Male";
             var json = Resources.Load<TextAsset>($"Accessories/{sex}/{itemId}/item");
@@ -321,6 +333,7 @@ namespace GolfArcade.Tennis
                 m.SetColor("_BaseColor", MatchHeroLook.KitTint(b)); m.SetColor("_TrimColor", MatchHeroLook.KitTint(t));
             }
             foreach (var r in e.rigid) if (r) r.enabled = e.visible;
+            if (e.cigar) e.cigar.SetShown(e.visible);
             // hidden pieces are disabled, not deactivated: the lobby export keeps its part list stable and only draws enabled renderers
             foreach (var r in e.renderers)
             {

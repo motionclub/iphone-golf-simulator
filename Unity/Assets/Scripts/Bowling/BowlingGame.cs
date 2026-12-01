@@ -126,6 +126,9 @@ namespace GolfArcade.Bowling
         public readonly List<bool> PlayerFemale = new List<bool>();
         /// Each player's locker look (hex, no '#'; empty = the kit's own colour): skin, shirt, trousers / skirt, shoes.
         public readonly List<(string skin, string shirt, string bottom, string shoes)> PlayerLook = new List<(string, string, string, string)>();
+        /// Each player's bowling ball skin (PartyCosmetics.BowlingBalls; missing / "standard" = the club ball). The one ball wears the bowler's.
+        public readonly List<string> PlayerBall = new List<string>();
+        void WearBowlersBall() => BowlingArt.Skin(ballView, Current < PlayerBall.Count ? PlayerBall[Current] : "standard");
         BowlingHero Bowler => heroes.Count > Current ? heroes[Current] : null;
         bool reacted, walkedBack, reactShot;
         readonly System.Random clipRng = new System.Random();
@@ -166,7 +169,7 @@ namespace GolfArcade.Bowling
                         p.transform.SetPositionAndRotation(BowlingLane.PinSpot(i) + Vector3.right * lane * BowlingClubLanes.LanePitch, Quaternion.Euler(0, 37 * i, 0));
                     }
 
-            ballView = BowlingArt.Ball(transform);
+            ballView = BowlingArt.Ball(transform); WearBowlersBall();
             for (int i = 0; i < 10; i++) { pinViews[i] = BowlingArt.Pin(transform); pinViews[i].name = "Pin" + (i + 1); }
             sweepBar = GameObject.CreatePrimitive(PrimitiveType.Cube);
             Destroy(sweepBar.GetComponent<Collider>());
@@ -246,7 +249,7 @@ namespace GolfArcade.Bowling
             aims = new float[Players.Count];
             for (int i = 0; i < Players.Count; i++) { Scores[i] = new BowlingScore(); boards[i] = 20; }
             gutters = new int[Players.Count]; splitsConverted = new int[Players.Count]; bestStreak = new int[Players.Count];
-            Current = 0;
+            Current = 0; WearBowlersBall();
             ballInHand = true; pickupT = -1; pickupSkipped = false;   // the first bowler starts at the stance with the ball
             AssignWaitSlots();
             // one real hero per player: the bowler at the approach, the others waiting by the ball return
@@ -1223,7 +1226,7 @@ namespace GolfArcade.Bowling
                     GameOver(); return;
                 }
                 if (next != Current) { FreshRack(); }
-                Current = next;
+                Current = next; WearBowlersBall();   // the ball that comes back up the return is the next bowler's
                 NeedBall(thrown: false); Send(Bowler, PickupSpot, PickupYaw);   // the next bowler walks over to the ball return for the ball
                 for (int i = 0; i < heroes.Count; i++) if (i != Current && heroes[i]) Send(heroes[i], WaitSpot(i), WaitYaw(i), sit: WaitSeated);
             }

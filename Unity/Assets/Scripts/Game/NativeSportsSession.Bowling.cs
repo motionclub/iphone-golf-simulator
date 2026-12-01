@@ -37,6 +37,7 @@ namespace GolfArcade.Game
             // the phone's own player (seat 0) wears its locker look; computer bowlers and pass-the-phone friends keep the kit
             bowling.PlayerFemale.Clear(); bowling.PlayerFemale.Add(m.female);
             bowling.PlayerLook.Clear(); bowling.PlayerLook.Add((m.skinHex, m.shirt, m.shorts, m.accent));
+            bowling.PlayerBall.Clear(); bowling.PlayerBall.Add(PartyCosmetics.BowlingBallSkin);   // the phone's own player's ball; the others bowl the club ball
             bowling.NewGame(players);
             bowling.EquipEmotes(m.emotes);   // this phone's player's three (the others in a pass-the-phone game keep the defaults)
         }
