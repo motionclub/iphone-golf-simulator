@@ -87,6 +87,10 @@ struct SportsHome: View {
         .overlay(alignment: .top) {
             if session.active && session.multiplayerCasting && !session.castScreen && hub.partyService.screenAway { CastScreenAwayBanner().padding(.horizontal, 14).padding(.top, 58) }
         }
+        // 11-30: a Nearby match whose link to the host broke: this phone dials it again and says so
+        .overlay(alignment: .top) {
+            if session.active, hub.partyService.reconnectingToHost { NearbyReconnectingBanner(host: hub.partyService.hostName).padding(.horizontal, 14).padding(.top, 58) }
+        }
         // the TV is what holds the picture back (its Wi-Fi, a TV slow to take AirPlay, a warm phone): one tip, once per TV (TVLinkMonitor)
         .overlay(alignment: .top) {
             if session.displayConnected, let tip = TVLinkMonitor.shared.tip { TVLinkTipBanner(tip: tip).padding(.horizontal, 14).padding(.top, 58) }

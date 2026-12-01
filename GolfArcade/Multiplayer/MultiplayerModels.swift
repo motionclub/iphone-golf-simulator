@@ -361,6 +361,18 @@ protocol MultiplayerTransport: AnyObject {
 }
 /// A transport a friends' party lives on (the Club Hub relay room; tests' in-memory party links): its lobby is the Plaza party.
 @MainActor protocol PartyTransport: MultiplayerTransport {}
+/// 11-30 (Adnan: "local play keeps disconnecting the person who joined"): a guest's link that can dial its host again by itself
+/// (Nearby). While `rejoining` is true the host is missing but not gone: the guest keeps its lobby, seat and match, and says
+/// "Reconnecting…" instead of leaving. When the transport gives up (after `rejoinSeconds`) `rejoining` turns false and the
+/// host's absence is final.
+@MainActor protocol RejoiningTransport: MultiplayerTransport {
+    var rejoining: Bool { get }
+    /// How long a guest keeps dialling a host it lost (the lobby: MultiplayerTuning.nearbyRejoinSeconds; a match: the away limit).
+    var rejoinSeconds: Double { get set }
+    /// The app is open again: a guest still dialling starts its patience afresh and dials at once; a host whose listener died
+    /// while the app was suspended listens again (same lobby secret, so its guests find it again).
+    func resumeLink()
+}
 
 /// Keeps the shared clock steady. A ping/pong gives one sample: `rtt` and `offset` (the owner's clock minus ours).
 /// One slow leg skews a single sample by half the extra delay, so keep the samples with the lowest rtt (least
@@ -403,6 +415,16 @@ enum MultiplayerTuning {
     /// A nearby (Bonjour/TCP) guest whose connection to the owner breaks mid-match dials it again for this long before the match
     /// ends for it; meanwhile the owner holds its place (and tennis' CPU plays it).
     static let reconnectSeconds = 30.0
+    /// 11-30: a Nearby guest that lost its host outside a match (the lobby, while the host picks a course) dials it again for this
+    /// long, showing "Reconnecting…"; in a match it waits the whole away limit. The host keeps that guest's place in its lobby
+    /// a little longer (`nearbyHostGraceSeconds`), so a guest that gets back in time is always taken back into its own seat.
+    static let nearbyRejoinSeconds = 90.0
+    static let nearbyHostGraceSeconds = 105.0
+    /// Nearby link heartbeat (11-30): every connected phone sends an empty frame this often; a link that has carried nothing
+    /// for `linkStaleSeconds` is treated as dead (the guest dials again at once, the host drops it and waits). Replaces the
+    /// 5 s TCP keepalive, which cut links during ordinary peer-to-peer Wi-Fi stalls and never noticed a stuck one.
+    static let linkHeartbeatSeconds = 0.5
+    static let linkStaleSeconds = 6.0
     /// Packets heard from a quiet competitor before play resumes.
     static let resumeBeats = 3
     /// How often a competitor's phone tells the owner it is still there during play (10 per second).

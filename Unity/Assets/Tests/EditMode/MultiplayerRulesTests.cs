@@ -162,6 +162,21 @@ namespace GolfArcade.Tests {
             Assert.AreEqual(0,m.State.turn);Step(m,NetworkGolfRound.AwayTurnPassSeconds+5);
             Assert.AreEqual(0,m.State.turn,"back: the turn waits for them as for anyone");
         }
+        [Test] public void GolfALinkBlipShorterThanTheAwayPassKeepsTheTurnAndAReplayedSwingAppliesOnce(){
+            // 11-30 Local Play: a friend's link drops mid-turn and their phone dials back (Swift suspends, then resumes the seat). Back
+            // before the away pass, the turn is still theirs and costs nothing; the swing their phone sends again after the reconnect
+            // (MultiplayerService replays reliable packets lost with the broken link) counts once.
+            var m=new NetworkGolfRound(new[]{0,1},20);
+            Assert.True(m.Input(0,Golf(m,1),m.State.time));FinishFlight(m);Assert.AreEqual(1,m.State.turn);
+            m.SetAway(new[]{1});Step(m,NetworkGolfRound.AwayTurnPassSeconds*.5);
+            m.SetAway(new int[0]);Step(m,NetworkGolfRound.AwayTurnPassSeconds+1);
+            Assert.AreEqual(1,m.State.turn,"still their turn");Assert.AreEqual(0,m.State.golfers[1].strokes,"no stroke for the blip");
+            Assert.False(m.State.golfers[1].dnf);
+            var swing=Golf(m,7);
+            Assert.True(m.Input(1,swing,m.State.time));int after=m.State.golfers[1].strokes;Assert.GreaterOrEqual(after,1);   // (a penalty can add one)
+            Assert.False(m.Input(1,swing,m.State.time),"the same swing again (a replay) is not a second shot");
+            Assert.AreEqual(after,m.State.golfers[1].strokes,"no stroke for the replay");
+        }
         [Test] public void GolfTimeoutAddsStrokeAndMovesTurn(){var m=new NetworkGolfRound(new[]{0,1,2,3},20);Step(m,NetworkGolfRound.TurnLimitSeconds+.1);Assert.AreEqual(1,m.State.golfers[0].strokes);Assert.AreEqual(1,m.State.turn);Assert.Null(m.State.shot);}
         [Test] public void GolfDnfSkipsPlayerAndOnlyInterruptsWithOneRemaining(){var m=new NetworkGolfRound(new[]{0,1,2,3},20);m.Drop(0);Assert.AreEqual(1,m.State.turn);Assert.True(m.State.golfers[0].dnf);Assert.False(m.State.complete);m.Drop(1);Assert.False(m.State.complete);m.Drop(2);Assert.True(m.State.complete);Assert.AreEqual("interrupted",m.State.phase);}
         [Test] public void GolfSameSeedAndShotsGiveIdenticalOfficialOutcome(){var a=new NetworkGolfRound(new[]{0,1,2,3},20);var b=new NetworkGolfRound(new[]{0,1,2,3},20);a.Input(0,Golf(a),0);b.Input(0,Golf(b),0);Assert.AreEqual(a.State.shot.nextX,b.State.shot.nextX);Assert.AreEqual(a.State.shot.nextD,b.State.shot.nextD);Assert.AreEqual(a.State.shot.penalty,b.State.shot.penalty);}

@@ -882,6 +882,8 @@ final class HubSession {
     /// Tests: the menu back on Home, nothing sent yet (no Unity in the simulator).
     func debugMenu(leader: Bool = true) { menuScreen = "home"; menuPartySent = ""; menuPhoneSent = false }
     func debugPartyTick() { partyTick() }
+    /// Tests: the menu not live for a moment (booting again on the TV or the phone).
+    func debugSetPhase(_ next: Phase) { phase = next }
     /// Tests: LOCAL PLAY open for this sport (the menu's players screen), hosting already done by the test.
     func debugLocalPlay(_ sport: MultiplayerSport?) { localPlaySport = sport }
     /// Tests: the arrival fly-in finished (or never ran).
@@ -1185,7 +1187,8 @@ final class HubSession {
         if !nearbyHosting, nearbyLookingSince == nil, localPlayLookUntil == nil, station != Self.nearbyBay, localPlaySport == nil {
             hostRelooks = 0; nearbyRelooking = false; hostAloneSince = nil; return
         }
-        let someoneIn = partyService.lobby?.participants.contains { $0.id != partyService.localID && !$0.isGuest } ?? true
+        // (11-30: a phone still joining, its hello on the way, counts: stepping back then closed the game under it)
+        let someoneIn = partyService.lobby?.participants.contains { $0.id != partyService.localID && !$0.isGuest } ?? true || partyService.joiningPeers > 0
         guard nearbyHosting, !someoneIn, castHosting == nil, hostRelooks < Self.maxHostRelooks else { hostAloneSince = nil; return }
         guard let since = hostAloneSince else { hostAloneSince = now; hostRelookAfter = Double.random(in: Self.relookRange); return }
         guard now - since >= hostRelookAfter else { return }
@@ -1268,6 +1271,18 @@ final class HubSession {
         // the hosted game went (left, or its match ended and was left): nothing is hosted any more
         if nearbyHosting, partyService.lobby == nil, station != Self.nearbyBay, Self.castSport(station) == nil { nearbyHosting = false; castHosting = nil; localPlaySport = nil }
         localPlayTick()
+        keepAwakeInNearbyLobby()
+    }
+    /// 11-30: a phone hosting or waiting in a Nearby game stays awake (the idle timer was off only during a match, so a host picking
+    /// a course, or a friend waiting for TEE OFF, could auto-lock and drop the game).
+    @ObservationIgnored private var keptAwake = false
+    private func keepAwakeInNearbyLobby() {
+        let awake = partyService.isNearby && partyService.lobby != nil && (partyService.hasFriendsInLobby || !partyService.isOwner)
+        if awake, !UIApplication.shared.isIdleTimerDisabled { UIApplication.shared.isIdleTimerDisabled = true }
+        if awake != keptAwake {
+            keptAwake = awake
+            if !awake { UIApplication.shared.isIdleTimerDisabled = session.active }
+        }
     }
 
     // MARK: Two phones: who is the screen (11-25, Adnan: "a selection process in which phone is the controller vs screen. whoever
@@ -1367,8 +1382,14 @@ final class HubSession {
     /// Should this phone be hosting LOCAL PLAY right now, and for which sport: the menu shows that mode's players or setup screen,
     /// nothing else has the phone (no match, no other lobby, no friends' party, no lesson first).
     var wantsLocalPlay: MultiplayerSport? {
+        // 11-30 (Adnan: "local play keeps disconnecting the person who joined"): a phone already hosting keeps its game through a
+        // moment away. Control Center (to AirPlay the TV), a notification, the screen locking or the menu booting again on the TV
+        // used to close the game, and every friend in it was sent home. Only the menu really leaving LOCAL PLAY (or "One phone")
+        // closes it.
+        if let sport = localPlaySport, nearbyHosting, partyService.isNearby, partyService.isOwner, partyService.lobby?.phase == .lobby,
+           !foreground || phase != .live || !wanted { return sport }
         guard foreground, phase == .live, wanted, !SportsSession.benchmark, menuScreen == "players" || menuScreen == "setup",
-              let mode = menuLocalMode, let sport = Self.localPlaySport(mode), OnboardingFlow.shared.allows(mode),
+              let mode = menuLocalMode, let sport = Self.localPlaySport(mode), OnboardingFlow.shared.allows(mode), MenuSetup.everyonesPhone,
               nearbyJoining == nil, castHosting == nil, screenFollowing == nil, station != Self.nearbyBay, !partyService.searching, !partyService.localNetworkDenied else { return nil }
         if localPlaySport == sport { return sport }
         if ProcessInfo.processInfo.systemUptime < localPlayRetryAt { return nil }   // (hosting just failed: try again in a moment)
@@ -1386,7 +1407,8 @@ final class HubSession {
         let friends = localPlayFriends
         guard !friends.isEmpty else { return [] }
         let me = partyService.lobby?.participants.first { $0.id == partyService.localID }?.name ?? menuPlayerName ?? "You"
-        return [me] + friends.map(\.name)
+        // (a friend whose link dropped keeps their place while their phone dials back: the TV says so)
+        return [me] + friends.map { $0.connected ? $0.name : "\($0.name) (reconnecting)" }
     }
     @ObservationIgnored private var localPlayLookUntil: Double?
     /// The player said Not now to our Local Network card on this LOCAL PLAY screen: nothing is hosted until they come back to it.
@@ -1484,9 +1506,18 @@ final class HubSession {
         localPlayTick()
         return true
     }
+    /// LOCAL PLAY on everyone's phones has at least one friend's phone in.
+    var localPlayHasFriends: Bool { !localPlayFriends.isEmpty }
+    /// START on "Everyone's phone" with nobody in yet: how friends join (nothing starts; "One phone" plays at once).
+    func noFriendsJoinedYet(_ sport: MultiplayerSport) {
+        notice = nearbyHosting
+            ? "No friends' phones yet. On their phones: Play › \(sport == .golf ? "Golf" : "Bowling") › Local play, then Join. Or pick One phone."
+            : "Looking for friends' phones… On theirs: Play › \(sport == .golf ? "Golf" : "Bowling") › Local play. Or pick One phone."
+        toast(notice); haptic()
+    }
     /// A phone waiting in someone else's nearby golf or bowling game (joined from the banner, the host still setting up).
     var nearbyWaiting: (host: String, sport: MultiplayerSport, screen: Bool)? {
-        guard partyService.isNearby, !partyService.isOwner, let lobby = partyService.lobby, lobby.phase == .lobby, lobby.sport != .tennis || lobby.hasCastScreen
+        guard partyService.isNearby, !partyService.isOwner, let lobby = partyService.lobby, lobby.phase == .lobby, lobby.sport != .tennis || lobby.hasCastScreen || partyService.reconnectingToHost
         else { return nil }
         let host = lobby.participants.first { $0.id == lobby.ownerID }?.name ?? "the host"
         return (host, lobby.sport, lobby.hasCastScreen)

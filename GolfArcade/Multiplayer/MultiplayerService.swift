@@ -119,6 +119,15 @@ final class MultiplayerService {
     @ObservationIgnored private var silenceArmedAt: Double = .infinity
     /// Guests: when the host's phone went missing mid-match (it may only be out of the app).
     private var ownerMissingSince: Double?
+    /// 11-30: a Nearby guest whose link to the host broke and is being dialled again (RejoiningTransport): the lobby, seat and
+    /// match are kept and the phone says "Reconnecting to X…" (HubSession.nearbyWaiting, SportsHome) instead of leaving.
+    private(set) var reconnectingToHost = false
+    /// The host's name while `reconnectingToHost` (for the banner).
+    var hostName: String { lobby.flatMap { l in l.participants.first { $0.id == l.ownerID }?.name } ?? "the host" }
+    /// 11-30: the last reliable match packets this phone sent, replayed to a phone whose link broke and came back (whatever was
+    /// written into the dead link is lost with it; the receiver drops the ones it already had by their sequence numbers).
+    @ObservationIgnored private var recentReliable: [(to: [String]?, data: Data)] = []
+    static let replayKept = 128
     /// Phone casting: the screen phone (the host) said it went out of the app, and has not said it is back.
     private var screenSuspended = false
     /// Phone casting, on a player's phone: the screen phone is away (out of the app, or its connection dropped). The game waits for it
@@ -833,7 +842,7 @@ final class MultiplayerService {
         #if DEBUG
         proofPeers.removeAll();proofSnapshot=nil
         #endif
-        ownerMissingSince = nil; screenSuspended = false
+        ownerMissingSince = nil; screenSuspended = false; reconnectingToHost = false; recentReliable.removeAll()
         loadingNeedsDecision = false; lobby = nil; hello.removeAll(); dropNotes.removeAll(); seen.removeAll(); launchOf.removeAll(); ownerRestarted = false; loggedStatus.removeAll(); disconnected.removeAll(); rate.removeAll(); matchConfiguration = nil; quickSport = nil; castScreenSport = nil; searching = false
         lastLook.removeAll(); lastEmote.removeAll(); emotes.removeAll(); localEmoteAt = -Double.infinity; clockOffset = 0; clockFilter = ClockFilter(); nextPing = 0; lastHeard.removeAll(); silent.removeAll(); nextHeartbeat = 0; silenceArmedAt = .infinity
         awaitingCalibration.removeAll(); calibrationNoticed = false; localNetworkDenied = false
@@ -851,7 +860,10 @@ final class MultiplayerService {
         connection.onData = { [weak self] data, peer in self?.receive(data, from: peer) }
         connection.onPeersChanged = { [weak self] in self?.peersChanged() }
         connection.onError = { [weak self] error in
-            guard let self else { return }; self.noteLocalNetwork(error); self.lastError = error.localizedDescription
+            guard let self else { return }; self.noteLocalNetwork(error)
+            // 11-30: a Nearby guest's link still dialling its host is not an error: its lobby and match wait (peersChanged)
+            if (self.transport as? RejoiningTransport)?.rejoining == true { SportsDiagnostics.write("multiplayer: link error while reconnecting (\(error.localizedDescription)); still trying"); return }
+            self.lastError = error.localizedDescription
             if self.matchConfiguration != nil {
                 if self.isOwner { self.interrupt(error.localizedDescription) }
                 else { try? self.sendControl("availability", payload: "false"); self.stopRuntime() }
@@ -908,7 +920,7 @@ final class MultiplayerService {
                         if !lobby!.participants[i].connected { lobby!.participants[i].loaded = false; lobby!.participants[i].calibrated = false; lobby!.participants[i].linkOK = false; linkSteadySince[id] = nil }
                     }
                     else { disconnected.removeValue(forKey: id) }
-                    if !lobby!.participants[i].connected { cameBack = true }
+                    if !lobby!.participants[i].connected { cameBack = true; replay(to: id) }
                     lobby!.participants[i].connected = true
                 }
             }
@@ -924,6 +936,18 @@ final class MultiplayerService {
             if lobby?.readyCheck == true, lobby?.phase == .lobby { partyReadyAdvance() }
         } else if let owner = lobby?.ownerID, !transport.peers.contains(owner) {
             SportsDiagnostics.write("multiplayer: host \(owner.prefix(8)) not connected (phase \(lobby!.phase.rawValue), peers=\(transport.peers.count))")
+            // 11-30 (Adnan: "local play keeps disconnecting the person who joined"): Nearby is a star (every phone talks only to the
+            // host), so the old idle-lobby hand-over made a guest whose link blinked the "host" of a lobby nobody could reach, and a
+            // blip while loading or setting up ended its match at once. Now a guest whose link is being dialled again keeps
+            // everything and says it is reconnecting; only a host that is gone for good (the transport gave up) ends it.
+            if isNearby, !isParty {
+                if (transport as? RejoiningTransport)?.rejoining == true {
+                    if !reconnectingToHost { reconnectingToHost = true; Analytics.track("nearby_reconnecting", ["phase": lobby!.phase.rawValue]) }
+                    if lobby?.phase == .playing, ownerMissingSince == nil { ownerMissingSince = now }
+                    return
+                }
+                hostLost(); return
+            }
             // The leader's phone dropped (it did not leave): the party link brings it back, and nobody takes the party over meanwhile
             // (that made two leaders the moment it came back). Mid-match the usual away limit still applies.
             // (a quick match's owner too, in any phase: its link brings it back, or ends the match after the away limit)
@@ -935,7 +959,32 @@ final class MultiplayerService {
             // Mid-match the host may only be out of the app: the match waits for it (update() ends it after awayLimitSeconds).
             if lobby?.phase == .playing, continuesWhileAway { if ownerMissingSince == nil { ownerMissingSince = now }; return }
             lobby?.phase = .interrupted; stopRuntime(); lastError = "The host disconnected. Leave and create a new lobby."
-        } else if !isOwner { ownerMissingSince = nil }
+        } else if !isOwner {
+            ownerMissingSince = nil
+            if reconnectingToHost, let owner = lobby?.ownerID {
+                reconnectingToHost = false
+                SportsDiagnostics.write("multiplayer: back with the host after reconnecting (\(lobby!.phase.rawValue))")
+                Analytics.track("nearby_reconnected", ["phase": lobby!.phase.rawValue])
+                replay(to: owner)
+                // (the host may have marked this phone away meanwhile: say again what this phone is doing)
+                if lobby?.phase == .playing, let said = saidAvailable { try? sendControl("availability", payload: said ? "true" : "false") }
+            }
+        }
+    }
+    /// Guest (Nearby): the host's phone is gone for good (its link could not be dialled again). Out of its lobby and game, and why.
+    private func hostLost() {
+        let name = hostName, playing = matchConfiguration != nil
+        SportsDiagnostics.write("multiplayer: the host's phone could not be reached again; leaving (\(lobby?.phase.rawValue ?? "-"))")
+        leave("lost the host")
+        lastError = playing ? "Lost the connection to \(name), so the game ended. Keep the phones close together, with Wi-Fi on."
+                            : "Lost the connection to \(name)'s game. Keep the phones close together, with Wi-Fi on, and join again."
+    }
+    /// Sends again the reliable match packets a phone may have lost with its broken link (see `recentReliable`).
+    private func replay(to id: String) {
+        guard let transport, !recentReliable.isEmpty else { return }
+        var sent = 0
+        for item in recentReliable where item.to == nil || item.to!.contains(id) { if (try? transport.send(item.data, to: [id], reliable: true)) != nil { sent += 1 } }
+        if sent > 0 { SportsDiagnostics.write("multiplayer: replayed \(sent) reliable packets to \(id.prefix(8)) after its link came back") }
     }
     /// Guest: the leader left the party during a game. The game it ran is over here too (nobody waits minutes for a leader who is not
     /// coming back), and the party goes on: its lobby is idle again, so the next phone in line takes it over (handOver).
@@ -1095,7 +1144,9 @@ final class MultiplayerService {
             if isParty, !isOwner { rememberParty(leader: state.ownerID, name: state.participants.first { $0.id == state.ownerID }?.name ?? "") }
             if state.phase != .loading { loadingNeedsDecision = false }
             if state.phase != .lobby { emotes.removeAll() }
-            if quickSport != nil && state.phase == .lobby && !(state.participants.first { $0.id == localID }?.ready ?? true) { try? setReady(true) }
+            // (11-30: a Nearby guest stays ready between games too: it has no Ready button, and after its first match quickSport is gone,
+            // so the host's next TEE OFF waited on it for ever)
+            if (quickSport != nil || (isNearby && !isParty)) && state.phase == .lobby && !(state.participants.first { $0.id == localID }?.ready ?? true) { try? setReady(true) }
             return
         }
         // A game move: the running match decides (its launch configuration), never this phone's copy of the lobby, which can be a
@@ -1443,6 +1494,9 @@ final class MultiplayerService {
         else { saidAvailable = nil; try? sendControl("availability", payload: "false"); stopRuntime(); lastError = reason }
     }
     func setForeground(_ foreground: Bool) {
+        // 11-30: back in the app: a Nearby link that broke while it slept is dialled again at once (guest), a listener iOS took
+        // away listens again (host)
+        if foreground, let link = transport as? RejoiningTransport { link.resumeLink() }
         guard let state = lobby, state.phase == .playing else { return }
         guard isOwner else {
             // nothing was heard from the owner while this phone slept: its silence clock starts afresh
@@ -1532,6 +1586,9 @@ final class MultiplayerService {
         let data = try encoder.encode(p)
         stats.largestPacket = max(stats.largestPacket, data.count)
         let reliable = p.reliable || unreliableRefused.contains(p.kind)
+        if reliable, matchConfiguration != nil, isNearby {
+            recentReliable.append((ids, data)); if recentReliable.count > Self.replayKept { recentReliable.removeFirst(recentReliable.count - Self.replayKept) }
+        }
         do { try transport.send(data, to: ids, reliable: reliable) }
         catch {
             // Versus tennis' unreliable peer packets are its 30 Hz poses: one refused is dropped (the next is 33 ms away). Sending
@@ -1570,7 +1627,9 @@ final class MultiplayerService {
         if isParty, (config.participants.first { $0.id == localID }.map { $0.seat >= 0 || $0.isCastScreen } ?? false) == false || config.matchID == leftMatch { return }
         // the last match's packets (and any overflow report) must not use up this match's room in the bridge
         runtimeClear()
-        silent.removeAll(); silenceArmedAt = .infinity; local?.holdForReconnect = true
+        silent.removeAll(); silenceArmedAt = .infinity; local?.holdForReconnect = true; recentReliable.removeAll()
+        // (a guest whose link breaks mid-match keeps dialling its host for as long as the host would keep its place)
+        if let link = transport as? RejoiningTransport { link.rejoinSeconds = MultiplayerTuning.awayLimitSeconds }
         matchConfiguration = config; quickSport = nil; lastError = nil; stats = NetStats(); moves = MoveStats(); nextMoveReport = now + 10
         lastMoveFrom.removeAll(); lastOwnMove = -Double.infinity; nextWake.removeAll(); nextSelfWake = 0; waitingNotice.removeAll(); saidAvailable = nil
         localLoadReport = nil; localCalibrationReported = false; nextSetupReport = 0; scheduledRunAt = 0
@@ -1603,7 +1662,8 @@ final class MultiplayerService {
         if retainDirection, SportsSession.shared.multiplayerMatchID == lobby?.matchID {
             SportsSession.shared.retainCourtDirectionForRematch = true
         }
-        localLoadReport = nil; localCalibrationReported = false; local?.holdForReconnect = false
+        localLoadReport = nil; localCalibrationReported = false; local?.holdForReconnect = false; recentReliable.removeAll()
+        if let link = transport as? RejoiningTransport { link.rejoinSeconds = MultiplayerTuning.nearbyRejoinSeconds }
         pushRuntime("stop"); matchConfiguration = nil
         if let onReturnToLobby { onReturnToLobby() }
         else if SportsSession.shared.multiplayerMatchID != nil { SportsSession.shared.end() }
@@ -1773,6 +1833,16 @@ final class MultiplayerService {
                 if !waiting.isEmpty {
                     let text = "\(Self.slowSetupNoticePrefix)\(waiting.joined(separator: " and ")) to finish setting up."
                     lastError = text; try? broadcast("notice", payload: text)
+                }
+            }
+            // 11-30: Nearby lobby: a phone whose link dropped keeps its place while it dials back (MultiplayerTuning.nearbyRejoinSeconds);
+            // one gone for longer leaves the list, so START does not wait on it and its place is free.
+            if isNearby, !isParty, lobby?.phase == .lobby {
+                for (id, since) in disconnected where now - since >= MultiplayerTuning.nearbyHostGraceSeconds && !transport.peers.contains(id) {
+                    SportsDiagnostics.write("multiplayer: \(id.prefix(8)) did not come back to the lobby in \(Int(now - since)) s; its place is free")
+                    disconnected.removeValue(forKey: id)
+                    lobby?.participants.removeAll { $0.id == id || $0.controllerID == id }; lobby?.queue.removeAll { $0 == id }
+                    lobby?.revision += 1; publishLobby()
                 }
             }
             // A dropped connection gets 15 s; a player who came back mid-match and has to point at the TV again gets longer.
