@@ -762,8 +762,8 @@ final class HubSession {
         if menu.screen != .main && menu.screen != .title { menu.openFromPlaza(.main) }
         evaluate()
     }
-    /// Friends: the Friends list over the controller (who is online, one tap to invite anyone, invites you got). It never
-    /// opens Game Center or a lobby screen. `afterSheet`: called as one of the controller's own sheets (☰) closes.
+    /// Friends: the Friends list over the controller (who is online, one tap to invite anyone, invites you got), after Game Center's
+    /// sign-in when the player is not signed in yet (11-30). It never opens a lobby screen. `afterSheet`: called as one of the controller's own sheets (☰) closes.
     func inviteFriends(afterSheet: Bool = false) {
         Analytics.track("invite_friends_opened")
         haptic()
@@ -771,7 +771,7 @@ final class HubSession {
         else { presentInvite() }
     }
     /// What Friends does: opens the Friends list. Tests count the calls instead.
-    @ObservationIgnored var presentInvite: @MainActor () -> Void = { ClubHub.shared.hubOpen = true; ClubHub.shared.start() }
+    @ObservationIgnored var presentInvite: @MainActor () -> Void = { ClubHub.shared.openFriends() }
     /// Joined a friend's party: whatever was open on this phone closes (the party is in the menu's line-up).
     func joinedParty(host: String) {
         Analytics.track("party_joined")
@@ -893,7 +893,7 @@ final class HubSession {
         nearbyHosting = false; nearbyJoining = nil; nearbyDismissed = []; nearbyBrowsing = false
         nearbyBrowse = Self.browseNearby; nearbyHost = Self.hostNearby; nearbyJoin = Self.joinNearby
         menuScreen = "home"; menuHoverLabel = ""; menuHoverID = ""; menuPhoneSent = false; menuPartySent = ""; MenuPointerSource.shared.stop()
-        presentInvite = { ClubHub.shared.hubOpen = true; ClubHub.shared.start() } }
+        presentInvite = { ClubHub.shared.openFriends() } }
     #endif
 
     // MARK: party (friends in your line-up, the party's game, the ready check)

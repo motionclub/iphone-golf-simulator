@@ -154,6 +154,9 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     private var registered = false
     private var disconnected: Set<String> = []
     private var activeController: GKMatchmakerViewController?
+    /// Apple's own invite screen (Invite friends, 11-30) while it is up: the link waits, and the match it finds is the party's.
+    private var inviteScreen: GKMatchmakerViewController?
+    var inviteScreenUp: Bool { inviteScreen != nil }
     override init() { super.init(); register() }
     var capacity: Int { min(4, GKMatchRequest.maxPlayersAllowedForMatch(of: .peerToPeer)) }
 
@@ -329,7 +332,7 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
         s.matchAlive = match != nil
         s.inLobby = partyInLobby?() ?? false
         // (a match with no party behind it is a quick match: the link leaves it alone)
-        s.signedIn = signedIn(); s.active = appActive(); s.quickMatch = quickToken != 0 || realTimeJoining || (match != nil && !matchIsParty)
+        s.signedIn = signedIn(); s.active = appActive(); s.quickMatch = quickToken != 0 || realTimeJoining || inviteScreen != nil || (match != nil && !matchIsParty)
         s.canJoin = joinAvailable?() ?? true
         s.canHost = hostAvailable == nil ? true : hostAvailable!()
         s.capacity = capacity
@@ -717,6 +720,53 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
         expected[player.gamePlayerID] = invitation.expiresAt
         onInvitationSent?(player.teamPlayerID, stored.matchID, members.count)
         runLink()
+    }
+
+    /// Invite friends (Adnan, 11-30: "it's all through Game Center"): Apple's own invite screen, where the player picks Game Center
+    /// friends, contacts or any phone number; Game Center sends the invite through Messages with `message` as its words (the player may
+    /// edit them there). A friend's tap opens Game Center, then this game, then the party (`player(_:didAccept:)` below). The screen
+    /// stays up until someone joins (Apple's design: it holds the match it is making); the first one in makes it the party's match,
+    /// and anyone after them comes into the same match. A party with friends connected invites into its own match.
+    func presentInviteScreen(on top: UIViewController, message: String) throws {
+        guard signedIn() else { throw MultiplayerError.unavailable("Sign in to Game Center first.") }
+        guard !GKLocalPlayer.local.isMultiplayerGamingRestricted else {
+            throw MultiplayerError.unavailable("Multiplayer is turned off in Screen Time on this phone.")
+        }
+        guard leading else { throw MultiplayerError.invalidOperation("The party leader can invite friends.") }
+        guard peers.count + 2 <= capacity else { throw MultiplayerError.full }
+        guard inviteScreen == nil else { return }
+        let request = GKMatchRequest()
+        request.minPlayers = 2; request.maxPlayers = capacity; request.defaultNumberOfPlayers = capacity
+        request.playerGroup = Int(hostGroup()); request.inviteMessage = message
+        guard let vc = GKMatchmakerViewController(matchRequest: request) else {
+            throw MultiplayerError.unavailable("Game Center can't send invites right now. Try again.")
+        }
+        // (setting a mode the phone's restrictions forbid raises: only with multiplayer allowed, checked above)
+        vc.matchmakingMode = .inviteOnly
+        vc.canStartWithMinimumPlayers = true
+        vc.matchmakerDelegate = self
+        if matchIsParty, let live = (match as? GameKitMatchLink)?.gk { vc.addPlayers(to: live) }
+        stopLinkSearch()
+        inviteScreen = vc
+        SportsDiagnostics.write("invite screen: up (party of \(peers.count + 1))")
+        top.present(vc, animated: true)
+    }
+    /// Apple's invite screen made the match (someone accepted and connected): it is this phone's party, everyone in it let in.
+    private func invitedMatch(_ found: PartyMatchLink) {
+        let ms = Self.now
+        for id in found.playerIDs { barred.remove(id); departed.remove(id); expected[id] = max(expected[id] ?? 0, ms + GameCenterPartyInvitation.lifetime) }
+        SportsDiagnostics.write("invite screen: match with \(found.playerIDs.map { String($0.suffix(6)) })")
+        if match === found { adopt(found); return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do { try await self.attachParty(found, need: Set(found.playerIDs)) }
+            catch { self.onError?(Self.friendly(error, "Couldn't connect to your friend. Ask them to tap the invite again.")) }
+            self.runLink()
+        }
+    }
+    private func inviteScreenClosed(_ vc: GKMatchmakerViewController) {
+        vc.dismiss(animated: true)
+        if inviteScreen === vc { inviteScreen = nil; SportsDiagnostics.write("invite screen: closed"); runLink() }
     }
 
     /// SharePlay: the game shows up on this phone's FaceTime call (Apple's SharePlay bar), and each person on the call who wants to
@@ -1113,6 +1163,8 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     func debugMatchFailed() { matchDied("test: Apple ended the match (error 4)") }
     /// Tests: a quick match Game Center paired (as quickMatch's findMatch hands it over).
     func debugAttachQuick(_ link: PartyMatchLink) { attach(link) }
+    /// Tests: Game Center's invite screen made this match (as its didFind hands it over).
+    func debugInvitedMatch(_ link: PartyMatchLink) { invitedMatch(link) }
     func debugRestore() { restoreParty() }
     func debugTick() { linkTick() }
     #endif
@@ -1160,10 +1212,18 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
         }
     }
     nonisolated func matchmakerViewControllerWasCancelled(_ viewController: GKMatchmakerViewController) {
-        Task { @MainActor [weak self] in guard self?.activeController === viewController else { return }; self?.cancelSearch() }
+        Task { @MainActor [weak self] in
+            if self?.inviteScreen === viewController { self?.inviteScreenClosed(viewController); return }
+            guard self?.activeController === viewController else { return }; self?.cancelSearch()
+        }
     }
     nonisolated func matchmakerViewController(_ viewController: GKMatchmakerViewController, didFailWithError error: Error) {
         Task { @MainActor [weak self] in
+            if self?.inviteScreen === viewController {
+                self?.inviteScreenClosed(viewController)
+                self?.onError?(Self.friendly(error, "Game Center couldn't send the invite. Try again."))
+                return
+            }
             guard self?.activeController === viewController else { return }
             viewController.dismiss(animated: true); self?.activeController = nil
             self?.onError?(Self.friendly(error, "Couldn't find a match. Try again."))
@@ -1172,6 +1232,13 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     nonisolated func matchmakerViewController(_ viewController: GKMatchmakerViewController, didFind match: GKMatch) {
         let delivery = GameKitDelivery(value: match)
         Task { @MainActor [weak self] in
+            if let self, self.inviteScreen === viewController {
+                viewController.dismiss(animated: true); self.inviteScreen = nil
+                // (invited into the party's live match: the same match, not a second wrapper that would hang it up)
+                if let live = self.match as? GameKitMatchLink, live.gk === delivery.value { self.invitedMatch(live) }
+                else { self.invitedMatch(GameKitMatchLink(delivery.value)) }
+                return
+            }
             guard let self, self.activeController === viewController else { delivery.value.disconnect(); return }
             viewController.dismiss(animated: true); self.activeController = nil; self.attach(GameKitMatchLink(delivery.value))
         }

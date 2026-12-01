@@ -6,17 +6,6 @@
 	<true/>
 	<key>CFBundleDisplayName</key>
 	<string>MotionSports</string>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>com.motionclub.invite</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>motionclub</string>
-			</array>
-		</dict>
-	</array>
 	<key>ClubAppStoreURL</key>
 	<string></string>
 	<key>ClubCloudContainer</key>

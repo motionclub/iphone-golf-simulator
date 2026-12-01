@@ -73,8 +73,13 @@ struct MenuPointerPad: View {
                 Button { hub.openPartyGame() } label: { Label("Party game", systemImage: "person.3.fill") }
                     .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("menu-party-game")
             }
-            Button { hub.menuBack() } label: { Label("Back", systemImage: "chevron.left") }
-                .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("menu-back")
+            HStack(spacing: 12) {
+                // one tap: Game Center's invite screen (friends, contacts, any phone number), Game Center sign-in first (11-30)
+                Button { ClubHub.shared.inviteFriends() } label: { Label("Invite", systemImage: "paperplane.fill") }
+                    .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("menu-invite-friends")
+                Button { hub.menuBack() } label: { Label("Back", systemImage: "chevron.left") }
+                    .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("menu-back")
+            }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)

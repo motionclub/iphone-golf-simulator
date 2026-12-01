@@ -102,7 +102,6 @@ struct SportsHome: View {
         }
         .task { while !Task.isCancelled { hub.nearbyTick(); try? await Task.sleep(for: .milliseconds(250)) } }
         .sheet(isPresented: $partyUI.settingsOpen) { PartySettingsView(dismiss: { partyUI.settingsOpen = false }).presentationDetents([.large]) }
-        .onOpenURL { clubHub.open(url: $0) }
         // how to play + play safe: before each lesson, and before the first game of each sport each time the app runs
         .overlay { if let request = playSafe.request { PlaySafeSheet(request: request).transition(.move(edge: .bottom)) } }
         // Game Center / Local Network / camera, asked in context (11-21), over everything including the play-safe card

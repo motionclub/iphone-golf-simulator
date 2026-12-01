@@ -158,6 +158,15 @@ final class ClubHub {
     @ObservationIgnored private var nativeJoining = false
     var canInvite: Bool { link == .online || (access != .signedOut && nativeInvite != nil) }
     @ObservationIgnored var requestPushPermission: @MainActor () -> Void = {}
+    /// Game Center's sign-in, before anything about friends or invites (Adnan, 11-30: "when someone clicks invite friends they need to be
+    /// prompted to allow Game Center immediately"). `then` runs once signed in (at once if already); `onCancel` if the player closes it.
+    @ObservationIgnored var requireGameCenter: @MainActor (_ then: @escaping @MainActor () -> Void, _ onCancel: @escaping @MainActor () -> Void) -> Void = {
+        PermissionGate.shared.requireGameCenter(then: $0, onCancel: $1)
+    }
+    /// Apple's own invite screen (Game Center friends, contacts, any phone number; sent through Messages) with these words.
+    @ObservationIgnored var nativeInviteScreen: (@MainActor (String) throws -> Void)?
+    /// The friends list has been read once this run: a friend who shows up after that is new (they accepted a friend request).
+    @ObservationIgnored private var friendsLoaded = false
 
     // MARK: private
     @ObservationIgnored private var transport: HubTransport?
@@ -241,13 +250,59 @@ final class ClubHub {
         askedPush = true; requestPushPermission()
     }
 
+    /// Add friend: one tap to Apple's friend request sheet (Game Center first). The new friend shows up in the list by itself once they
+    /// accept (the open list reads Game Center again every few seconds, and on every return to the game).
     func addFriend() {
-        do { try source.presentAddFriend() } catch { say(error.localizedDescription) }
+        requireGameCenter({ [weak self] in
+            guard let self else { return }
+            Analytics.track("friend_request_opened")
+            do { try self.source.presentAddFriend() } catch { self.say(error.localizedDescription) }
+        }, {})
+    }
+
+    /// Friends (every menu button that says Friends or Invite): Game Center's sign-in first, then the list, which asks for the friends
+    /// list by itself. Closing Game Center's sign-in opens nothing.
+    func openFriends() {
+        requireGameCenter({ [weak self] in
+            guard let self else { return }
+            self.hubOpen = true; self.start()
+        }, {})
+    }
+
+    /// Invite friends: one tap opens Game Center's own invite screen (Game Center first). There the player picks friends, contacts or
+    /// any phone number, and Game Center sends the invite through Messages with our words; the friend's tap opens Game Center, then the
+    /// game, then this party (Adnan, 11-30: "it's all through Game Center").
+    func inviteFriends() {
+        requireGameCenter({ [weak self] in
+            guard let self else { return }
+            guard let nativeInviteScreen = self.nativeInviteScreen else { self.say("Game Center invites aren't available here."); return }
+            Analytics.track("invite_screen_opened")
+            do { try nativeInviteScreen(Self.inviteMessage(from: self.source.localName.isEmpty ? self.playerName() : self.source.localName)) }
+            catch { self.say(error.localizedDescription) }
+        }, {})
+    }
+    /// The words Game Center puts in the invite (the player can still change them on Apple's screen).
+    nonisolated static func inviteMessage(from name: String) -> String {
+        let who = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(who.isEmpty ? "Your friend" : who) wants to play MotionSports with you! Tap to join the party."
+    }
+
+    /// The list was opened, or Game Center just signed in: Apple's friends-list question if it was never asked, then the friends.
+    func showFriendsNow() async {
+        await refresh()
+        if access == .notDetermined { await allowFriends() }
     }
 
     private func applyFriends(_ list: [FriendProfile]) {
         let old = Dictionary(uniqueKeysWithValues: friends.map { ($0.id, $0) })
         friends = list.map { p in var f = old[p.id] ?? Friend(id: p.id, name: p.name); f.name = p.name; return f }
+        // a friend request was accepted (or a friend got the game) while the game was open: say so
+        let added = friendsLoaded ? list.filter { old[$0.id] == nil } : []
+        friendsLoaded = true
+        if let first = added.first {
+            say(added.count == 1 ? "\(first.name) is now your friend! Tap Invite to play." : "\(added.count) new friends! Tap Invite to play.")
+            haptic()
+        }
         if helloSent { send(HubClientMessage.friends(list.map(\.id))) }
     }
 
@@ -638,6 +693,10 @@ final class ClubHub {
     /// once. Offline: the service keeps it and they get it the moment they open the game (or a notification, where push is set up).
     func invite(_ friend: Friend) {
         guard !blocked.contains(friend.id), friend.id != selfID, joining == nil else { return }
+        requireGameCenter({ [weak self] in self?.sendInvite(friend) }, {})
+    }
+    private func sendInvite(_ friend: Friend) {
+        guard !blocked.contains(friend.id), friend.id != selfID, joining == nil else { return }
         if let nativeInvite, access != .signedOut {
             // several friends at once; the invite waits for each friend's Join (15 minutes), the phone does not
             guard sent[friend.id]?.pending != true, sent[friend.id] != .accepted else { return }
@@ -746,12 +805,6 @@ final class ClubHub {
         send(HubClientMessage.resolve(code))
     }
 
-    func open(url: URL) {
-        if link != .online, cloud.on, let code = ClubCloud.normalized(url.absoluteString) { cloud.join(code: code); return }
-        guard let code = ClubHubConfig.normalizedCode(url.absoluteString) else { return }
-        hubOpen = true
-        resolve(code)
-    }
 
     // MARK: blocks
 
@@ -811,5 +864,6 @@ final class ClubHub {
         friends = []; invites = []; banner = nil; sent = [:]; outgoing = [:]; notice = ""; joining = nil; resolvedInvite = nil
         joinTarget = nil; joinStage = nil; nativeJoining = false; heldForGame = false
         party = nil; relayRoom = nil; snoozed = []; pendingResponse = nil; pendingAccept = nil; askedPush = false; hubOpen = false; you = ""
+        friendsLoaded = false
     }
 }
