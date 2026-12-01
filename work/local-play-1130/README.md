@@ -107,7 +107,7 @@ The failures:
 - `MenuBetaTests`: stale route lists (`partyCastGolf` / `partyCastBowling` are missing from the expectations) and the Calibration row.
 - `MenuFlowRegressionTests.testTennisNeedsAnExternalScreenButGolfDoesNot`.
 
-BASELINE_PLACEHOLDER
+**Baseline:** all 6 of those failing tests also fail on untouched main (`62e7e957b`, a detached checkout run on the same simulator), the same way. They are pre-existing, not caused by this branch.
 
 ### Unity
 
