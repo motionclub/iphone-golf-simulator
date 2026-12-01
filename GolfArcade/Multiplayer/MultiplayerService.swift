@@ -189,6 +189,8 @@ final class MultiplayerService {
     var nearbyPhones: Bool { isNearby && !isParty && !sharedPhoneHost }
     @ObservationIgnored private var injectedNearby = false
     var localJoinCode: String? { isNearby && isOwner ? local?.joinCode : nil }
+    /// The Bonjour name of the Nearby game this phone hosts (an invite from People near you names it).
+    var localServiceName: String? { isOwner ? local?.serviceName : nil }
     func joinLocal(code: String) throws {
         let clean = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let matches = discoveredLobbies.filter { LocalMultiplayerTransport.joinCode(for: $0.id.components(separatedBy: "~").last ?? "") == clean }

@@ -1284,7 +1284,7 @@ final class HubSession {
     @ObservationIgnored var presence: NearbyPresence?
     @ObservationIgnored var makePresence: @MainActor () -> NearbyPresence = { NearbyPresence() }
     /// The Bonjour name of the game this phone hosts (what an invite names). Tests on the in-memory bus give one.
-    @ObservationIgnored var nearbyLobbyName: @MainActor (HubSession) -> String? = { $0.partyService.local?.serviceName }
+    @ObservationIgnored var nearbyLobbyName: @MainActor (HubSession) -> String? = { $0.partyService.localServiceName }
     /// The phones near this one, by name (not this phone).
     private(set) var nearbyPeople: [NearbyPresence.Person] = []
     enum InviteState: Equatable { case sent, accepted, declined }

@@ -287,7 +287,7 @@ final class LocalMultiplayerTransport: RejoiningTransport {
         let wasLink = connections.values.contains { $0 === c }
         if !host, wasLink, canRejoin, reconnectUntil == nil {
             reconnectUntil = uptime + rejoinSeconds
-            SportsDiagnostics.write("nearby: link to the host broke (\(error.localizedDescription)); dialling it again for \(Int(rejoinSeconds)) s")
+            SportsDiagnostics.write("nearby: link to the host broke (\(error.localizedDescription)); dialling it again\(rejoinSeconds.isFinite ? " for \(Int(rejoinSeconds)) s" : " until it is back")")
         }
         guard pending[key] != nil || wasLink else { return }   // (a link already replaced or removed)
         remove(c, key: key)
@@ -322,7 +322,7 @@ final class LocalMultiplayerTransport: RejoiningTransport {
     }
     private func giveUp(_ lobby: DiscoveredLobby, _ error: Error) {
         reconnectUntil = nil
-        SportsDiagnostics.write("nearby: gave up dialling \(lobby.name) after \(Int(rejoinSeconds)) s (\(error.localizedDescription))")
+        SportsDiagnostics.write("nearby: gave up dialling \(lobby.name) (\(error.localizedDescription))")
         onError?(MultiplayerError.unavailable("Lost the connection to \(lobby.name)'s game. Keep the phones close together, with Wi-Fi on."))
         onPeersChanged?()
     }
