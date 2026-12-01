@@ -110,7 +110,7 @@ One more weak spot: a *first* join over peer-to-peer Wi-Fi can take several trie
 
 iOS Simulator (a private `localplay-1130` iPhone 17 Pro; `xcodegen generate`, then `xcodebuild test -scheme GolfArcade CODE_SIGNING_ALLOWED=NO`).
 
-**`LocalPlaySolidTests`: 16/16 pass.**
+**`LocalPlaySolidTests`: 20/20 pass** (12-01 run, with the never-drop, invite and people-list tests; `PermissionGateTests` 13/13; `MultiplayerTests` 129/131, the 2 being the pre-existing name failures below).
 
 Simulated drops and rejoins over an in-memory Nearby "star" (`RejoiningTransport`):
 - lobby blip keeps the seat
