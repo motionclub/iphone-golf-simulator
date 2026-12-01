@@ -2,7 +2,7 @@ import Foundation
 import Network
 
 @MainActor
-final class LocalMultiplayerTransport: MultiplayerTransport {
+final class LocalMultiplayerTransport: RejoiningTransport {
     /// `screen`: phone casting, the host is the game's screen (it plays no one, so `players` counts it too).
     /// `open`: the lobby is still gathering players (no match under way); an older host that says nothing counts as open.
     struct DiscoveredLobby: Identifiable { var id: String; var name: String; var endpoint: NWEndpoint; var sport: String = "tennis"; var players: Int = 1; var screen = false; var open = true }
@@ -24,13 +24,18 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
     private var advertisedMetadata = ""
     private var registered = false
     private var pendingMetadata: (String,Int,Bool,Bool)?
+    /// What the lobby last advertised (a listener started again advertises the same).
+    private var lastMetadata: (String,Int,Bool,Bool) = ("tennis",1,false,true)
     private var host = false
+    /// This phone runs a lobby (from host() until disconnect()): its listener is kept up, started again if it fails.
+    private var hosting = false
     private var generation = 0
     private var sending: Set<String> = []
     private var outbound: [String: [Data]] = [:]
     private var latest: [String: Data] = [:]
     /// `udp`: the host's datagram port (see "Datagrams" below); an older phone sends none and everything stays on TCP.
-    private struct Hello: Codable { var id: String; var version: Int; var token: String; var reason: String?; var udp: UInt16? }
+    /// `hb`: this phone sends link heartbeats (empty frames, 11-30) and understands them; an older phone gets none (it would hang up).
+    private struct Hello: Codable { var id: String; var version: Int; var token: String; var reason: String?; var udp: UInt16?; var hb: Bool? }
     // Datagrams (P3): the 30 Hz pose and the other unreliable packets (pings, heartbeats) go over UDP, so one lost packet is just
     // lost instead of stalling everything behind it on TCP. Lobby, hit and point messages stay on TCP. The host listens on a UDP port
     // (no Bonjour service of its own) and names it in its TCP hello; the guest sends a datagram hello (its id and the lobby secret)
@@ -45,16 +50,37 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
     private enum Datagram: UInt8 { case hello = 1, packet = 2 }
     /// Diagnostics and tests: unreliable packets sent and received as datagrams.
     private(set) var datagramsSent = 0, datagramsReceived = 0
-    /// Set during a match (MultiplayerService): a guest whose connection to the host breaks dials the same lobby again for
-    /// MultiplayerTuning.reconnectSeconds before it reports the error (which ends its match). Wi-Fi blips and roaming survive this.
+
+    // MARK: staying connected (11-30)
+    // Adnan: "Local play keeps disconnecting the person who joined." A guest that has been in the lobby once now dials its host
+    // again whenever the link breaks, in the lobby too (it used to only mid-match, so a blip while the host picked a course was
+    // the end of it), for `rejoinSeconds`; meanwhile `rejoining` says so and the service keeps the guest's lobby, seat and match.
+    // Both ends send an empty frame every `heartbeatSeconds`; a link that carries nothing for `staleSeconds` is dead (a peer-to-peer
+    // Wi-Fi stall, a phone that slept): the guest hangs it up and dials again, the host drops it and keeps the place open.
+
+    /// Legacy switch (MultiplayerService set it for a match): a guest dials again even if it never got into the lobby.
     var holdForReconnect = false
+    var rejoinSeconds = MultiplayerTuning.nearbyRejoinSeconds
+    var heartbeatSeconds = MultiplayerTuning.linkHeartbeatSeconds
+    var staleSeconds = MultiplayerTuning.linkStaleSeconds
+    var rejoining: Bool { reconnectUntil != nil }
     private var joined: DiscoveredLobby?
+    /// Guest: it reached the host's lobby at least once (from then on a broken link is dialled again, not reported).
+    private var connectedOnce = false
     private var reconnectUntil: Double?
+    /// When anything last arrived over each peer's TCP link (heartbeats included); peers that send heartbeats.
+    private var heard: [String: Double] = [:]
+    private var heartbeatPeers: Set<String> = []
+    /// Diagnostics and tests: links hung up as stale, re-dials made, listeners started again.
+    private(set) var staleDrops = 0, redials = 0, listenerRestarts = 0
+    /// Most links the host keeps (four players: the host and three phones); a full host still answers a phone that dials back.
+    static let maxGuests = 3
     private var token = ""
     var joinCode: String { Self.joinCode(for: token) }
     static func joinCode(for token: String) -> String {
         String(token.replacingOccurrences(of: "-", with: "").prefix(6)).uppercased()
     }
+    private var uptime: Double { ProcessInfo.processInfo.systemUptime }
 
     static func advertisedName(_ name: String, token: String) -> String {
         var prefix = ""
@@ -73,8 +99,10 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
     }
     private func parameters() -> NWParameters {
         let tcp = NWProtocolTCP.Options(); tcp.noDelay = true
-        // A phone that vanishes without closing the connection (Wi-Fi lost, app killed) is noticed in a few seconds instead of hours.
-        tcp.enableKeepalive = true; tcp.keepaliveIdle = 2; tcp.keepaliveInterval = 1; tcp.keepaliveCount = 3
+        // A phone that vanishes without closing the connection (Wi-Fi lost, app killed) is noticed even by an older phone that sends
+        // no heartbeats. 11-30: 3 s idle + 3 × 2 s (was 2 + 3 × 1, which cut links in ordinary peer-to-peer Wi-Fi stalls); phones
+        // that send heartbeats are never idle that long, and judge their links by `staleSeconds` instead.
+        tcp.enableKeepalive = true; tcp.keepaliveIdle = 3; tcp.keepaliveInterval = 2; tcp.keepaliveCount = 3
         // Peer-to-peer Wi-Fi (AWDL) for the listener, the browser and every connection: two phones find and reach each other with no
         // shared Wi-Fi network (only Wi-Fi turned on).
         let p = NWParameters(tls: nil, tcp: tcp); p.includePeerToPeer = true
@@ -86,31 +114,60 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
         return p
     }
     func host(name: String) throws {
-        disconnect(); host = true; advertisedHost = name; token = UUID().uuidString
-        let listener = try NWListener(using: parameters())
-        advertisedMetadata = "tennis-1"
-        listener.service = NWListener.Service(name: Self.advertisedName(name, token: token), type: service, txtRecord:NWTXTRecord(["sport":"tennis","players":"1","version":String(MultiplayerPacket.version)]).data)
+        disconnect(); host = true; hosting = true; advertisedHost = name; token = UUID().uuidString
+        lastMetadata = ("tennis",1,false,true)
+        try listen(epoch: generation, port: nil)
+        listenForDatagrams(epoch: generation)
+        keepLinks(epoch: generation)
+    }
+    /// The lobby's Bonjour listener. Started again (same name and secret, the same port if it is free) if it fails: iOS can take a
+    /// suspended app's listener away, and a host whose listener is gone can never be dialled back by its guests.
+    private func listen(epoch: Int, port: NWEndpoint.Port?) throws {
+        let listener: NWListener
+        if let port, let same = try? NWListener(using: parameters(), on: port) { listener = same } else { listener = try NWListener(using: parameters()) }
+        registered = false; advertisedMetadata = ""; pendingMetadata = lastMetadata
+        listener.service = NWListener.Service(name: Self.advertisedName(advertisedHost, token: token), type: service, txtRecord:NWTXTRecord(["sport":"tennis","players":"1","version":String(MultiplayerPacket.version)]).data)
         listener.serviceRegistrationUpdateHandler = { [weak self] change in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.generation == epoch else { return }
                 if case .add = change { self.registered = true; if let (sport,players,screen,open) = self.pendingMetadata { self.pendingMetadata = nil; self.advertise(sport:sport,players:players,screen:screen,open:open) } }
                 #if DEBUG
                 OnlineLobbyProofDriver.event("advertisement",String(describing:change))
                 #endif
             }
         }
-        let epoch = generation
         listener.newConnectionHandler = { [weak self] c in Task { @MainActor in guard self?.generation == epoch else { c.cancel(); return }; self?.connect(c) } }
-        listener.stateUpdateHandler = { [weak self] state in
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
             #if DEBUG
             Task { @MainActor in OnlineLobbyProofDriver.event("listener",String(describing:state)) }
             #endif
-            if case .failed(let error) = state { Task { @MainActor [weak self] in self?.onError?(error) } }
             if case .waiting(let error) = state, Self.isLocalNetworkDenied(error) { Task { @MainActor [weak self] in self?.onError?(MultiplayerError.localNetworkDenied) } }
             if case .ready = state { Task { @MainActor [weak self] in self?.onReady?() } }
+            // 11-30: a failed listener is started again, not reported (reporting it ended the match for everyone)
+            if case .failed(let error) = state {
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == epoch, self.listener === listener else { return }
+                    SportsDiagnostics.write("nearby: lobby listener failed (\(error)); listening again")
+                    self.restartListener(epoch: epoch)
+                }
+            }
         }
         self.listener = listener; listener.start(queue: queue)
-        listenForDatagrams(epoch: epoch)
+    }
+    private func restartListener(epoch: Int) {
+        guard hosting, generation == epoch else { return }
+        let port = listener?.port
+        listener?.stateUpdateHandler = nil; listener?.cancel(); listener = nil
+        listenerRestarts += 1
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, self.hosting, self.generation == epoch, self.listener == nil else { return }
+            do { try self.listen(epoch: epoch, port: port) }
+            catch {
+                SportsDiagnostics.write("nearby: could not listen again (\(error.localizedDescription)); trying in a second")
+                try? await Task.sleep(for: .seconds(1)); self.restartListener(epoch: epoch)
+            }
+        }
     }
     private func listenForDatagrams(epoch: Int) {
         guard let udp = try? NWListener(using: datagramParameters()) else { return }   // (TCP carries everything then)
@@ -125,14 +182,22 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
             }
         } }
         udp.stateUpdateHandler = { [weak self] state in
-            guard case .ready = state else { return }
-            Task { @MainActor in guard let self, self.generation == epoch else { return }; self.udpPort = udp.port?.rawValue }
+            if case .ready = state { Task { @MainActor in guard let self, self.generation == epoch else { return }; self.udpPort = udp.port?.rawValue } }
+            // (a failed datagram listener is opened again; guests that dial back learn its new port, the others use TCP meanwhile)
+            if case .failed = state { Task { @MainActor in
+                guard let self, self.generation == epoch, self.udpListener === udp else { return }
+                udp.cancel(); self.udpListener = nil; self.udpPort = nil
+                try? await Task.sleep(for: .seconds(1))
+                guard self.generation == epoch, self.hosting, self.udpListener == nil else { return }
+                self.listenForDatagrams(epoch: epoch)
+            } }
         }
         udpListener = udp; udp.start(queue: queue)
     }
     /// `open`: false once the match is under way, so phones nearby stop offering "Join …?" for it.
     func advertise(sport: String, players: Int, screen: Bool = false, open: Bool = true) {
         guard host, let listener else { return }; let key = "\(sport)-\(players)-\(screen)-\(open)"
+        lastMetadata = (sport,players,screen,open)
         guard key != advertisedMetadata else { return }
         guard registered else { pendingMetadata = (sport,players,screen,open); return }; advertisedMetadata = key
         var txt = ["sport":sport,"players":String(players),"version":String(MultiplayerPacket.version)]
@@ -163,11 +228,16 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
     func join(_ lobby: DiscoveredLobby) throws {
         guard connections.isEmpty, pending.isEmpty, listener == nil else { throw MultiplayerError.invalidOperation("Leave the current lobby first.") }
         guard let secret = lobby.id.components(separatedBy: "~").last, UUID(uuidString: secret) != nil else { throw MultiplayerError.incompatible }
-        browser?.cancel(); browser = nil; host = false; token = secret; joined = lobby; reconnectUntil = nil
+        browser?.cancel(); browser = nil; host = false; hosting = false; token = secret; joined = lobby; reconnectUntil = nil; connectedOnce = false
+        keepLinks(epoch: generation)
         connect(NWConnection(to: lobby.endpoint, using: parameters()))
     }
+    /// A guest that has been in its host's lobby (or was told to hold for a match) dials it again when the link breaks.
+    private var canRejoin: Bool { !host && joined != nil && (connectedOnce || holdForReconnect) }
     private func connect(_ c: NWConnection) {
-        guard pending.count + connections.count < (host ? 3 : 1) else {
+        // (the host takes more dials than it has room for: a phone dialling back may come in before its old link is noticed gone;
+        // room is checked once the hello says who it is)
+        guard pending.count + connections.count < (host ? Self.maxGuests * 2 : 1) else {
             guard host else { c.cancel(); return }
             c.stateUpdateHandler = { [weak self] state in
                 if case .ready = state { Task { @MainActor in
@@ -182,11 +252,12 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
                 guard let self, epoch == self.generation else { return }
                 switch state {
                 case .ready:
-                    guard let data = try? JSONEncoder().encode(Hello(id: self.localID, version: MultiplayerPacket.version, token: self.token, udp: self.host ? self.udpPort : nil)) else { return }
-                    self.write(data, connection: c) { }
+                    // 11-30: the host reads the guest's hello first and answers it (a full lobby says so in its answer); the guest
+                    // says hello at once, as before, so an older phone on either side still connects.
+                    if !self.host, let data = try? JSONEncoder().encode(self.hello()) { self.write(data, connection: c) { } }
                     self.readHello(c, key: key, epoch: epoch)
-                case .failed(let error): self.remove(c, key: key); if !self.host { self.lost(error) }
-                case .cancelled: self.remove(c, key: key); if !self.host { self.lost(MultiplayerError.unavailable("The local lobby closed the connection.")) }
+                case .failed(let error): self.linkBroke(c, key: key, error: error)
+                case .cancelled: self.linkBroke(c, key: key, error: MultiplayerError.unavailable("The local lobby closed the connection."))
                 default: break
                 }
             }
@@ -195,38 +266,83 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(10))
             guard let self, self.generation == epoch, self.pending[key] != nil else { return }
-            c.cancel(); self.remove(c, key: key); self.lost(MultiplayerError.unavailable("Local lobby connection timed out. Keep both phones close together, with Wi-Fi turned on (no shared network needed)."))
+            // (a host only lets a dial that never finished go: nothing to report, its own guests are fine)
+            c.cancel(); self.remove(c, key: key)
+            if !self.host { self.lost(MultiplayerError.unavailable("Local lobby connection timed out. Keep both phones close together, with Wi-Fi turned on (no shared network needed).")) }
         }
     }
-    /// A guest lost (or could not reach) the host. Mid-match it dials again, once a second, until reconnectSeconds have passed;
-    /// otherwise, or after that, the error goes up (and its match ends).
+    private func hello(reason: String? = nil) -> Hello {
+        Hello(id: localID, version: MultiplayerPacket.version, token: token, reason: reason, udp: host ? udpPort : nil, hb: true)
+    }
+    /// A link closed or failed. The guest starts dialling back before anyone hears the host is missing (so the service sees it as
+    /// reconnecting, never as gone); the host just lets it go.
+    private func linkBroke(_ c: NWConnection, key: UUID, error: Error) {
+        let wasLink = connections.values.contains { $0 === c }
+        if !host, wasLink, canRejoin, reconnectUntil == nil {
+            reconnectUntil = uptime + rejoinSeconds
+            SportsDiagnostics.write("nearby: link to the host broke (\(error.localizedDescription)); dialling it again for \(Int(rejoinSeconds)) s")
+        }
+        guard pending[key] != nil || wasLink else { return }   // (a link already replaced or removed)
+        remove(c, key: key)
+        if !host { lost(error) }
+    }
+    /// A guest lost (or could not reach) the host. Once it has been in the lobby it dials again, once a second, until rejoinSeconds
+    /// have passed; otherwise, or after that, the error goes up (the service then leaves the lobby, or its match ends).
     private func lost(_ error: Error) {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard !host, holdForReconnect, let lobby = joined, connections.isEmpty else { reconnectUntil = nil; onError?(error); return }
-        let until = reconnectUntil ?? now + MultiplayerTuning.reconnectSeconds; reconnectUntil = until
-        guard now < until else { reconnectUntil = nil; onError?(error); return }
+        guard !host else { return }
+        guard canRejoin, let lobby = joined, connections.isEmpty else { reconnectUntil = nil; onError?(error); return }
+        let until = reconnectUntil ?? uptime + rejoinSeconds; reconnectUntil = until
+        guard uptime < until else { giveUp(lobby, error); return }
         guard pending.isEmpty else { return }   // (a dial is already under way; its own failure comes back here)
         let epoch = generation
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            guard let self, self.generation == epoch, !self.host, self.connections.isEmpty, self.pending.isEmpty else { return }
+            guard let self, self.generation == epoch, !self.host, self.connections.isEmpty, self.pending.isEmpty, self.reconnectUntil != nil else { return }
+            self.redials += 1
             self.connect(NWConnection(to: lobby.endpoint, using: self.parameters()))
         }
     }
+    private func giveUp(_ lobby: DiscoveredLobby, _ error: Error) {
+        reconnectUntil = nil
+        SportsDiagnostics.write("nearby: gave up dialling \(lobby.name) after \(Int(rejoinSeconds)) s (\(error.localizedDescription))")
+        onError?(MultiplayerError.unavailable("Lost the connection to \(lobby.name)'s game. Keep the phones close together, with Wi-Fi on."))
+        onPeersChanged?()
+    }
     private func readHello(_ c: NWConnection, key: UUID, epoch: Int) {
         read(c) { [weak self] data in
-            guard let self, self.generation == epoch, let data, let hello = try? JSONDecoder().decode(Hello.self, from: data) else { c.cancel(); return }
-            if let reason = hello.reason { self.onError?(MultiplayerError.unavailable(reason)); c.cancel(); return }
+            guard let self, self.generation == epoch, self.pending[key] === c else { return }
+            guard let data, let hello = try? JSONDecoder().decode(Hello.self, from: data) else { c.cancel(); return }
+            if let reason = hello.reason {
+                // (a guest dialling back to a host that still holds its dead link may hear "full": it dials again, quietly)
+                if !self.canRejoin { self.onError?(MultiplayerError.unavailable(reason)) }
+                c.cancel(); return
+            }
             guard hello.version == MultiplayerPacket.version else { self.onError?(MultiplayerError.incompatible); c.cancel(); return }
             guard hello.token == self.token, UUID(uuidString: hello.id) != nil, hello.id != self.localID else { c.cancel(); return }
+            if self.host {
+                // room is for phones not already in: one dialling back replaces its old link, a new one needs a free place
+                if self.connections[hello.id] == nil, self.connections.count >= Self.maxGuests {
+                    if let full = try? JSONEncoder().encode(self.hello(reason: MultiplayerError.full.localizedDescription)) { self.pending.removeValue(forKey: key); Self.sendThenClose([full], on: c) }
+                    return
+                }
+                guard let answer = try? JSONEncoder().encode(self.hello()) else { c.cancel(); return }
+                self.write(answer, connection: c) { }
+            }
             if let stale = self.connections[hello.id] {
                 // The same player dialled in again (it knows the lobby's secret): its old connection is dead and this one replaces it.
                 guard self.host else { c.cancel(); return }
                 self.connections.removeValue(forKey: hello.id); self.outbound.removeValue(forKey: hello.id); self.latest.removeValue(forKey: hello.id); self.sending.remove(hello.id)
                 self.dropDatagrams(hello.id)
                 stale.cancel()
+                SportsDiagnostics.write("nearby: \(hello.id.prefix(8)) dialled back in; its old link is replaced")
+            }
+            if !self.host {
+                if self.reconnectUntil != nil { SportsDiagnostics.write("nearby: back in the host's lobby") }
+                self.connectedOnce = true
             }
             self.reconnectUntil = nil
+            self.heard[hello.id] = self.uptime
+            if hello.hb == true { self.heartbeatPeers.insert(hello.id) } else { self.heartbeatPeers.remove(hello.id) }
             self.pending.removeValue(forKey: key); self.connections[hello.id] = c; self.onPeersChanged?(); self.readPacket(c, id: hello.id, epoch: epoch)
             // a guest opens its datagram flow to the host it has just reached (after every reconnect too: a fresh flow)
             if !self.host, let port = hello.udp.flatMap(NWEndpoint.Port.init(rawValue:)), case .hostPort(let address, _)? = c.currentPath?.remoteEndpoint {
@@ -238,17 +354,45 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
         read(c) { [weak self] data in
             guard let self, self.generation == epoch, self.connections[id] === c else { return }
             guard let data else { c.cancel(); return }
-            self.onData?(data, id); self.readPacket(c, id: id, epoch: epoch)
+            self.heard[id] = self.uptime
+            if !data.isEmpty { self.onData?(data, id) }   // (an empty frame is a heartbeat: it only says the link is alive)
+            self.readPacket(c, id: id, epoch: epoch)
         }
     }
-    /// TCP has no message boundaries. Read the exact header, then a bounded body.
+    /// TCP has no message boundaries. Read the exact header, then a bounded body. A zero length is a heartbeat (empty data).
     private func read(_ c: NWConnection, completion: @escaping @MainActor (Data?) -> Void) {
         c.receive(minimumIncompleteLength: 4, maximumLength: 4) { data, _, complete, error in
             guard error == nil, !complete, let data, data.count == 4 else { Task { @MainActor in completion(nil) }; return }
             let n = data.reduce(0) { ($0 << 8) | Int($1) }
-            guard n > 0, n <= MultiplayerPacket.maximumBytes else { c.cancel(); Task { @MainActor in completion(nil) }; return }
+            if n == 0 { Task { @MainActor in completion(Data()) }; return }
+            guard n <= MultiplayerPacket.maximumBytes else { c.cancel(); Task { @MainActor in completion(nil) }; return }
             c.receive(minimumIncompleteLength: n, maximumLength: n) { body, _, done, error in
                 Task { @MainActor in completion(error == nil && !done && body?.count == n ? body : nil) }
+            }
+        }
+    }
+    /// The heartbeat and the stale-link watch, while this lobby (host or guest) lasts.
+    private func keepLinks(epoch: Int) {
+        Task { @MainActor [weak self] in
+            var last = ProcessInfo.processInfo.systemUptime
+            while let self, self.generation == epoch {
+                try? await Task.sleep(for: .seconds(self.heartbeatSeconds))
+                guard self.generation == epoch else { return }
+                let now = self.uptime
+                // the app was suspended (no timer ran): nothing could be heard meanwhile, so every link gets a fresh chance
+                if now - last > max(2, self.heartbeatSeconds * 4) { for id in self.heard.keys { self.heard[id] = now } }
+                last = now
+                self.beat(now: now)
+            }
+        }
+    }
+    private func beat(now: Double) {
+        for (id, c) in connections where heartbeatPeers.contains(id) {
+            if !sending.contains(id) { write(Data(), connection: c) { } }
+            if now - (heard[id] ?? now) > staleSeconds {
+                staleDrops += 1
+                SportsDiagnostics.write("nearby: nothing from \(id.prefix(8)) for \(String(format: "%.1f", now - (heard[id] ?? now))) s; \(host ? "letting the link go (it can dial back)" : "dialling the host again")")
+                heard[id] = now; c.cancel()   // (its .cancelled state removes it; a guest dials again from there)
             }
         }
     }
@@ -267,15 +411,28 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
         let n = UInt32(data.count)
         var framed = Data([UInt8((n >> 24) & 255), UInt8((n >> 16) & 255), UInt8((n >> 8) & 255), UInt8(n & 255)]); framed.append(data)
         connection.send(content: framed, completion: .contentProcessed { [weak self] error in
-            Task { @MainActor in if let error { if self?.host == true { connection.cancel() } else if self?.holdForReconnect == true { connection.cancel() /* its .cancelled state re-dials */ } else { self?.onError?(error) } }; completion() }
+            Task { @MainActor in
+                if let error, let self {
+                    // a host lets the link go (its guest dials back); a guest hangs up and dials again (its .cancelled state does that)
+                    if self.host || self.canRejoin { connection.cancel() } else { self.onError?(error) }
+                }
+                completion()
+            }
         })
     }
+    /// Reliable packets waiting for one peer before its link counts as stuck (it is then hung up and, for a guest, dialled again).
+    static let stuckQueue = 256
     func send(_ data: Data, to ids: [String]?, reliable: Bool) throws {
         guard data.count <= MultiplayerPacket.maximumBytes else { throw MultiplayerError.invalidOperation("Network packet is too large.") }
         for id in ids ?? peers {
-            guard connections[id] != nil else { continue }
+            guard let c = connections[id] else { continue }
             if reliable {
-                guard (outbound[id]?.count ?? 0) < 64 else { throw MultiplayerError.unavailable("A local peer is not keeping up.") }
+                guard (outbound[id]?.count ?? 0) < Self.stuckQueue else {
+                    // 11-30: was an error thrown at the caller (which stopped sending to the other phones too): a link this far behind
+                    // is stuck, so it is started afresh
+                    SportsDiagnostics.write("nearby: \(Self.stuckQueue) packets waiting for \(id.prefix(8)); starting its link again")
+                    outbound[id] = nil; c.cancel(); continue
+                }
                 outbound[id, default: []].append(data)
             } else if let flow = datagrams[id], datagramsUp(id), data.count <= Self.datagramLimit {
                 var datagram = Data([Datagram.packet.rawValue]); datagram.append(data)
@@ -296,8 +453,20 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
     }
     private func remove(_ c: NWConnection, key: UUID) {
         pending.removeValue(forKey: key)
-        for id in Array(connections.keys) where connections[id] === c { connections.removeValue(forKey: id); outbound.removeValue(forKey: id); latest.removeValue(forKey: id); sending.remove(id); dropDatagrams(id) }
+        for id in Array(connections.keys) where connections[id] === c { connections.removeValue(forKey: id); outbound.removeValue(forKey: id); latest.removeValue(forKey: id); sending.remove(id); dropDatagrams(id); heard[id] = nil }
         onPeersChanged?()
+    }
+    func resumeLink() {
+        let now = uptime
+        for id in heard.keys { heard[id] = now }
+        if hosting {
+            // a listener iOS took away while the app slept: listening again, same lobby
+            let alive: Bool = { guard let listener else { return false }; switch listener.state { case .failed, .cancelled: return false; default: return true } }()
+            if !alive { SportsDiagnostics.write("nearby: the lobby listener is gone after the app slept; listening again"); restartListener(epoch: generation) }
+        } else if reconnectUntil != nil, let lobby = joined {
+            reconnectUntil = now + rejoinSeconds
+            if connections.isEmpty, pending.isEmpty { redials += 1; connect(NWConnection(to: lobby.endpoint, using: parameters())) }
+        }
     }
 
     // MARK: datagrams
@@ -371,10 +540,10 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
         }
     }
     func disconnect() {
-        generation += 1; registered = false; pendingMetadata = nil; advertisedMetadata = ""; browser?.cancel(); browser = nil; listener?.cancel(); listener = nil
+        generation += 1; hosting = false; registered = false; pendingMetadata = nil; advertisedMetadata = ""; browser?.cancel(); browser = nil; listener?.cancel(); listener = nil
         udpListener?.cancel(); udpListener = nil; udpPort = nil
         datagrams.values.forEach { $0.cancel() }; unclaimed.values.forEach { $0.cancel() }; datagrams.removeAll(); unclaimed.removeAll(); datagramHeard.removeAll()
-        joined = nil; reconnectUntil = nil; holdForReconnect = false
+        joined = nil; reconnectUntil = nil; holdForReconnect = false; connectedOnce = false; heard.removeAll(); heartbeatPeers.removeAll()
         // 11-27: reliable packets still queued (the "leave" just broadcast, above all) go out before the link closes; until now they
         // were thrown away, so the friend's phone never heard the host had left and sat waiting for it to come back.
         var flushing = Set<ObjectIdentifier>()
@@ -390,5 +559,9 @@ final class LocalMultiplayerTransport: MultiplayerTransport {
     func debugDatagramsUp(_ id: String) -> Bool { datagramsUp(id) }
     /// Tests: the host's TCP connections break (as a Wi-Fi blip would) while its listeners stay up.
     func debugDropConnections() { connections.values.forEach { $0.cancel() } }
+    /// Tests: this phone stops sending heartbeats and answering (a link that stalls without closing, as peer-to-peer Wi-Fi can).
+    var debugMute = false { didSet { if debugMute { heartbeatPeers.removeAll() } } }
+    /// Tests: the listener fails as iOS can fail a suspended app's listener.
+    func debugFailListener() { restartListener(epoch: generation) }
     #endif
 }

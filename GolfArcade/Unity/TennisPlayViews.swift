@@ -1145,6 +1145,18 @@ struct CastScreenOverlay: View {
 }
 
 /// Phone casting, on a player's phone: the screen phone is away. The game waits for it (up to the away limit) and goes on when it is back.
+/// 11-30: a Nearby guest's link to the host broke mid-match and is being dialled again: the game waits, and says so (it used to
+/// end on the spot, or sit silent).
+struct NearbyReconnectingBanner: View {
+    let host: String
+    var body: some View {
+        MapStatusCard(skin: .current, title: "Reconnecting to \(host)…",
+                      detail: "Keep the phones close together. Your place in the game is kept.") {
+            ProgressView().controlSize(.small)
+        }
+        .accessibilityIdentifier("nearby-reconnecting")
+    }
+}
 struct CastScreenAwayBanner: View {
     var body: some View {
         MapStatusCard(skin: .current, title: "Waiting for the screen phone",

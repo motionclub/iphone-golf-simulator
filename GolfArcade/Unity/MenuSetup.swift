@@ -12,6 +12,22 @@ enum MenuSetup {
     static let bowlingTagHex: [BowlingVenueChoice: String] = [.rooftop: "A592E0", .beachcourt: "35DCCB", .crater: "FF8B2B"]
     /// Local golf's and bowling's player count, picked on the TV's players screen before the course / lane setup.
     static var passPlayers = 2
+    /// 11-30 (Adnan: "have a choice between one phone local play and multi phone local play for other sports"): golf's and bowling's
+    /// LOCAL PLAY asks on its setup screen whether everyone plays on this one phone, passed round, or each on their own phone (this
+    /// phone hosts a game nearby that friends join from their banner). Remembered between launches; "Everyone's phone" by default,
+    /// as LOCAL PLAY always offered friends' phones first. Tennis is always one phone per player.
+    /// (Unity draws two choices as half-width segments, ~320 px at 28 pt: the labels are kept short enough to stay on one line)
+    static let phonesChoices = ["One phone (pass it)", "Everyone's phone"]
+    static var everyonesPhone: Bool {
+        get { UserDefaults.standard.object(forKey: "localPlay.everyonesPhone") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "localPlay.everyonesPhone") }
+    }
+    static func phonesRow() -> Row { Row(key: "phones", label: "Play on", choices: phonesChoices, value: everyonesPhone ? 1 : 0) }
+    /// The setup's second line for LOCAL PLAY: what the phone choice means right now.
+    static func localLine(_ pick: String) -> String {
+        guard everyonesPhone else { return "Pass this phone round · " + pick.lowercased() }
+        return HubSession.shared.localPlayNames.isEmpty ? "Friends: open Local play on your phones to join" : pick
+    }
     static let lengths = ["3 games", "1 set", "Best of 3"]
     /// The court badges' colours (TennisVenueChoice.tint: Club.sky / violet / coral).
     static let tagHex: [TennisVenueChoice: String] = [.resort: "3FA9F5", .skyscraper: "8A4FFF", .volcano: "FF6B4A"]
@@ -40,8 +56,8 @@ enum MenuSetup {
                 Row(key: "level", label: "Coach level", choices: levels, value: menu.trainingLevel)])
         case "bay-golf-round", "bay-golf-pass":
             let pass = mode == "bay-golf-pass"
-            return State(mode: mode, sport: "golf", title: pass ? localTitle : "Golf", line2: "Pick a course", start: "TEE OFF",
-                         map: session.golfCourse, maps: golfMaps, rows: [
+            return State(mode: mode, sport: "golf", title: pass ? localTitle : "Golf", line2: pass ? localLine("Pick a course") : "Pick a course", start: "TEE OFF",
+                         map: session.golfCourse, maps: golfMaps, rows: (pass ? [phonesRow()] : []) + [
                 Row(key: "holes", label: "Holes", choices: holes, value: holeIndex)])
         case "bay-bowling-play":
             return State(mode: mode, sport: "bowling", title: "Bowling", line2: "Pick a lane", start: "START GAME", map: session.bowlingVenue, maps: bowlingMaps, rows: [])
@@ -49,7 +65,7 @@ enum MenuSetup {
             return State(mode: mode, sport: "bowling", title: "Exhibition", line2: "Pick a lane", start: "START GAME", map: session.bowlingVenue, maps: bowlingMaps, rows: [
                 Row(key: "opponent", label: "CPU opponent", choices: BowlingOpponent.allCases.map(\.name), value: session.bowlingOpponent.rawValue)])
         case "bay-bowling-pass":
-            return State(mode: mode, sport: "bowling", title: localTitle, line2: "Pick a lane", start: "START GAME", map: session.bowlingVenue, maps: bowlingMaps, rows: [])
+            return State(mode: mode, sport: "bowling", title: localTitle, line2: localLine("Pick a lane"), start: "START GAME", map: session.bowlingVenue, maps: bowlingMaps, rows: [phonesRow()])
         default: return nil
         }
     }
@@ -57,8 +73,11 @@ enum MenuSetup {
     /// LOCAL PLAY's heading: how many will pass this phone, or (friends' phones joined: HubSession.localPlayNames) who is playing.
     static var localTitle: String {
         let names = HubSession.shared.localPlayNames
-        guard !names.isEmpty else { return "Local play · \(passPlayers) players" }
-        let shown = names.prefix(4).map { String($0.prefix(12)) }
+        guard everyonesPhone else { return "Local play · \(passPlayers) players, one phone" }
+        guard !names.isEmpty else { return "Local play · waiting for friends' phones" }
+        // (a friend dialling back keeps their place: "Sam (reconnecting)", the name cut, never the marker)
+        let marker = " (reconnecting)"
+        let shown = names.prefix(4).map { $0.hasSuffix(marker) ? String($0.dropLast(marker.count).prefix(12)) + marker : String($0.prefix(12)) }
         return "Local play · " + shown.joined(separator: " · ")
     }
 
@@ -89,6 +108,7 @@ enum MenuSetup {
             session.tennisDifficulty = TennisMenu.trainingLevels[menu.trainingLevel].difficulty
         case "holes": session.golfHoles = SportsSession.golfRoundLengths[min(max(0, index), SportsSession.golfRoundLengths.count - 1)]
         case "players": passPlayers = min(max(2, index), 4)
+        case "phones": everyonesPhone = index == 1   // (HubSession.localPlayTick starts or stops hosting on its next tick)
         default: break
         }
     }
@@ -96,6 +116,10 @@ enum MenuSetup {
     /// START on the TV: the match the mode's own phone screen would have started, with the court / course already picked.
     static func start(_ mode: String) {
         let menu = TennisMenu.shared
+        // Everyone's phone with nobody in yet: say how friends join, and wait (it never turns into a one-phone game by itself)
+        if (mode == "bay-golf-pass" || mode == "bay-bowling-pass"), everyonesPhone, !HubSession.shared.localPlayHasFriends {
+            HubSession.shared.noFriendsJoinedYet(mode == "bay-golf-pass" ? .golf : .bowling); return
+        }
         HubSession.shared.startFromMenu(mode) {
             switch mode {
             case "bay-tennis-exhibition":
@@ -108,15 +132,17 @@ enum MenuSetup {
             case "bay-golf-round":
                 menu.openFromPlaza(.main); menu.begin(MenuLaunch(sport: .golf, mode: .round), skipMap: true)
             case "bay-golf-pass":
-                // (friends' phones joined: their game, everyone on their own phone; nobody did: pass this one round)
-                if HubSession.shared.startLocalPlay(.golf, players: passPlayers) { return }
+                // (Everyone's phone: their game, everyone on their own phone; One phone: pass this one round)
+                if everyonesPhone, HubSession.shared.startLocalPlay(.golf, players: passPlayers) { return }
+                HubSession.shared.stopLocalPlay()
                 menu.openFromPlaza(.localPlayers); menu.startPassThePhone(passPlayers)
             case "bay-bowling-play":
                 menu.openFromPlaza(.main); menu.begin(MenuLaunch(sport: .bowling, mode: .round), skipMap: true)
             case "bay-bowling-exhibition":
                 menu.openFromPlaza(.main); menu.begin(MenuLaunch(sport: .bowling, mode: .exhibition), skipMap: true)
             case "bay-bowling-pass":
-                if HubSession.shared.startLocalPlay(.bowling, players: passPlayers) { return }
+                if everyonesPhone, HubSession.shared.startLocalPlay(.bowling, players: passPlayers) { return }
+                HubSession.shared.stopLocalPlay()
                 menu.openFromPlaza(.localPlayers); menu.startBowlingPassThePhone(passPlayers)
             default: break
             }

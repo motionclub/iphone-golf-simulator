@@ -1806,6 +1806,7 @@ extension MultiplayerTests {
     /// now always lands, and pass the phone seats all four (one hero each in Unity: a golfer view per seat, a bowler per player).
     func testLocalPlayPlayerCountReachesFourForGolfAndBowling() throws {
         let saved = MenuSetup.passPlayers; defer { MenuSetup.passPlayers = saved }
+        let savedChoice = MenuSetup.everyonesPhone; MenuSetup.everyonesPhone = false; defer { MenuSetup.everyonesPhone = savedChoice }   // (11-30: the count names a one-phone game)
         for mode in ["bay-golf-pass", "bay-bowling-pass"] {
             let hub = HubSession(); hub.debugLive(session: "p")
             MenuSetup.passPlayers = 2
@@ -1814,7 +1815,7 @@ extension MultiplayerTests {
             hub.receive(["type": "menuSet", "session": "p", "message": "players|4"])
             hub.receive(["type": "menuSetup", "session": "p", "message": mode])
             XCTAssertEqual(MenuSetup.passPlayers, 4, "\(mode): four players picked is four players")
-            XCTAssertEqual(MenuSetup.localTitle, "Local play · 4 players")
+            XCTAssertEqual(MenuSetup.localTitle, "Local play · 4 players, one phone")
             // the new order (setup, then count)
             hub.receive(["type": "menuSetup", "session": "p", "message": mode])
             hub.receive(["type": "menuSet", "session": "p", "message": "players|3"])
