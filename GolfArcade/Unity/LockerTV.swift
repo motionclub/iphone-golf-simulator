@@ -9,7 +9,7 @@ import Foundation
 enum LockerTV {
     static let sports: [(id: String, label: String)] = [("tennis", "TENNIS"), ("golf", "GOLF"), ("bowling", "BOWLING")]
     /// Top, Bottom, Shoes and Accessories are the clothes (colours per sport); Body is the mirror (skin, player, hand); Emotes the three picks.
-    static let sections: [(id: String, label: String)] = [("top", "TOP"), ("bottom", "BOTTOM"), ("shoes", "SHOES"), ("accessories", "ACCESSORIES"), ("body", "BODY"), ("emotes", "EMOTES")]
+    static let sections: [(id: String, label: String)] = [("top", "TOP"), ("bottom", "BOTTOM"), ("shoes", "SHOES"), ("gear", "GEAR"), ("accessories", "ACCESSORIES"), ("body", "BODY"), ("emotes", "EMOTES")]
     /// The emote slot being filled (the TV's EMOTES section).
     static var emoteSlot = 0
 
@@ -45,6 +45,14 @@ enum LockerTV {
             title = "Bottom"; blocks = [colours("shorts", "\(bottom) COLOUR", p)]
         case "shoes":
             title = "Shoes"; blocks = [colours("accent", "SHOE COLOUR", p)]
+        case "gear":
+            // the gear items (Candy Cane racket / club / balls, the party clubs, golf balls): one pick list per slot this sport has
+            title = "Gear"
+            guard let sp = Sport(rawValue: sport) else { return nil }
+            for slot in [LockerSlot.racket, .club, .ball] where LockerCatalog.slots(for: sp).contains(slot) {
+                let items = LockerCatalog.items(sport: sp, slot: slot)
+                blocks.append(words("gear:\(sport):\(slot.rawValue)", slot.title(for: sp).uppercased(), items.map { ($0.id, $0.name) }, on: p.equipped(slot, sport: sp).id))
+            }
         case "accessories":
             title = "Accessories"
             if sport == "tennis" { blocks.append(colours("racket", "RACKET COLOUR", p)) }
@@ -84,6 +92,12 @@ enum LockerTV {
             let slot = String(k.dropFirst(7))
             guard Player.outfitSlots.contains(slot) else { return }
             if value == "kit" { p.clearOutfit(slot) } else if value.count == 6, UInt64(value, radix: 16) != nil { p.setOutfitHex(slot, value) } else { return }
+        case let k where k.hasPrefix("gear:"):
+            // "gear:golf:club" | "party.candycane"
+            let parts = k.split(separator: ":").map(String.init)
+            guard parts.count == 3, let sp = Sport(rawValue: parts[1]), let slot = LockerSlot(rawValue: parts[2]),
+                  let item = LockerCatalog.items(sport: sp, slot: slot).first(where: { $0.id == value }) else { return }
+            p.equip(item, sport: sp)
         case "skin":
             guard let i = Int(value), LockerColor.skinPresets.indices.contains(i) else { return }
             p.setSkin(LockerColor.skinPresets[i])

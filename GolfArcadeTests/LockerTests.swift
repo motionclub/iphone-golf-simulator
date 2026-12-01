@@ -162,7 +162,7 @@ final class LockerTests: XCTestCase {
         menu.tap("lk-tab-customize")
         let customize = menu.rows(.character)
         XCTAssertEqual(customize[0], ["lk-sport-tennis", "lk-sport-golf", "lk-sport-bowling"], "Customize switches sports too")
-        XCTAssertEqual(customize.dropFirst(2).prefix(7).map { $0 }, [["lk-body"], ["lk-hand"], ["lk-back"], ["lk-skin"], ["lk-shirt"], ["lk-shorts"], ["lk-shoes"]])
+        XCTAssertEqual(customize.dropFirst(2).prefix(8).map { $0 }, [["lk-body"], ["lk-hand"], ["lk-back"], ["lk-face"], ["lk-skin"], ["lk-shirt"], ["lk-shorts"], ["lk-shoes"]])
     }
 
     /// MENU HERO: the Customize tab's "Back" row flips racket / golf bag, the pick is part of the saved player, and a profile saved before it existed carries the bag.
@@ -180,6 +180,32 @@ final class LockerTests: XCTestCase {
         let decoded = try JSONDecoder().decode(Player.self, from: JSONEncoder().encode(p))
         XCTAssertEqual(decoded.backCarry, .racket)
         XCTAssertEqual(BackCarry.racket.accessoryID, "racket_back"); XCTAssertEqual(BackCarry.bag.accessoryID, "golf_bag")
+    }
+
+    /// COSMETICS: the phone locker's Customize tab puts the cigar on and takes it off (saved on the player).
+    func testFaceRowEquipsTheCigar() {
+        let menu = TennisMenu.shared
+        menu.debugShow(.character)
+        menu.tap("lk-tab-customize")
+        menu.lockerEdit { $0.face = .nothing }
+        menu.tap("lk-face")
+        XCTAssertEqual(menu.player?.face, .cigar)
+        menu.tap("lk-face")
+        XCTAssertEqual(menu.player?.face, .nothing)
+    }
+
+    /// CANDY CANE: the phone locker's Gear shelf lists it for every sport, and picking it equips it.
+    func testCandyCaneOnTheGearShelf() {
+        let menu = TennisMenu.shared
+        menu.debugShow(.character)
+        for (sport, slot, id) in [("tennis", "racket", "racket.candycane"), ("golf", "club", "party.candycane"), ("bowling", "ball", "bowl.candycane")] {
+            menu.tap("lk-sport-\(sport)"); menu.tap("lk-slot-\(slot)")
+            XCTAssertTrue(menu.rows(.character).contains { $0.contains("lk-item-\(id)") }, "\(id) on the \(sport) shelf")
+            menu.tap("lk-item-\(id)")
+            XCTAssertEqual(menu.player?.equipped(LockerSlot(rawValue: slot)!, sport: Sport(rawValue: sport)!).id, id)
+            menu.tap("lk-item-standard")
+        }
+        menu.tap("lk-sport-tennis"); menu.tap("lk-slot-skin")   // leave the shared menu as the other tests expect it
     }
 
     func testSportToggleSwapsRacketForClubAndBack() {

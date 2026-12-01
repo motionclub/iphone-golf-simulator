@@ -344,6 +344,11 @@ struct IslandLockerScreen: View {
                     let backs: [BackCarry] = [.racket, .bag, .nothing]
                     IslandSegments(titles: backs.map(\.title), selected: backs.firstIndex(of: player.backCarry) ?? 1, compact: compact) { i in menu.lockerEdit { $0.backCarry = backs[i] } }
                 }
+                // COSMETICS: what the hero has in the mouth (nothing / the lit cigar), saved on the player like the back pick
+                labelledRow("Face", id: "lk-face") {
+                    let faces = FaceChoice.allCases
+                    IslandSegments(titles: faces.map(\.title), selected: faces.firstIndex(of: player.face) ?? 0, compact: compact) { i in menu.lockerEdit { $0.face = faces[i] } }
+                }
                 labelledRow("Skin", id: "lk-skin", custom: "skin") {
                     IslandSwatchRow(colours: LockerColor.skinPresets.map { Color(hex: LockerColor.ramp(LockerColor.skinStops, $0)) }, selected: menu.lockerSkinIndex(), size: 28 * k) { menu.lockerPickSkin($0) }
                 }

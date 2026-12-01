@@ -20,7 +20,7 @@ namespace GolfArcade.Hub.Menu
 
         static readonly (string id, string label)[] LockerSections =
         {
-            ("top", "TOP"), ("bottom", "BOTTOM"), ("shoes", "SHOES"), ("accessories", "ACCESSORIES"), ("body", "BODY"), ("emotes", "EMOTES"),
+            ("top", "TOP"), ("bottom", "BOTTOM"), ("shoes", "SHOES"), ("gear", "GEAR"), ("accessories", "ACCESSORIES"), ("body", "BODY"), ("emotes", "EMOTES"),
         };
         static readonly (string id, string label)[] LockerSports = { ("tennis", "TENNIS"), ("golf", "GOLF"), ("bowling", "BOWLING") };
 

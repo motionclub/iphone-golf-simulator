@@ -13,7 +13,7 @@ import XCTest
     }
 
     func testSectionsAreTopBottomShoesAccessoriesThenBodyAndEmotes() {
-        XCTAssertEqual(LockerTV.sections.map(\.id), ["top", "bottom", "shoes", "accessories", "body", "emotes"])
+        XCTAssertEqual(LockerTV.sections.map(\.id), ["top", "bottom", "shoes", "gear", "accessories", "body", "emotes"])
         XCTAssertEqual(LockerTV.sports.map(\.id), ["tennis", "golf", "bowling"])
     }
 
@@ -29,6 +29,25 @@ import XCTest
             XCTAssertEqual(LockerTV.state(sport: "tennis", section: "accessories")!.blocks.map(\.key), ["colour:racket", "hat", "face", "back"])
             XCTAssertEqual(LockerTV.state(sport: "golf", section: "accessories")!.blocks.map(\.label), ["CLUB COLOUR", "HAT", "FACE", "ON YOUR BACK"], "clubs live under Accessories now")
             XCTAssertEqual(LockerTV.state(sport: "bowling", section: "accessories")!.blocks.map(\.key), ["hat", "face", "back"])
+        }
+    }
+
+    /// CANDY CANE on the TV: the GEAR section lists each sport's racket / club / ball picks, and a pick equips it.
+    func testGearSectionEquipsCandyCane() {
+        withPlayer {
+            let s = SportsSession.shared
+            XCTAssertEqual(LockerTV.state(sport: "tennis", section: "gear")!.blocks.map(\.key), ["gear:tennis:racket"])
+            XCTAssertEqual(LockerTV.state(sport: "golf", section: "gear")!.blocks.map(\.key), ["gear:golf:club", "gear:golf:ball"])
+            XCTAssertEqual(LockerTV.state(sport: "bowling", section: "gear")!.blocks.map(\.key), ["gear:bowling:ball"])
+            for (key, id, sport, slot) in [("gear:tennis:racket", "racket.candycane", Sport.tennis, LockerSlot.racket),
+                                           ("gear:golf:club", "party.candycane", .golf, .club), ("gear:bowling:ball", "bowl.candycane", .bowling, .ball)] {
+                XCTAssertTrue(LockerTV.state(sport: sport.rawValue, section: "gear")!.blocks.first { $0.key == key }!.choices.contains { $0.id == id })
+                LockerTV.set(key, id)
+                XCTAssertEqual(s.players[s.playerIndex].equipped(slot, sport: sport).id, id)
+                XCTAssertTrue(LockerTV.state(sport: sport.rawValue, section: "gear")!.blocks.first { $0.key == key }!.choices.first { $0.id == id }!.on)
+            }
+            LockerTV.set("gear:golf:club", "not.a.club")
+            XCTAssertEqual(s.players[s.playerIndex].equipped(.club, sport: .golf).id, "party.candycane", "an unknown id changes nothing")
         }
     }
 
