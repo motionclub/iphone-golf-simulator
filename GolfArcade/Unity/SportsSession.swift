@@ -1155,20 +1155,42 @@ final class SportsSession {
         SportsDiagnostics.write("pause reason=\(reason) phase=\(phase)")
         if multiplayerMatchID != nil { MultiplayerService.shared.shareDiagnostic("pause reason=\(reason) setup=\(setupStage)") }
         sendJSON(["version":1,"session":sessionID,"action":"pause","reason":reason]); paused=true; status=reason
+        // in a match every phone hears it at once ("Paused by <name>"), from this phone too (it may have no game running to say it)
+        if multiplayerMatchID != nil { MultiplayerService.shared.setMenuPaused(true) }
         // Bowling's controller has no Ready button: whatever paused it (Unity's own pause, the TV dropping), the pause menu comes up
         // so Resume is one tap away. Before, such a pause left the bowler frozen with "Hold to start" still on the phone (11-21 playtest).
-        if reason == "Paused on phone — tap Ready to continue" || sport == "bowling", ready, loading.finished, finishedMatch == nil {
+        // (11-30: the TV going away opens it too, so Connect TV is right there: before, golf's READY and tennis's Resume stayed on screen
+        // and did nothing without a TV)
+        if reason == "Paused on phone — tap Ready to continue" || sport == "bowling" || reason.hasPrefix("Display disconnected"), ready, loading.finished, finishedMatch == nil {
             menuPauseVisible = true
             if sport != "golf" { SportsDisplays.shared.showMenu(); if !displayConnected { SportsDisplays.shared.showMatchControls() } }
         }
     }
+    /// Another player tapped Resume for everyone (MultiplayerService.resumeEveryone, 11-30): a pause from this phone's own pause menu ends
+    /// as if Resume had been tapped here. Nothing else is touched: a tennis setup still in progress, or a TV that went away, keeps its pause.
+    func resumeAsked(by name: String) {
+        guard active, paused, menuPauseVisible, multiplayerMatchID != nil, setupStage == .playing || sport != "tennis" else { return }
+        SportsDiagnostics.write("resume asked by \(name)")
+        readyToPlay()
+        if !paused { resumedBy = name; resumedByAt = Date() }
+    }
+    /// Who resumed this phone's pause from another phone, shown for a moment over the controller.
+    private(set) var resumedBy: String?
+    private(set) var resumedByAt: Date?
     func resume() {
+        // 11-30: paused so long that the match let this player go (AwayPolicy's limit): back to the menu, saying why, not into a game
+        // that no longer has them (their throws or shots would be played twice)
+        if multiplayerMatchID != nil, MultiplayerService.shared.droppedFromMatch {
+            SportsDiagnostics.write("resume: this phone was dropped from the match while paused; leaving")
+            HubSession.shared.leaveOnlineMatch(); MultiplayerService.shared.noteDroppedWhilePaused(); return
+        }
         guard displayConnected || multiplayerControllerOnly || phonePlay || castScreen else { pause(reason: "Reconnect your TV or Mac to continue."); return }
         guard sport != "tennis" || setupStage == .playing else { status = SportsMotion.pointPrompt; SportsDiagnostics.write("resume blocked setup=\(setupStage)"); return }
         guard ready, phase == "steering" else { status="Tap Ready to set your center and play."; SportsDiagnostics.write("resume blocked ready=\(ready) phase=\(phase)"); return }
         menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true
-        if !displayConnected && !phonePlay { SportsDisplays.shared.restorePhoneControls() }
+        if !displayConnected && !phonePlay && !castScreen { SportsDisplays.shared.restorePhoneControls() }
         command("resume"); paused=false; status="Playing"
+        if multiplayerMatchID != nil { MultiplayerService.shared.setMenuPaused(false) }
         if sport == "tennis" { tennisControllerActive=true }
         SportsDiagnostics.write("resume phase=\(phase) target=\(target)")
     }

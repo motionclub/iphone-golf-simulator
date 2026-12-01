@@ -215,7 +215,6 @@ struct GolfPhoneController: View {
             }
         }
         .statusBarHidden().persistentSystemOverlays(.hidden).preferredColorScheme(.dark)
-        .overlay(alignment: .top) { PartyHoldBanner(session: session) }
         .sheet(isPresented: $session.menuPauseVisible) {
             GamePauseMenu(session: session)
         }
@@ -757,10 +756,11 @@ extension GolfPhoneController {
                 .accessibilityIdentifier("golf-aim-reading")
             handheldSwingSlot.position(x: 394, y: 100)
             Button { session.pause() } label: {
-                Image(systemName: "pause.fill").font(.system(size: 17, weight: .black)).foregroundStyle(.white)
-                    .frame(width: 40, height: 40).background(skin.surface, in: Circle())
+                Image(systemName: "pause.fill").font(.system(size: 19, weight: .black)).foregroundStyle(.white)
+                    .frame(width: 44, height: 44).background(skin.surface, in: Circle())
                     .overlay(Circle().stroke(.white, lineWidth: 2.5))
-            }.position(x: 440, y: 18).accessibilityLabel("Pause golf").accessibilityIdentifier("golf-pause")
+                    .frame(width: 56, height: 56).contentShape(Circle())   // (a thumb-sized target around it, 11-30)
+            }.buttonStyle(.plain).position(x: 436, y: 24).accessibilityLabel("Pause golf").accessibilityIdentifier("golf-pause")
             Text(reading.party?.myTurn == false ? "WATCH THE SHOT" : "DRAG TO AIM · TAP TO SWING · TAP AGAIN TO CANCEL")
                 .font(GolfControllerStyle.font(10)).foregroundStyle(skin.ink)
                 .frame(width: 464).position(x: 232, y: 208)

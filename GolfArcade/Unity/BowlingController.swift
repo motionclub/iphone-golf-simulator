@@ -57,7 +57,6 @@ struct BowlingPhoneController: View {
             if phase != "Setup" && phase != "Hold" && phase != "Approach" { holding = false }
         }
         .onDisappear { if holding { release() } }
-        .overlay(alignment: .top) { PartyHoldBanner(session: session) }
         .sheet(isPresented: $session.menuPauseVisible) { GamePauseMenu(session: session) }
     }
 
@@ -87,6 +86,13 @@ struct BowlingPhoneController: View {
             if waiting { emotes } else { lastThrow }
         }
         .padding(.horizontal, 22).padding(.vertical, 26)
+        // 11-30: pause lives top right on every turn, as golf's and tennis's (it sat in LAST THROW, which is swapped for the emotes
+        // whenever someone else bowls, so most of a game with friends or the CPU had no pause at all)
+        .overlay(alignment: .topTrailing) {
+            Button { session.pause() } label: { MapPauseFace(skin: skin, size: 56) }
+                .buttonStyle(.plain).contentShape(Circle()).padding(.top, 18).padding(.trailing, 16)
+                .accessibilityLabel("Pause bowling").accessibilityIdentifier("bowling-pause")
+        }
         .background(MapControllerBackground(skin: skin))
     }
 
@@ -286,8 +292,6 @@ struct BowlingPhoneController: View {
                 }
                 .accessibilityElement(children: .ignore).accessibilityLabel(state.mph > 0 ? String(format: "Last throw %.1f miles an hour", state.mph) : "No throw yet")
                 .accessibilityIdentifier("bowling-last-throw")
-                Button { session.pause() } label: { MapPauseFace(skin: skin, size: 58) }
-                    .buttonStyle(.plain).accessibilityLabel("Pause bowling").accessibilityIdentifier("bowling-pause")
             }
         }
     }

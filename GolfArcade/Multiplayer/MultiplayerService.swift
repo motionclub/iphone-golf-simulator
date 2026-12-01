@@ -1164,7 +1164,9 @@ final class MultiplayerService {
         // 11-27: Local Play (not a party): the host left. The guest dropped this packet (owner-only below), waited ~30 s for the
         // host to come back, then ended on an error. Now it ends at once and says why.
         if packet.kind == "leave", !isOwner, !isParty, peer == state.ownerID { hostLeft(state); return }
-        if ["ready","queue","loaded","calibrated","setupStep","startRequest","display","screenDelay","leave","availability","look","emote","return","keepWaiting","endCast","startCast"].contains(packet.kind) {
+        // Resume for everyone: a guest's ask goes to the leader (a control, below); the leader's word comes back to every guest
+        if packet.kind == "resumeAll", !isOwner { if peer == state.ownerID { resumeAllArrived(from: packet.payload) }; return }
+        if ["ready","queue","loaded","calibrated","setupStep","startRequest","display","screenDelay","leave","availability","look","emote","return","keepWaiting","endCast","startCast","resumeAll"].contains(packet.kind) {
             if isOwner { handleControl(packet) }; return
         }
         if packet.kind == "input" {
@@ -1220,6 +1222,10 @@ final class MultiplayerService {
         case "keepWaiting":
             guard lobby?.phase == .loading, p.matchID == lobby?.matchID, loadingNeedsDecision else { return }
             loadingStarted = now; loadingNeedsDecision = false; try? broadcast("loadContinue"); return
+        case "resumeAll":
+            // anyone may end a pause (11-30): every phone hears who asked, and each one paused from its own menu resumes itself
+            guard [.calibrating, .playing].contains(lobby?.phase ?? .lobby) else { return }
+            try? broadcast("resumeAll", payload: p.sender); resumeAllArrived(from: p.sender); return
         case "return":
             // after the result anyone may bring the lobby back; in a friends' party a player may leave the game early (Leave game)
             if lobby?.phase == .results || lobby?.phase == .interrupted { try? returnToLobby(rotateSeats: !isParty) }
@@ -1317,9 +1323,19 @@ final class MultiplayerService {
                 if lobby!.participants[i].seat >= 0 && lobby!.phase == .playing { lastError = "\(lobby!.participants[i].name) left the match." }
                 if lobby!.participants[i].seat >= 0 { try? broadcast("drop", payload: p.sender); pushRuntime("drop", payload: p.sender) }
             }
+            let leaver = lobby!.participants[i]
             lobby!.participants.removeAll { $0.id == p.sender || $0.controllerID == p.sender }; lobby!.queue.removeAll { $0 == p.sender }; awaitingCalibration.remove(p.sender)
             dropped[p.sender] = nil
+            // 11-30: a Local Play guest who leaves a one-against-one game ends it for everyone, with a clear message, instead of leaving
+            // the host against a CPU "until they're back" (tennis) or a CPU copy of them (bowling). Golf plays on: its round passes
+            // a golfer who left and finishes with whoever is still there.
+            if !isParty, leaver.seat >= 0, lobby!.phase == .playing, Self.leaveEndsGame(sport: lobby!.sport, competitorsLeft: lobby!.competitors.count, minimum: lobby!.minimumCompetitors) {
+                interrupt("\(leaver.name) left, so the game ended.")
+                try? broadcast("notice", payload: lastError ?? ""); return
+            }
         case "availability":
+            // one phone passed round (pass-the-phone): nobody else to wait for, and its own pause must never drop it from its own game
+            guard !sharedPhoneHost else { return }
             lobby!.participants[i].paused = p.payload == "false"
             if lobby!.participants[i].seat >= 0 && lobby!.phase == .playing {
                 if p.payload == "false" { disconnected[p.sender] = now; try? broadcast("suspend", payload: p.sender); pushRuntime("suspend", payload: p.sender) }
@@ -1447,8 +1463,11 @@ final class MultiplayerService {
         guard isOwner else {
             // nothing was heard from the owner while this phone slept: its silence clock starts afresh
             if foreground { lastHeard[state.ownerID] = now; silenceArmedAt = now + MultiplayerTuning.silenceGrace }
-            saidAvailable = foreground
-            try? sendControl("availability", payload: foreground ? "true" : "false"); return
+            // 11-30: back in the app with its pause menu still open, the player is still paused (before, coming back lifted everyone's
+            // hold while this phone sat paused, so the game stalled on their turn with no word why)
+            let here = foreground && !(SportsSession.shared.menuPauseVisible && SportsSession.shared.paused)
+            saidAvailable = here
+            try? sendControl("availability", payload: here ? "true" : "false"); return
         }
         // The host leaving no longer ends the match: tennis goes on on the other phone against the CPU, golf waits for the host's
         // simulation. Everyone is told, so their games mark the host as away, and the host has awayLimitSeconds to come back.
@@ -1679,14 +1698,59 @@ final class MultiplayerService {
         try? sendPacket(p, to: nil)
     }
 
+    // MARK: pause and resume, for everyone (11-30, Adnan: "on two phone mode u can't click leave ... it makes no sense rn")
+
+    /// This phone's pause menu opened or closed. The match hears it at once from here, not only through the game: the game says so
+    /// too (SportsMultiplayer.Command), but a phone that only controls may have no game running to say it. Same packet, so a repeat is
+    /// harmless.
+    func setMenuPaused(_ paused: Bool) {
+        let screen = lobby?.participants.first { $0.id == localID }?.isCastScreen == true
+        guard matchConfiguration != nil, lobby?.phase == .playing, localSeat >= 0 || screen, !sharedPhoneHost else { return }
+        if !isOwner { saidAvailable = !paused }
+        try? sendControl("availability", payload: paused ? "false" : "true")
+    }
+    /// Resume for everyone: any player may end a pause, whoever paused it. The leader passes the word to every phone
+    /// (`resumeAll`), and each phone that is paused from its own pause menu resumes itself; a phone that is out of the app stays away.
+    func resumeEveryone() {
+        guard [.calibrating, .playing].contains(lobby?.phase ?? .lobby) else { return }
+        SportsDiagnostics.write("multiplayer: resume for everyone")
+        try? sendControl("resumeAll")
+    }
+    /// This phone resumed after the match had let it go: the menu says why.
+    func noteDroppedWhilePaused() { lastError = "You were paused too long, so the game went on without you." }
+    /// Who asked to resume (their id), heard on this phone; tests read the last one.
+    private(set) var lastResumeAsk: String?
+    var onResumeAsked: ((String) -> Void)?
+    private func resumeAllArrived(from id: String) {
+        lastResumeAsk = id
+        guard id != localID else { return }
+        let name = lobby.flatMap { l in l.participants.first { $0.id == id }.map { l.displayName(of: $0) } } ?? "A player"
+        if let onResumeAsked { onResumeAsked(name) } else { SportsSession.shared.resumeAsked(by: name) }
+    }
+    /// The players who paused the running match on another phone (their pause menu, or out of the app), as every phone shows them.
+    static func pausedBy(_ lobby: MultiplayerLobby?, localID: String) -> [String] {
+        guard let lobby, lobby.phase == .playing else { return [] }
+        return lobby.participants.filter { $0.id != localID && $0.paused == true && $0.connected && ($0.seat >= 0 || $0.isCastScreen) }.map { lobby.displayName(of: $0) }
+    }
+    /// A Local Play (not a party) guest leaving mid-game: does the game end for everyone? Tennis is one against one, and bowling has no
+    /// way to drop a bowler but a CPU copy, so they end when too few are left; golf passes the golfer and plays on.
+    static func leaveEndsGame(sport: MultiplayerSport, competitorsLeft: Int, minimum: Int) -> Bool {
+        sport != .golf && competitorsLeft < max(2, minimum)
+    }
+    var pausedByOthers: [String] { Self.pausedBy(lobby, localID: localID) }
+    /// A pause holds the whole match (everyone waits): tennis always, and Local Play golf and bowling (`partyHold`). Online golf and
+    /// bowling play on, passing the away player's turns (AwayPolicy, 10-18).
+    var pauseHoldsEveryone: Bool { lobby?.sport == .tennis || isNearby || lobby?.hasCastScreen == true }
+
     /// 11-28 (Adnan: a pause "needs to actually work as a pause, especially local"): in a Local Play golf or bowling game, a player
     /// who paused (or left the app) pauses it for everyone until they are back. Online their turns still pass and the others play on;
     /// tennis already holds its match while anyone is away. Read from the lobby every phone has (`paused`, set by the owner from each
     /// phone's availability), so it needs no packets of its own. A phone that drops (not `connected`) lets the game go on as before.
     private(set) var heldBy: [String] = []
     static func partyHold(_ lobby: MultiplayerLobby?, nearby: Bool, running: Bool) -> [String] {
-        guard nearby, running, let lobby, lobby.phase == .playing, lobby.sport == .golf || lobby.sport == .bowling else { return [] }
-        return lobby.participants.filter { $0.paused == true && $0.connected && $0.seat >= 0 }.map(\.name)
+        // (phone casting holds too, over data as well: the screen phone draws everyone's game, so its pause is everyone's)
+        guard let lobby, nearby || lobby.hasCastScreen, running, lobby.phase == .playing, lobby.sport == .golf || lobby.sport == .bowling else { return [] }
+        return lobby.participants.filter { $0.paused == true && $0.connected && ($0.seat >= 0 || $0.isCastScreen) }.map(\.name)
     }
     private func updatePartyHold() {
         let names = Self.partyHold(lobby, nearby: isNearby, running: matchConfiguration != nil)
@@ -1776,7 +1840,8 @@ final class MultiplayerService {
                 }
             }
             // A dropped connection gets 15 s; a player who came back mid-match and has to point at the TV again gets longer.
-            for (id, since) in disconnected where now - since >= dropAfter(id) {
+            // (never this phone: a host whose own pause ran long would turn its own player into a CPU; its game waits, and anyone can resume it)
+            for (id, since) in disconnected where id != localID && now - since >= dropAfter(id) {
                 SportsDiagnostics.write("multiplayer dropped \(id == localID ? "this phone" : String(id.prefix(8))) after \(Int(now - since)) s paused or silent")
                 disconnected.removeValue(forKey: id); silent.removeValue(forKey: id); awaitingCalibration.remove(id); stats.drops += 1; try? broadcast("drop", payload: id); pushRuntime("drop", payload: id)
                 if let i = lobby?.participants.firstIndex(where: { $0.id == id }) { lobby!.participants[i].seat = -1; lobby!.participants[i].connected = id == localID || transport.peers.contains(id) }

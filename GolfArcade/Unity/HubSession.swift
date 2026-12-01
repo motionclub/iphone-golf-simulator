@@ -461,6 +461,8 @@ final class HubSession {
     }
     /// What each choice does for this player now (the pause menus say it before they leave).
     var leaveGameLine: String {
+        // in a match: the line the pause menu's Leave match says (MatchExit), so every leave button tells the same story
+        if session.multiplayerMatchID != nil, partyService.lobby != nil { return MatchExit.consequence(session, service: partyService) }
         let service = partyService
         guard service.isParty, let lobby = service.lobby else { return "You go back to the Plaza." }
         if lobby.phase == .results { return "Everyone goes back to the Plaza together." }
