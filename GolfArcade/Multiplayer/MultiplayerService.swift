@@ -185,8 +185,12 @@ final class MultiplayerService {
         return transport.peers.filter { !listed.contains($0) }.count
     }
     var isNearby: Bool { (local != nil || sharedPhoneHost || injectedNearby) && transport != nil }
+    /// Friends' phones in the same room (Nearby, not pass the phone, not a party): nobody is ever dropped automatically (12-01).
+    var nearbyPhones: Bool { isNearby && !isParty && !sharedPhoneHost }
     @ObservationIgnored private var injectedNearby = false
     var localJoinCode: String? { isNearby && isOwner ? local?.joinCode : nil }
+    /// The Bonjour name of the Nearby game this phone hosts (an invite from People near you names it).
+    var localServiceName: String? { isOwner ? local?.serviceName : nil }
     func joinLocal(code: String) throws {
         let clean = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let matches = discoveredLobbies.filter { LocalMultiplayerTransport.joinCode(for: $0.id.components(separatedBy: "~").last ?? "") == clean }
@@ -983,6 +987,22 @@ final class MultiplayerService {
             }
         }
     }
+    /// Host (Nearby): take a friend's phone out of this game on purpose (the people list's Remove, for a phone that is not coming
+    /// back). Never done automatically (12-01). Their phone hears why if it is still there.
+    func removeNearbyPlayer(_ id: String) throws {
+        guard isOwner, nearbyPhones, id != localID, let state = lobby, let i = state.participants.firstIndex(where: { $0.id == id }) else {
+            throw MultiplayerError.invalidOperation("Only the host can do that.")
+        }
+        let name = state.participants[i].name
+        if [.loading, .calibrating, .playing].contains(state.phase), state.participants[i].seat >= 0 {
+            playerLeft(id, "was removed by the host")
+        }
+        lobby?.participants.removeAll { $0.id == id || $0.controllerID == id }; lobby?.queue.removeAll { $0 == id }
+        disconnected[id] = nil; silent[id] = nil; awaitingCalibration.remove(id)
+        lobby?.revision += 1; publishLobby()
+        try? transmit("notice", payload: "\(hostName) took you out of the game.", to: [id])
+        SportsDiagnostics.write("multiplayer: the host removed \(name)")
+    }
     /// Guest (Nearby): the host's phone is gone for good (its link could not be dialled again). Out of its lobby and game, and why.
     private func hostLost() {
         let name = hostName, playing = matchConfiguration != nil
@@ -1551,6 +1571,10 @@ final class MultiplayerService {
     var continuesWhileAway: Bool { !sharedPhoneHost && (lobby?.sport == .tennis || lobby?.sport == .golf || lobby?.sport == .bowling) }
     /// How long a competitor who went quiet or left the app keeps their place in the match.
     private func dropAfter(_ id: String) -> Double {
+        // 12-01 (Adnan: "even if its laggy, it should not disconnect someone locally, never do that"): phones in the same room keep
+        // their place in the game for as long as it lasts; their turns pass or the CPU covers them meanwhile, and they play on when
+        // they are back. Only Leave (theirs) or the host's Remove takes a player out.
+        if nearbyPhones { return .infinity }
         if continuesWhileAway { return MultiplayerTuning.awayLimitSeconds }
         return awaitingCalibration.contains(id) ? MultiplayerTuning.recalibrationSeconds : 15
     }
@@ -1659,8 +1683,8 @@ final class MultiplayerService {
         // the last match's packets (and any overflow report) must not use up this match's room in the bridge
         runtimeClear()
         silent.removeAll(); silenceArmedAt = .infinity; local?.holdForReconnect = true; recentReliable.removeAll()
-        // (a guest whose link breaks mid-match keeps dialling its host for as long as the host would keep its place)
-        if let link = transport as? RejoiningTransport { link.rejoinSeconds = MultiplayerTuning.awayLimitSeconds }
+        // (a Nearby guest whose link breaks mid-match keeps dialling its host, as in the lobby: never given up by itself)
+        if let link = transport as? RejoiningTransport { link.rejoinSeconds = MultiplayerTuning.nearbyRejoinSeconds }
         matchConfiguration = config; quickSport = nil; lastError = nil; stats = NetStats(); moves = MoveStats(); nextMoveReport = now + 10
         lastMoveFrom.removeAll(); lastOwnMove = -Double.infinity; nextWake.removeAll(); nextSelfWake = 0; waitingNotice.removeAll(); saidAvailable = nil
         localLoadReport = nil; localCalibrationReported = false; nextSetupReport = 0; scheduledRunAt = 0
@@ -1911,16 +1935,6 @@ final class MultiplayerService {
                     lastError = text; try? broadcast("notice", payload: text)
                 }
             }
-            // 11-30: Nearby lobby: a phone whose link dropped keeps its place while it dials back (MultiplayerTuning.nearbyRejoinSeconds);
-            // one gone for longer leaves the list, so START does not wait on it and its place is free.
-            if isNearby, !isParty, lobby?.phase == .lobby {
-                for (id, since) in disconnected where now - since >= MultiplayerTuning.nearbyHostGraceSeconds && !transport.peers.contains(id) {
-                    SportsDiagnostics.write("multiplayer: \(id.prefix(8)) did not come back to the lobby in \(Int(now - since)) s; its place is free")
-                    disconnected.removeValue(forKey: id)
-                    lobby?.participants.removeAll { $0.id == id || $0.controllerID == id }; lobby?.queue.removeAll { $0 == id }
-                    lobby?.revision += 1; publishLobby()
-                }
-            }
             // A dropped connection gets 15 s; a player who came back mid-match and has to point at the TV again gets longer.
             // (never this phone: a host whose own pause ran long would turn its own player into a CPU; its game waits, and anyone can resume it)
             for (id, since) in disconnected where id != localID && now - since >= dropAfter(id) {
@@ -1939,7 +1953,7 @@ final class MultiplayerService {
             SportsDiagnostics.write("multiplayer owner silent \(String(format: "%.1f", now - (lastHeard[owner] ?? now))) s; holding")
         }
         // A guest whose host has been gone from the match for the whole away limit: the match is over.
-        if !isOwner, let since = ownerMissingSince, now - since >= MultiplayerTuning.awayLimitSeconds {
+        if !isOwner, !nearbyPhones, let since = ownerMissingSince, now - since >= MultiplayerTuning.awayLimitSeconds {
             ownerMissingSince = nil
             if lobby?.phase == .playing { let screen = lobby?.hasCastScreen == true; lobby?.phase = .interrupted; stopRuntime(); lastError = screen ? "The screen phone was away too long, so the game ended." : "The host was away too long, so the match ended." }
         }

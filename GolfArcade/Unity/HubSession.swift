@@ -1,4 +1,5 @@
 import SwiftUI
+import Network
 
 /// The menu (PLAN_PointerMenu.md): Unity's Hub scene is the game's only menu and the phone is its controller (MenuControllerView).
 /// This owns that session: when to open the menu, the runtime start, the menu's commands and Unity's menu events, and the party's
@@ -484,6 +485,8 @@ final class HubSession {
         let outcome = AwayPolicy.outcome(away: seconds, inOnlineMatch: inMatch, inParty: service.lobby != nil || ClubHub.shared.party != nil,
                                          droppedFromMatch: service.droppedFromMatch)
         guard outcome != .stay else { return }
+        // 12-01: phones in the same room never leave their game by themselves, however long the app was away
+        if service.nearbyPhones { SportsDiagnostics.write("away \(Int(seconds)) s: staying in the nearby game"); return }
         SportsDiagnostics.write("away \(Int(seconds)) s: \(outcome)")
         matchOver = nil
         // too long for the match, not for the party (it waits partyLimit): only the game is left
@@ -887,6 +890,8 @@ final class HubSession {
     /// Tests: the menu back on Home, nothing sent yet (no Unity in the simulator).
     func debugMenu(leader: Bool = true) { menuScreen = "home"; menuPartySent = ""; menuPhoneSent = false }
     func debugPartyTick() { partyTick() }
+    /// Tests and snapshots: the people near this phone.
+    func debugPeople(_ people: [NearbyPresence.Person]) { nearbyPeople = people }
     /// Tests: the menu not live for a moment (booting again on the TV or the phone).
     func debugSetPhase(_ next: Phase) { phase = next }
     /// Tests: LOCAL PLAY open for this sport (the menu's players screen), hosting already done by the test.
@@ -1058,7 +1063,7 @@ final class HubSession {
     @ObservationIgnored private var nearbyDismissed: Set<String> = []
     @ObservationIgnored private var nearbyBrowsing = false
     /// How long a join may take before the banner gives up (the transport's own connection timeout is 10 s).
-    static let nearbyJoinSeconds = 15.0
+    static let nearbyJoinSeconds = 35.0   // (12-01: a first peer-to-peer join dials again for up to 30 s: LocalMultiplayerTransport)
     /// Network seams (tests use an in-memory link). Each gets the hub, so no closure keeps one alive.
     @ObservationIgnored var nearbyBrowse: @MainActor (HubSession, Bool) -> Void = HubSession.browseNearby
     @ObservationIgnored var nearbyHost: @MainActor (HubSession) throws -> Void = HubSession.hostNearby
@@ -1194,7 +1199,7 @@ final class HubSession {
         }
         // (11-30: a phone still joining, its hello on the way, counts: stepping back then closed the game under it)
         let someoneIn = partyService.lobby?.participants.contains { $0.id != partyService.localID && !$0.isGuest } ?? true || partyService.joiningPeers > 0
-        guard nearbyHosting, !someoneIn, castHosting == nil, hostRelooks < Self.maxHostRelooks else { hostAloneSince = nil; return }
+        guard nearbyHosting, station == Self.nearbyBay, !someoneIn, castHosting == nil, hostRelooks < Self.maxHostRelooks else { hostAloneSince = nil; return }
         guard let since = hostAloneSince else { hostAloneSince = now; hostRelookAfter = Double.random(in: Self.relookRange); return }
         guard now - since >= hostRelookAfter else { return }
         hostAloneSince = nil; hostRelooks += 1
@@ -1203,12 +1208,7 @@ final class HubSession {
             stopHostingNearby(); nearbyRelooking = true
             nearbyLookingSince = now; nearbyLookedFor = 0
             nearbyBrowsing = true; nearbyBrowse(self, true)
-        } else if let sport = localPlaySport {
-            nearbyHosting = false
-            if partyService.lobby == nil || partyService.lobby?.phase == .lobby { partyService.leave("looking for a friend's game") }
-            nearbyRelooking = true
-            lookThenHostLocal(sport)
-        }
+        }   // (LOCAL PLAY golf/bowling no longer steps back to look: friends' games show in People near you, 12-01)
     }
     private func stopHostingNearby() {
         castHosting = nil
@@ -1277,7 +1277,117 @@ final class HubSession {
         if nearbyHosting, partyService.lobby == nil, station != Self.nearbyBay, Self.castSport(station) == nil { nearbyHosting = false; castHosting = nil; localPlaySport = nil }
         localPlayTick()
         keepAwakeInNearbyLobby()
+        presenceTick()
     }
+
+    // MARK: People near you (12-01, Adnan: "shows you ppl near u to play locally and then u can choose who to invite, not just pop up a
+    // join on the other persons screen. local play, then show whos near")
+
+    /// Every phone with the app open says it is here (NearbyPresence) once Local Network has been asked; off under unit tests unless a
+    /// test turns it on (it opens real sockets).
+    static var presenceEnabled = !PermissionGate.unitTestHost
+    @ObservationIgnored var presence: NearbyPresence?
+    @ObservationIgnored var makePresence: @MainActor () -> NearbyPresence = { NearbyPresence() }
+    /// The Bonjour name of the game this phone hosts (what an invite names). Tests on the in-memory bus give one.
+    @ObservationIgnored var nearbyLobbyName: @MainActor (HubSession) -> String? = { $0.partyService.localServiceName }
+    /// The phones near this one, by name (not this phone).
+    private(set) var nearbyPeople: [NearbyPresence.Person] = []
+    enum InviteState: Equatable { case sent, accepted, declined }
+    /// What happened to the invites this phone's game sent, by person.
+    private(set) var invited: [String: InviteState] = [:]
+    @ObservationIgnored private var inviteFor: [String: String] = [:]
+    /// An invite this phone received, waiting for Join / No thanks.
+    private(set) var pendingInvite: NearbyPresence.Invite?
+    var wantsPresence: Bool {
+        Self.presenceEnabled && foreground && !SportsSession.benchmark && permissions.localPlayAsked && !partyService.localNetworkDenied
+    }
+    /// What the others see this phone doing.
+    var presenceStatus: NearbyPresence.Status {
+        if session.active { return .busy }
+        if nearbyHosting, partyService.isOwner, let lobby = partyService.lobby, lobby.phase == .lobby, let name = nearbyLobbyName(self) {
+            return .hosting(sport: lobby.sport.rawValue, lobby: name)
+        }
+        return partyService.lobby == nil && nearbyJoining == nil ? .free : .busy
+    }
+    private var presenceName: String { menu.player?.name ?? menuPlayerName ?? "Player" }
+    private func presenceTick() {
+        guard wantsPresence else {
+            if let p = presence { p.stop(); presence = nil; nearbyPeople = [] }
+            return
+        }
+        let p = presence ?? startPresence()
+        p.start(name: presenceName, status: presenceStatus)
+        if !nearbyHosting, !invited.isEmpty { invited = [:]; inviteFor = [:] }
+    }
+    @discardableResult private func startPresence() -> NearbyPresence {
+        let p = makePresence(); presence = p
+        p.onPeople = { [weak self] people in self?.nearbyPeople = people }
+        p.onInvite = { [weak self] invite in self?.received(invite) }
+        p.onAnswer = { [weak self] inviteID, accepted in
+            guard let self, let person = self.inviteFor.removeValue(forKey: inviteID) else { return }
+            self.invited[person] = accepted ? .accepted : .declined
+            if !accepted, let name = self.nearbyPeople.first(where: { $0.id == person })?.name { self.toast("\(name) can't play right now") }
+        }
+        return p
+    }
+    /// Whether the people list is up: this phone hosts a game friends' phones can join (LOCAL PLAY on everyone's phone, or the
+    /// tennis "two phones" game), before it starts.
+    var showsPeopleNear: Bool {
+        guard !session.active, nearbyHosting, partyService.isOwner, partyService.lobby?.phase == .lobby else { return false }
+        return localPlaySport != nil || station == Self.nearbyBay
+    }
+    /// Ask that phone to join this phone's game.
+    func invitePerson(_ person: NearbyPresence.Person) {
+        guard showsPeopleNear, let lobby = partyService.lobby, let name = nearbyLobbyName(self), let presence else { return }
+        haptic()
+        let id = presence.invite(person, sport: lobby.sport.rawValue, lobby: name)
+        inviteFor[id] = person.id; invited[person.id] = .sent
+        SportsDiagnostics.write("nearby: invited \(person.name) to \(lobby.sport.rawValue)")
+    }
+    /// A friend's phone in this phone's game (by name: the presence and the game are separate links).
+    func personInGame(_ person: NearbyPresence.Person) -> Bool { localPlayFriendsAll.contains { $0.name == person.name } }
+    private var localPlayFriendsAll: [MultiplayerParticipant] {
+        partyService.lobby?.participants.filter { !$0.isGuest && !$0.isCastScreen && $0.id != partyService.localID } ?? []
+    }
+    private func received(_ invite: NearbyPresence.Invite) {
+        // (a phone in a game says no by itself; a newer invite replaces an older one, which is turned down)
+        if session.active || (partyService.lobby != nil && !nearbyHosting) || nearbyJoining != nil { presence?.answer(invite.id, accept: false); return }
+        if let old = pendingInvite, old.id != invite.id { presence?.answer(old.id, accept: false) }
+        pendingInvite = invite
+        if session.haptics { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+        SportsDiagnostics.write("nearby: \(invite.name) invited this phone to \(invite.sport)")
+    }
+    /// The invite card's Join.
+    func acceptInvite() {
+        guard let invite = pendingInvite else { return }
+        pendingInvite = nil
+        presence?.answer(invite.id, accept: true)
+        joinHostedGame(name: invite.name, sport: invite.sport, lobby: invite.lobby)
+    }
+    /// The invite card's No thanks.
+    func declineInvite() {
+        guard let invite = pendingInvite else { return }
+        pendingInvite = nil; presence?.answer(invite.id, accept: false)
+    }
+    /// People near you: a friend hosting a game of their own: Join it.
+    func joinPerson(_ person: NearbyPresence.Person) {
+        guard case .hosting(let sport, let lobby) = person.status, !lobby.isEmpty else { return }
+        joinHostedGame(name: person.name, sport: sport, lobby: lobby)
+    }
+    private func joinHostedGame(name: String, sport: String, lobby: String) {
+        // this phone's own game (nobody in it yet) gives way
+        if localPlaySport != nil { stopLocalPlay() }
+        if station == Self.nearbyBay { stopHostingNearby(); station = nil }
+        if partyService.lobby != nil, !partyService.hasFriendsInLobby { partyService.leave("joining a friend's game") }
+        let endpoint = NWEndpoint.service(name: lobby, type: "_motionparty._tcp", domain: "local.", interface: nil)
+        joinNearby(LocalMultiplayerTransport.DiscoveredLobby(id: lobby, name: name, endpoint: endpoint, sport: sport, players: 1))
+    }
+    /// The host's Remove, for a friend's phone that is not coming back (never done by itself).
+    func removeFriend(_ participant: MultiplayerParticipant) {
+        do { try partyService.removeNearbyPlayer(participant.id); haptic() } catch { notice = error.localizedDescription }
+    }
+    /// Friends' phones in this game whose link dropped (they keep their place; the host may Remove them).
+    var reconnectingFriends: [MultiplayerParticipant] { localPlayFriendsAll.filter { !$0.connected } }
     /// 11-30: a phone hosting or waiting in a Nearby game stays awake (the idle timer was off only during a match, so a host picking
     /// a course, or a friend waiting for TEE OFF, could auto-lock and drop the game).
     @ObservationIgnored private var keptAwake = false
@@ -1433,9 +1543,11 @@ final class HubSession {
         lookThenHostLocal(sport)
     }
     private func lookThenHostLocal(_ sport: MultiplayerSport) {
+        // 12-01 (Adnan: "local play, then show whos near ... u can choose who to invite"): LOCAL PLAY hosts at once and lists the
+        // phones near it (People near you). It no longer looks for a friend's game and joins it by itself: a friend already hosting
+        // shows in the list with Join, so the player chooses.
         localPlaySport = sport
-        localPlayLookUntil = ProcessInfo.processInfo.systemUptime + Self.nearbyLookSeconds
-        if !nearbyBrowsing { nearbyBrowsing = true; nearbyBrowse(self, true) }
+        hostLocalPlay(sport)
     }
     private func hostLocalPlay(_ sport: MultiplayerSport) {
         endNearbyBrowse()

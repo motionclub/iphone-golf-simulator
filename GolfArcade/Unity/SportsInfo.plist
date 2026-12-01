@@ -30,6 +30,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_motionparty._tcp</string>
+		<string>_motionnear._tcp</string>
 	</array>
 	<key>NSGKFriendListUsageDescription</key>
 	<string>MotionSports shows which of your Game Center friends are online, so you can invite them to play.</string>

@@ -1,4 +1,4 @@
-# Local Play, solid (11-30)
+# Local Play, solid (11-30, follow-up 12-01)
 
 Adnan, 11-30 playtest: *"Local play keeps disconnecting the person who joined. Local play should be bullet proof, people should be able to easily play with ppl right next to them. Also have a choice between one phone local play and multi phone local play for other sports."*
 
@@ -48,6 +48,45 @@ The join → lobby → match → end path was mapped for tennis, golf and bowlin
 - Tennis is unchanged (always one phone per player).
 - The existing pass-the-phone and nearby-lobby code paths are untouched underneath. The choice only decides which one runs.
 
+## 12-01 follow-up: never drop anyone, and pick who to invite
+
+Adnan, 12-01: *"even if its laggy, it should not disconnect someone locally, never do that. it should work properly as well, i dont know why it just disconnects the person joining now, it shouldnt require same internet connection either it should just be anyone near u. also add something to where it shows you ppl near u to play locally and then u can choose who to invite, not just pop up a join on the other persons screen. local play, then show whos near"*
+
+### Nobody is ever dropped by the game itself
+
+- **A friend keeps their place for as long as it takes:**
+  - The guest never gives up dialling (`nearbyRejoinSeconds` = ∞). It shows "Reconnecting to X…" with Leave.
+  - The host never frees a dropped friend's place, in the lobby or mid-game. For nearby phones, `dropAfter` is ∞.
+  - The guest never ends its game because the host is away (no away-limit interrupt).
+  - Coming back to the app after any time away stays in the nearby game (`HubSession.returned` exempts it).
+- **Meanwhile:** golf passes their turns, tennis has the CPU cover them, and bowling waits for them. The host's phone shows "Waiting for Sam to reconnect… Their place is kept."
+- **The only ways out:** the player's own Leave, or the host's **Remove** in the people list. Remove only shows for a friend who is reconnecting.
+- **Lag:** a laggy link now waits 10 s before re-dialling (was 6 s). A re-dial never costs the seat.
+
+### "It shouldn't require the same internet"
+
+It already doesn't, and the code confirms it. Every listener, browser and connection sets `includePeerToPeer`, so phones meet over peer-to-peer Wi-Fi (AWDL) with no shared network. Both phones need **Wi-Fi turned on**; they don't need to be connected to a network. Bluetooth alone isn't enough, and neither is a phone with Wi-Fi switched off.
+
+The disconnects on the current App Store build are the 11-30 causes above, mainly #1 (the host leaving the app for a moment closed the game) and #3/#4. That build has none of these fixes.
+
+One more weak spot: a *first* join over peer-to-peer Wi-Fi can take several tries for the radios to meet. It used to fail after one 10 s dial (and the banner after 15 s). It now dials again for 30 s (`nearbyFirstJoinSeconds`), and the join banner waits 35 s.
+
+### People near you + invites (replaces the pop-up)
+
+- Every phone with the app open (once Local Network has been asked) says it is here over Bonjour (`_motionnear._tcp`, peer-to-peer). This is `GolfArcade/Multiplayer/NearbyPresence.swift`. It advertises a name and a state: free, hosting a game, or playing.
+- **LOCAL PLAY → Everyone's phone** hosts at once and shows **People near you** on the phone. Each phone near you gets one of:
+  - **Invite**
+  - **Join** (they are hosting their own game)
+  - "Playing" (busy)
+  - "In your game"
+  - "Invited…", "Joining…" or "Can't play right now" (with Ask again)
+- The tennis "two phones, one TV" game shows the same list.
+- **Only the invited phone is asked:** "Adnan invites you · to play golf nearby", with **Join** and **No thanks**. Join dials the host's game directly by its Bonjour name. An invite nobody answers counts as no after 60 s. A phone in a game says no by itself.
+- **Removed:** the unsolicited "Join X's game?" banner that every phone near a host saw, and LOCAL PLAY's look-then-auto-join of a friend's game (and its relook). Two friends who both open Local Play now see each other as "Hosting golf · Join".
+- Tennis's own "two phones" pairing (look, then host) is unchanged.
+- Info.plist `NSBonjourServices` gains `_motionnear._tcp`, which iOS requires before it lets the app browse it.
+- Picture of the list: `proof/people-near-you.png` (SwiftUI render from the test).
+
 ## Files changed
 
 - `GolfArcade/Multiplayer/LocalMultiplayerTransport.swift`: re-dial in every phase, heartbeat and stale detection, listener restart, host reads hello first, room checked by id, no host-side error escalation, stuck queue → fresh link, `resumeLink`.
@@ -57,6 +96,11 @@ The join → lobby → match → end path was mapped for tennis, golf and bowlin
 - `GolfArcade/Unity/MenuSetup.swift`: the PLAY ON row, headings, START branching.
 - `GolfArcade/Unity/HubControllerView.swift`: the waiting banner says "Reconnecting to X… · your place is kept".
 - `GolfArcade/Unity/SportsHome.swift` and `TennisPlayViews.swift`: the in-match `NearbyReconnectingBanner`.
+- 12-01: `GolfArcade/Multiplayer/NearbyPresence.swift` (new: presence + invites).
+- 12-01: `GolfArcade/Unity/SportsInfo.plist` (`_motionnear._tcp`).
+- 12-01: `HubSession.swift` (people near, invites, join a hosting friend, Remove, no auto-join, away exemption).
+- 12-01: `HubControllerView.swift` (`NearbyPeoplePanel`, invite card, `NearbyWaitingForFriendBanner`).
+- 12-01: `MultiplayerService.swift` (`nearbyPhones`, never drop, `removeNearbyPlayer`).
 - Tests: `GolfArcadeTests/LocalPlaySolidTests.swift` (new); `GolfArcadeTests/MultiplayerTests.swift` (the four-player title test now names one-phone mode); `Unity/Assets/Tests/EditMode/MultiplayerRulesTests.cs` (one new test).
 - `GolfArcade.xcodeproj`: regenerated by xcodegen for the new test file (no other drift).
 
@@ -124,7 +168,7 @@ The first attempt was stopped by heavy.sh's emergency brake; it was re-run once 
 - **Device run:** none. Adnan runs the checklist below himself.
 - **Unity bowling** still has no "away" message on the guest and no resync for a phone that *reloads* mid-game (a dropped-and-reloaded bowler plays on from frame 1 on its own phone). A link blip no longer reloads anything, and lost throws are now replayed, so this only matters after an app restart.
 - **A golfer away longer than the 180 s limit** is out for the rest of that round (`dnf`). This is by design (AwayPolicy), not changed.
-- **After a match, the host tapping Back to the Plaza still ends the Nearby lobby.** Friends rejoin from the banner for the next game. Keeping the group across games ("rematch with the same phones") is a separate improvement.
+- **After a match, the host tapping Back to the Plaza still ends the Nearby lobby.** Friends are invited again from People near you for the next game. Keeping the group across games ("rematch with the same phones") is a separate improvement.
 - The phone-only fallback screen (`IslandScreens` `.localPlayers`, used without the Unity menu) has no phone-choice row.
 - Unity Players-screen copy ("Take your turn, then hand the phone on…") could mention friends' phones. That is a Unity text edit and needs an export.
 
@@ -132,15 +176,17 @@ The first attempt was stopped by heavy.sh's emergency brake; it was re-run once 
 
 Use two iPhones with this build, Wi-Fi on (no shared network needed) and Bluetooth on. Phone A hosts, phone B joins. Do golf first, then repeat steps 2–8 with bowling.
 
-1. **Choice.** A: Play › Golf › Local play › pick 2 players. The setup shows **PLAY ON: One phone (pass it) | Everyone's phone**. Pick *One phone*: B gets no "Join" banner, and TEE OFF starts pass-the-phone on A. Leave that game.
-2. **Join.** A: Local play again › *Everyone's phone*. The heading says "waiting for friends' phones". Press TEE OFF now: A says how friends join and starts nothing. B: the banner "Join A's golf game?" › Join. A's heading lists both names; B shows "In A's golf game · A starts it · you're ready".
-3. **Host leaves the app for a moment (the main bug).** On A, open Control Center and AirPlay to the TV (or pull down notifications), wait 10 s, come back. **B must still be in the game**, and A's heading still lists B.
-4. **Host locks its screen** for 30 s, then unlocks. B is still in. If B shows "Reconnecting to A…", it clears within a few seconds of A unlocking.
-5. **Guest locks its screen** for 30 s, then unlocks. B's banner may show "Reconnecting to A…" and returns to "In A's golf game". A's heading may briefly show "B (reconnecting)". TEE OFF then starts with B.
-6. **Walk-away blip.** Carry B out of range (or turn B's Wi-Fi off for about 10 s and back on). B shows "Reconnecting to A…" and gets back in its seat.
-7. **Mid-round.** TEE OFF. During B's turn, lock B for 5 s and unlock: it is still B's turn, with no extra stroke. During A's turn, turn B's Wi-Fi off for about 10 s and back on: B shows the "Reconnecting to A…" card in the game, then plays on, with every shot that happened meanwhile shown.
-8. **Second game.** Finish (or Leave) the round. B joins again from the banner, and A's next TEE OFF starts at once (B is ready by itself).
-9. **Gone for good.** In a lobby, force-quit A. Within about 90 s B says "Lost the connection to A's game…" and is back on the menu.
-10. **Tennis (one phone each, two phones, one TV).** Start nearby tennis. Lock B for 5 s mid-point: the CPU covers B, then B plays on. During setup ("point and hold"), turn B's Wi-Fi off and on: setup waits, with no "host disconnected".
+1. **Choice.** A: Play › Golf › Local play › pick 2 players. The setup shows **PLAY ON: One phone (pass it) | Everyone's phone**. Pick *One phone*: no People near you list, B is never asked, and TEE OFF starts pass-the-phone on A. Leave that game.
+2. **People near you.** B: just have the app open on any menu, with Wi-Fi on. **Try it with both phones off any Wi-Fi network** (Wi-Fi on, not joined; or one phone on cellular with Wi-Fi on). A: Local play again › *Everyone's phone*. A's phone shows **People near you** with B's name and **Invite**. B sees nothing yet.
+3. **Invite.** A taps Invite next to B. B shows "A invites you · to play golf nearby" › **Join**. A's list shows B as "In your game", and the TV heading lists both names. Also try **No thanks** once: A shows "Can't play right now" with Ask again.
+4. **Both opened Local play.** B also opens Golf › Local play › Everyone's phone. Each phone lists the other as "Hosting golf · Join"; tap Join on one of them.
+5. **Host leaves the app for a moment (the main bug).** On A, open Control Center and AirPlay to the TV (or pull down notifications), wait 10 s, come back. **B must still be in the game.**
+6. **Locks.** Lock A for 30 s, then lock B for 2 minutes. Each comes back still in the game. B may show "Reconnecting to A…", and A's list may show "B · Reconnecting… their place is kept" with Remove. It clears by itself.
+7. **Walk away / Wi-Fi off.** Turn B's Wi-Fi off for a minute and back on. B shows "Reconnecting to A…" for that whole minute (it never gives up) and gets back in its seat.
+8. **Mid-round.** TEE OFF. During B's turn, lock B for 5 s and unlock: still B's turn, with no extra stroke. During A's turn, turn B's Wi-Fi off for 2 minutes: A shows "Waiting for B to reconnect…", and B's turns pass meanwhile. B comes back and plays on in the same seat, with every shot that happened meanwhile shown.
+9. **Second game.** Finish the round. A invites B again from the list (or B joins from it), and A's next TEE OFF starts at once.
+10. **Remove.** In a lobby, force-quit B. A's list shows B reconnecting, and B is **never** taken out by itself. A taps Remove to free the place.
+11. **Bowling.** Repeat 2–3 and 8 with bowling. While B is away, the game waits for B's ball.
+12. **Tennis (two phones, one TV).** Start nearby tennis: A's list shows B › Invite › B joins. Lock B for 5 s mid-point: the CPU covers B, then B plays on.
 
 If anything fails, please send `SportsDiagnostics.log` from both phones (Voice & chat settings › Send diagnostics). New lines to look for are `nearby: …` (link broke / dialling again / back in / listener …) and `multiplayer: … reconnecting`.
