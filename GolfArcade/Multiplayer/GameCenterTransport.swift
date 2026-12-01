@@ -173,6 +173,8 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     var onLinkNotice: ((String) -> Void)?
     /// This phone may go into a friend's party now (the Plaza: not a match, a load, onboarding or the background). No side effects.
     var joinAvailable: (() -> Bool)?
+    /// Apple's invite was tapped while this phone can't go in yet (mid-game): the inviter's name. The hub leaves the game (12-01).
+    var onJoinHeld: ((String) -> Void)?
     /// Right before going into a friend's party: leave whatever party or search this phone is in. False: not now after all.
     /// `automatic` (a resumed or crossed join): never leave a party with friends connected for it.
     var canAcceptParty: ((_ automatic: Bool) -> Bool)?
@@ -212,6 +214,7 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     private var refreshAgain = false
     /// An Apple real-time invitation accepted while a match was on: joined once this phone is in the Plaza.
     private var pendingRealTimeInvite: GKInvite?
+    private weak var heldRealTimeInvite: GKInvite?
     /// Leader: let in friends invited from another phone of the party (it said so with partyAdmission). Kept for the protocol: a
     /// member's phone lets in whoever the leader's match brings.
     func allowPartyPlayer(_ id: String) { if leading { expected[id] = max(expected[id] ?? 0, Self.now + GameCenterPartyInvitation.lifetime) } }
@@ -1183,15 +1186,19 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     /// The link brings players back itself (both phones meet again in the leader's group); Apple's reinvite would make a second
     /// path into the same party.
     nonisolated func match(_ match: GKMatch, shouldReinviteDisconnectedPlayer player: GKPlayer) -> Bool { false }
-    /// Apple's own real-time invitation: never dropped. Accepted during a match it waits, and joins once this phone is in the Plaza.
+    /// Apple's own real-time invitation: never dropped. Tapped during a game, the game is left (onJoinHeld) and it joins in the Plaza.
     nonisolated func player(_ player: GKPlayer, didAccept invite: GKInvite) {
         let delivery = GameKitDelivery(value: invite)
         Task { @MainActor [weak self] in self?.pendingRealTimeInvite = delivery.value; self?.acceptPendingRealTimeInvite() }
     }
     private func acceptPendingRealTimeInvite() {
-        guard let invite = pendingRealTimeInvite, joinAvailable?() != false, !realTimeJoining else { return }
+        guard let invite = pendingRealTimeInvite, !realTimeJoining else { return }
         let sender = invite.sender.gamePlayerID, name = invite.sender.displayName
         if peers.contains(sender) { pendingRealTimeInvite = nil; return }
+        guard joinAvailable?() != false else {
+            if heldRealTimeInvite !== invite { heldRealTimeInvite = invite; onJoinHeld?(name) }
+            return
+        }
         // (not the moment: it stays pending, and the next refresh tries again)
         guard canAcceptParty?(false) != false else { return }
         pendingRealTimeInvite = nil
