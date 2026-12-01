@@ -132,6 +132,40 @@ final class UIOverhaulSnapshotTests: XCTestCase {
         }
     }
 
+    /// 11-30, Adnan: "Return to the classic joystick instead of the trackpad": the stick on the TV controller (over the phone's hole
+    /// map) and on the handheld deck, aiming a little right, plus a putt. UO_SNAP_DIR saves them for work/golf-joystick-1130.
+    func testGolfJoystickSnapshots() async throws {
+        let s = SportsSession.shared
+        let saved = (s.sport, s.golfCourse, s.ready, s.paused, s.setupStage, s.golfControllerMap)
+        defer { s.sport = saved.0; s.golfCourse = saved.1; s.ready = saved.2; s.paused = saved.3; s.setupStage = saved.4; s.golfControllerMap = saved.5; s.debugPhonePlay(false) }
+        s.sport = "golf"; s.golfCourse = "cliffside"; s.ready = true; s.paused = false; s.setupStage = .playing
+        // a stand-in for the hole map Unity renders (sea, fairway, green): the real one arrives over the bridge
+        s.golfControllerMap = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 420)).image { c in
+            UIColor(red: 0.16, green: 0.55, blue: 0.75, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 300, height: 420))
+            UIColor(red: 0.30, green: 0.66, blue: 0.27, alpha: 1).setFill(); UIBezierPath(roundedRect: CGRect(x: 70, y: 40, width: 150, height: 360), cornerRadius: 70).fill()
+            UIColor(red: 0.45, green: 0.80, blue: 0.36, alpha: 1).setFill(); UIBezierPath(ovalIn: CGRect(x: 95, y: 50, width: 100, height: 80)).fill()
+        }
+        var r = GolfControllerReading.waiting
+        r.hole = 9; r.name = "Hole 9"; r.par = 4; r.yards = 388; r.wind = 9; r.windDegrees = 70; r.aimDegrees = 12
+        r.clubIndex = 0; r.clubName = "Driver"; r.clubYards = 240
+        r.direction = .init(x: 0.21, y: 0.98); r.ball = .init(x: 0.5, y: 0.08); r.pin = .init(x: 0.48, y: 0.78); r.landing = .init(x: 0.58, y: 0.62)
+        r.path = (1...12).map { i in let t = Double(i) / 13; return .init(x: 0.5 + 0.08 * t, y: 0.08 + 0.54 * t) }
+        s.golfController = r; s.golfPhase = "Aim"; s.golfShotReady = true
+        s.debugPhonePlay(false)
+        // (the first window a test run draws can come out half laid out: draw it once to settle)
+        try await save(GolfPhoneController(session: s), "golf-joystick-tv")
+        try await save(GolfPhoneController(session: s), "golf-joystick-tv")
+        s.debugPhonePlay(true)
+        try await save(GolfPhoneController(session: s), "golf-joystick-handheld")
+        // a putt: the stick aims along the ball → pin map, the meter marks on it
+        r.clubIndex = 9; r.clubName = "Putter"; r.clubYards = 30; r.yards = 9; r.wind = 0; r.aimDegrees = -4
+        r.direction = .init(x: -0.07, y: 1); r.path = nil; r.landing = nil
+        r.targets = [.init(x: 0.5, y: 0.3), .init(x: 0.5, y: 0.45), .init(x: 0.5, y: 0.6), .init(x: 0.5, y: 0.75)]; r.targetLabels = ["8 ft", "16 ft", "24 ft", "32 ft"]
+        s.golfController = r
+        s.debugPhonePlay(false)
+        try await save(GolfPhoneController(session: s), "golf-joystick-tv-putt")
+    }
+
     /// 11-24, Adnan: "it needs to show the direction of the wind on the trackpad": both golf pads with a 9 mph crosswind.
     func testGolfPadWindSnapshots() async throws {
         let s = SportsSession.shared

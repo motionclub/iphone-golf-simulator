@@ -77,7 +77,7 @@ enum GameTips {
         t(.technique, "Square the face", "Keep the phone's face square. A twist of more than about 10° starts to curve the shot."),
         t(.technique, "Smooth tempo", "Smooth tempo, a square face and a committed swing together earn a PERFECT strike."),
         t(.technique, "Commit to it", "A tentative downswing is graded THIN and flies low. Take it back, then go through."),
-        t(.technique, "Line up first", "Touching the aim pad or club arrows after you tap resets the swing. Line up first, then tap the button."),
+        t(.technique, "Line up first", "Touching the aim stick or club arrows after you tap resets the swing. Line up first, then tap the button."),
         t(.technique, "Putting power", "The farther you rock the phone back, the farther a putt rolls. Full power is the phone swung well back."),
         t(.strategy, "Read the wind", "Check the wind arrow and MPH badge before you pick a club, and aim off for a strong crosswind."),
         t(.strategy, "Play it safe", "Water and lava cost a stroke. Play short of trouble with a safer club."),
@@ -191,7 +191,7 @@ extension HowTo {
             "One under par is a birdie and two under is an eagle. One over is a bogey.",
         ], art: .golfStance, icon: "flag.fill"),
         HowToCard(id: "gg-shot", title: "Taking a shot", steps: [
-            "Drag the AIM pad, or tap its arrows, to point your shot. The map shows where the ball should land.",
+            "Push the AIM stick the way you want the shot to go, or tap its arrows. The map shows where the ball should land. AERIAL flies the camera up the hole.",
             "Use the arrows beside the CLUB card to change club. The game starts you on one that reaches the target.",
             "Tap READY if it asks, then tap the swing button. It turns green and says SWING! straight away.",
             "Settle the phone in your stance and swing back and through. Tap the button again before contact to cancel the swing.",
@@ -290,7 +290,7 @@ extension HowTo {
             "Online play needs a Game Center sign-in. Nearby play needs your friends' phones in the same room (no shared Wi-Fi needed).",
         ], art: .mirror, icon: "camera.fill"),
         HowToCard(id: "sg-fix", title: "Fixing common problems", steps: [
-            "Golf swing not registering? Tap the swing button first, settle the phone in your stance, and don't touch the aim pad or club arrows after you tap.",
+            "Golf swing not registering? Tap the swing button first, settle the phone in your stance, and don't touch the aim stick or club arrows after you tap.",
             "Tennis tracking dropping out? Keep the rear camera uncovered, point it at a room with some detail rather than a blank wall, and keep the lights on.",
             "Swings always early or late? Turn on your TV's Game Mode and run Settings → Controls → TV timing check.",
             "Moved the TV, or steering feels off? Settings → Controls → Court direction → Set again. Left-handed? Set Plays to Left.",
