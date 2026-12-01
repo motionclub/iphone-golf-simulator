@@ -87,10 +87,6 @@ struct SportsHome: View {
         .overlay(alignment: .top) {
             if session.active && session.multiplayerCasting && !session.castScreen && hub.partyService.screenAway { CastScreenAwayBanner().padding(.horizontal, 14).padding(.top, 58) }
         }
-        // the TV is what holds the picture back (its Wi-Fi, a TV slow to take AirPlay, a warm phone): one tip, once per TV (TVLinkMonitor)
-        .overlay(alignment: .top) {
-            if session.displayConnected, let tip = TVLinkMonitor.shared.tip { TVLinkTipBanner(tip: tip).padding(.horizontal, 14).padding(.top, 58) }
-        }
         // a friend's phone nearby is hosting tennis: "Join <name>'s tennis game?", one tap joins (over any menu; never in a match)
         .overlay(alignment: .top) { if !session.active { HubNearbyBanner(hub: hub).padding(.horizontal, 14).padding(.top, 58) } }
         // two phones: the host picks which phone is the screen (no TV; a TV is the screen otherwise)

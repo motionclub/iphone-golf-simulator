@@ -188,9 +188,9 @@ final class TennisMenu {
     static func settingsRows(_ tab: SettingsTab) -> [String] {
         switch tab {
         case .gameplay: ["level", "presentationIntros", "holeFlyover", "presentationBigMoments", "golfBounties", "replayOnboarding", "resetProgress"]
-        case .controls: ["swingPrediction", "fastInput", "range", "hand", "relock", "timing"]
+        case .controls: ["swingPrediction", "range", "hand", "relock", "timing"]
         case .guide: GuideDeck.allCases.map(\.rowID)
-        case .display: ["tennisCamera", "picture", "fps", "overscan"]
+        case .display: ["tennisCamera", "quality", "fps", "overscan"]
         case .audio: ["sound", "haptics", "hapticStrength", "racketSound", "feelTest"] + (PartyChat.enabled ? ["partyVoice"] : [])
         case .access: ["bigText", "reduceMotion"]
         case .developer: ["bench"]
@@ -532,7 +532,6 @@ final class TennisMenu {
         case "level": trainingLevel = cycle(trainingLevel, Self.trainingLevels.count); s.tennisDifficulty = Self.trainingLevels[trainingLevel].difficulty
         case "hand": s.players[p].handedness = s.players[p].handedness == .left ? .right : .left; s.savePlayers()
         case "swingPrediction": s.swingPrediction.toggle()
-        case "fastInput": s.fastInput.toggle()
         case "presentationIntros":
             let values = ["full", "short", "off"]
             s.presentationIntros = values[cycle(values.firstIndex(of: s.presentationIntros) ?? 0, values.count)]
@@ -553,10 +552,10 @@ final class TennisMenu {
             feelTestLabel = RacketFeel.playDemo(i) ?? "Open the plaza or a match first: the feel test plays through the game."
         case "partyVoice": PartyUI.shared.settingsOpen = true
         case "tennisCamera": s.tennisCamera = s.tennisCamera == "elevated" ? "chase" : "elevated"
-        case "fps":
-            let values = ["auto", "60", "120"]
-            s.phoneFrameRate = values[cycle(values.firstIndex(of: s.phoneFrameRate) ?? 0, values.count)]
-        case "picture": s.picture = s.picture == "sharp" ? "smooth" : "sharp"
+        case "quality":
+            let values = GraphicsSettings.choices
+            s.graphicsQuality = values[cycle(values.firstIndex(of: s.graphicsQuality) ?? 0, values.count)]
+        case "fps": break   // always 60 (GraphicsSettings)
         case "range": s.travel = min(1.2, max(0.3, s.travel + Double(step) * 0.1))
         case "overscan": s.overscan = min(0.1, max(0, s.overscan + Double(step) * 0.02))
         case "bigText": s.bigText.toggle()

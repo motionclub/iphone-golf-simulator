@@ -84,7 +84,6 @@ namespace GolfArcade.EnvironmentArt
             var e=go.AddComponent<DreamEnvironment>();Current=e;e.tennis=tennis;e.location=location;e.Capture();e.SetWeather(weather);
             if(Session==null)StartSession(UnityEngine.Random.Range(1,int.MaxValue));
             Session.location=location;Session.weather=(int)weather;
-            if(!parent.GetComponentInChildren<LuminousCoastFrameBudget>())go.AddComponent<LuminousCoastFrameBudget>();
             e.Apply();return e;
         }
         void Capture()

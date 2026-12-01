@@ -321,7 +321,6 @@ namespace GolfArcade.Tennis
             presentation = gameObject.AddComponent<TennisPresentation>();
             presentation.Build(this, hud, umpire);
             if (SliceInit) { InitProgress = .94f; yield return null; }
-            gameObject.AddComponent<TennisFrameGovernor>();
             gameObject.AddComponent<SportsVisualTelemetry>();
             TennisWarmup.Run(camera, fx);
             BeginPoint(); UpdateCamera(true);

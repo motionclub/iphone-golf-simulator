@@ -155,9 +155,7 @@ namespace GolfArcade.Game
         void Awake()
         {
             HookMannerisms();   // chat B: post-shot watch, waggle, hole-out clean-up (GolfGame.Mannerisms.cs)
-            Application.targetFrameRate = 60;   // (NativeSportsSession puts the phone's own rate back once the scene is up)
-            // every golf course has a frame governor now, not only the Luminous Coast ones (FramePace: one acts at a time)
-            if (!GetComponent<GolfArcade.Tennis.TennisFrameGovernor>()) gameObject.AddComponent<GolfArcade.Tennis.TennisFrameGovernor>();
+            Application.targetFrameRate = GolfArcade.Game.GameGraphics.Fps;   // (60, as everywhere: Settings → Graphics)
             Application.runInBackground = true; // the Mac keeps playing while the phone is the club
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             course = Course.Course.Cliffside();
