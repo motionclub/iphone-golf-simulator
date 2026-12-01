@@ -246,8 +246,8 @@ struct ClubHubView: View {
                 }
             } else {
                 // one tap, online or offline (offline friends get it the moment they open the game)
+                // (never greyed out: signed out, the tap asks Game Center's sign-in and then invites)
                 Button { hub.invite(f) } label: { smallButton("Invite", filled: true) }
-                    .disabled(!hub.canInvite).opacity(hub.canInvite ? 1 : 0.4)
                     .accessibilityIdentifier("club-invite-\(f.id)")
             }
         }

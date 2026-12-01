@@ -36,6 +36,15 @@ extension ClubHub {
                                   onboarding: OnboardingFlow.shared.introOnPhone)
         }
         playerName = { TennisMenu.shared.player?.name ?? "Player" }
+        // Join said mid-game: leave it the way the pause menu's Leave game does (tennis's match ends through the menu; online, only the
+        // game is left and the party stays), then the join goes on in the Plaza.
+        leaveGame = {
+            let session = SportsSession.shared
+            guard session.active else { return }
+            if session.sport == "tennis" {
+                if session.multiplayerMatchID != nil { HubSession.shared.leaveOnlineMatch() } else { TennisMenu.shared.finishMatch(.menu) }
+            } else { session.exitGame() }
+        }
         tvToast = { HubSession.shared.toast($0) }
         PartyChat.shared.onMessage = { HubSession.shared.showChat($0) }
         onJoined = { HubSession.shared.joinedParty(host: $0) }

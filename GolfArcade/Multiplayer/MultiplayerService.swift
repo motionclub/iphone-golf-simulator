@@ -357,6 +357,7 @@ final class MultiplayerService {
         gc.onSharePlayInvited = { ClubHub.shared.say("\($0) from your call is invited. They tap Join to come in.") }
         gc.onJoinStage = { ClubHub.shared.gameCenterJoinStage($0) }
         gc.joinAvailable = { ClubHub.shared.canJoinNow }
+        gc.onJoinHeld = { ClubHub.shared.leaveGameToJoin($0) }
         // A friend tapped Join: bring them in when this phone is in the Plaza. Never while this phone is a guest in another party
         // (its own invitations are void then); later while it is joining someone, searching, in another kind of lobby or a match.
         gc.hostAvailable = { [weak self, weak gc] in
@@ -437,7 +438,6 @@ final class MultiplayerService {
     func cancelGameCenterJoin() { gameCenter?.cancelJoin() }
     /// Everyone on this phone's FaceTime call can join the party (SharePlay); stops when the party is left.
     func startSharePlay() throws {
-        guard !SportsSession.shared.active else { throw MultiplayerError.invalidOperation("Return to the Plaza first.") }
         let gc = ensureGameCenter()
         if transport != nil && !(transport === gc && isParty && isOwner) { throw MultiplayerError.invalidOperation("Only the party leader can invite people.") }
         gc.startSharePlay()
@@ -478,9 +478,10 @@ final class MultiplayerService {
     }
     func cancelGameCenterInvite(_ player: GKPlayer) { gameCenter?.cancelInvite(player.gamePlayerID) }
     /// Invite friends (11-30): Game Center's own invite screen over whatever is on top (friends, contacts, any phone number, through
-    /// Messages). Its match becomes this phone's party; a party already connected invites into its own match.
+    /// Messages). Its match becomes this phone's party; a party already connected invites into its own match. Mid-game too (12-01): a
+    /// friend who comes in during a party's game is added to it (the leader's lobby sends them the running match), and one invited
+    /// during a solo game is in the party when it ends.
     func presentGameCenterInvites(message: String) throws {
-        guard !SportsSession.shared.active else { throw MultiplayerError.invalidOperation("Return to the Plaza before inviting friends.") }
         let gc = ensureGameCenter()
         if transport != nil && transport !== gc { throw MultiplayerError.invalidOperation("Leave your current party before starting a Game Center party.") }
         if transport === gc && !isParty { throw MultiplayerError.invalidOperation("Leave quick match before inviting friends.") }
@@ -491,7 +492,6 @@ final class MultiplayerService {
     }
     func refreshGameCenterInvitations() async { await ensureGameCenter().refreshInvitations() }
     func inviteGameCenterFriend(_ player: GKPlayer) async throws {
-        guard !SportsSession.shared.active else { throw MultiplayerError.invalidOperation("Return to the Plaza before inviting a friend.") }
         let gc = ensureGameCenter()
         if transport != nil && transport !== gc { throw MultiplayerError.invalidOperation("Leave your current party before starting a Game Center party.") }
         if transport === gc && !isParty { throw MultiplayerError.invalidOperation("Leave quick match before inviting a friend.") }

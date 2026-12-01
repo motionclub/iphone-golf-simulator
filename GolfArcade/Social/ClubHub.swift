@@ -144,6 +144,9 @@ final class ClubHub {
     @ObservationIgnored var forgetParty: @MainActor () -> Void = {}
     /// Join said during first-run onboarding: the intro steps aside until the party is over (OnboardingFlow.introShowing).
     @ObservationIgnored var deferOnboarding: @MainActor () -> Void = {}
+    /// Leaves the game on screen for the Plaza, the way the pause menu's Leave game does (ClubHubLive). A Join said mid-game uses it
+    /// (Adnan, 12-01: "no button preventing ppl from inviting/joining friends in game, it should just immediately work").
+    @ObservationIgnored var leaveGame: @MainActor () -> Void = {}
     /// Connected to this player (gamePlayerID) in a party now: their invite has nothing left to join.
     @ObservationIgnored var connectedTo: @MainActor (String) -> Bool = { id in MultiplayerService.shared.partyMembers.contains { $0.id == id } }
     /// The Game Center invites still open (card ids): notifications for any others are taken off the lock screen.
@@ -544,14 +547,22 @@ final class ClubHub {
         updateBanner()
     }
 
-    /// Banner rules: held while a match or a load is on (a swing is never interrupted), when Do Not Disturb is on, or in the
-    /// background; never shown once snoozed (it stays in the hub); shows the newest.
+    /// Banner rules: shown over a game too, so Join works from anywhere (12-01; no buzz or TV toast mid-game). Held only while a load
+    /// or the arrival plays, when Do Not Disturb is on, or in the background; never shown once snoozed (it stays in the hub); the newest.
     func updateBanner() {
         let c = context()
-        heldForGame = c.inMatch || c.busyLoading
+        heldForGame = c.busyLoading
         if heldForGame || c.background || doNotDisturb { banner = nil }
         else { banner = invites.first { !snoozed.contains($0.inviteID) && !expired($0) && $0.inviteID != joinTarget } }
         joinWhenReady()
+    }
+
+    /// Join said (or Game Center's invite tapped) during a game: the game is left at once and the join goes on in the Plaza by itself.
+    /// A join nobody tapped (a rejoin) never ends a game.
+    func leaveGameToJoin(_ name: String) {
+        guard context().inMatch else { return }
+        say("Leaving this game to join \(name)…")
+        leaveGame()
     }
 
     /// The phone is in the Plaza (or the phone-only Plaza): not a match, a load, onboarding or the background.
@@ -603,10 +614,17 @@ final class ClubHub {
             if !isRejoin(invite) && !automatic { forgetParty() }
             if context().onboarding { deferOnboarding() }
             joinTarget = invite.id; joining = invite.from.name; hubOpen = false; snoozed.remove(invite.id)
-            if canJoinNow { startNativeJoin(invite) } else { pendingAccept = invite; joinStage = .later; updateBanner() }
+            if canJoinNow { startNativeJoin(invite) } else {
+                pendingAccept = invite; joinStage = .later
+                if !automatic { leaveGameToJoin(invite.from.name) }
+                updateBanner()
+            }
             return
         }
-        guard !context().inMatch else { say("Return to the Plaza to join your friend."); return }
+        if context().inMatch {
+            pendingAccept = invite; joining = invite.from.name; hubOpen = false
+            leaveGameToJoin(invite.from.name); return
+        }
         guard joining == nil || pendingAccept?.inviteID == invite.inviteID else { return }
         guard link == .online else {
             // (opened from a notification, or the connection is coming back): join the moment it is up
@@ -642,6 +660,7 @@ final class ClubHub {
 
     /// A Join said while busy: it starts here, the moment the player is back in the Plaza (called on every banner update and tick).
     private func joinWhenReady() {
+        if let p = pendingAccept, !p.id.hasPrefix("gc:") { if canJoinNow, link == .online { accept(p) }; return }
         guard let p = pendingAccept, p.id.hasPrefix("gc:"), !nativeJoining, canJoinNow else { return }
         pendingAccept = nil
         if expired(p) { joinTarget = nil; joining = nil; joinStage = nil; say("That invite has ended. Ask \(p.from.name) to invite you again."); return }

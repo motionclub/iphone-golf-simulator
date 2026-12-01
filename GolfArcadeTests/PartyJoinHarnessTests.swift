@@ -212,6 +212,18 @@ final class PartyJoinHarnessTests: XCTestCase {
         XCTAssertFalse(gc.inviteScreenUp)
     }
 
+    /// Invite friends works from inside a game (Adnan, 12-01: "no button preventing ppl from inviting/joining friends in game"): the
+    /// only thing between the tap and Apple's invite screen is Game Center itself, never "Return to the Plaza".
+    func testInviteFriendsIsNotBlockedInAGame() {
+        let session = SportsSession.shared, was = session.active
+        session.active = true; defer { session.active = was }
+        let p = phone("H", "Ann"); p.gc.signedIn = { false }
+        defer { p.service.leave("test over") }
+        XCTAssertThrowsError(try p.service.presentGameCenterInvites(message: "hi")) {
+            XCTAssertFalse($0.localizedDescription.contains("Plaza"), $0.localizedDescription)
+        }
+    }
+
     /// The symptom, replayed: two phones that both bring each other in (one shared group) are both hosts. Each lobby lists the other,
     /// but neither phone takes the other's lobby, so neither is in a party with the other ("joined your party", nobody appears).
     func testTwoHostsInOneMatchNeverMakeOneParty() async {
