@@ -337,7 +337,7 @@ final class SportsDisplays: NSObject {
     func installMultiplayerOverlay(in root: UIViewController) {
         guard SportsSession.shared.multiplayerMatchID != nil else { return }
         networkOverlay?.willMove(toParent:nil); networkOverlay?.view.removeFromSuperview(); networkOverlay?.removeFromParent()
-        let host = UIHostingController(rootView:MultiplayerMatchOverlay(compact:true)); host.view.backgroundColor = .clear
+        let host = UIHostingController(rootView:MultiplayerMatchOverlay(compact:true, showsLeave:false)); host.view.backgroundColor = .clear
         root.addChild(host); root.view.addSubview(host.view); host.didMove(toParent:root); networkOverlay = host
         host.view.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([host.view.leadingAnchor.constraint(equalTo:root.view.safeAreaLayoutGuide.leadingAnchor),host.view.trailingAnchor.constraint(equalTo:root.view.safeAreaLayoutGuide.trailingAnchor),host.view.topAnchor.constraint(equalTo:root.view.safeAreaLayoutGuide.topAnchor),host.view.heightAnchor.constraint(equalToConstant:150)])

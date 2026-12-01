@@ -29,12 +29,7 @@ struct SportsHome: View {
     @State private var hub = HubSession.shared
     @State private var clubHub = ClubHub.shared
     @State private var partyUI = PartyUI.shared
-    /// Exit Game in an online match: Leave game or Leave party, with what each does (never one tap that ends a friend's game).
-    @State private var leavingOnline = false
     @Environment(\.scenePhase) private var scenePhase
-    private var showsExitBar: Bool {
-        session.active && session.sport != "golf" && !(session.phonePlay && session.loading.finished)
-    }
     private var showsOnlineMatchOverlay: Bool {
         session.active && session.multiplayerMatchID != nil && !session.showsOnlineTennisSetup && hub.matchOver == nil && session.loading.finished
     }
@@ -131,31 +126,9 @@ struct SportsHome: View {
                 session.command("presentationSkip")
             }
         })
-        .safeAreaInset(edge: .top) {
-            // (handheld play has its pause on the deck, and nothing over the game)
-            if showsExitBar {
-                VStack(spacing: 0) {
-                    IslandMenuBar {
-                        Text(session.displayConnected ? "Phone controller" : "Game controls")
-                        Spacer()
-                        Button {
-                            if session.multiplayerMatchID != nil { leavingOnline = true } else { session.exitGame() }
-                        } label: {
-                            Label("Exit Game", systemImage: "rectangle.portrait.and.arrow.right")
-                                .padding(.horizontal, 12).frame(minHeight: 44)
-                                .background(IslandUI.paper, in: Capsule())
-                                .overlay(Capsule().strokeBorder(IslandUI.ink.opacity(0.45), lineWidth: 1))
-                        }.buttonStyle(.plain).accessibilityIdentifier("controller-exit")
-                    }
-                    .confirmationDialog("Leave this game?", isPresented: $leavingOnline, titleVisibility: .visible) {
-                        Button("Leave game", role: .destructive) { session.exitGame() }
-                        if hub.inParty { Button("Leave party", role: .destructive) { hub.leaveParty() } }
-                        Button("Keep playing", role: .cancel) {}
-                    } message: { Text(hub.inParty ? "Leave game: \(hub.leaveGameLine)\nLeave party: \(hub.leavePartyLine)" : hub.leaveGameLine) }
-                    if showsOnlineMatchOverlay { MultiplayerMatchOverlay(showsLeave: false) }
-                }
-            }
-        }
+        // 11-30: no "Exit Game" bar over the controller any more. It left a solo game in one tap with no question, and in a match it
+        // was a second, different way out next to the pause button. Every controller has one pause button, and the pause menu has
+        // Resume and Leave match (MatchPause.swift).
     }
 
     private var withOverlays: some View {
@@ -195,9 +168,13 @@ struct SportsHome: View {
                 }
             }.handheldLift(session.phonePlay, base: 16)
         }
+        // who is waiting on whom (reconnecting, setting up, left); never a Leave of its own (the pause menu has it) and never a pause
+        // (MatchPausedByOverlay says that, with Resume for everyone)
         .overlay(alignment: .top) {
-            if showsOnlineMatchOverlay && !showsExitBar { MultiplayerMatchOverlay() }
+            if showsOnlineMatchOverlay { MultiplayerMatchOverlay(showsLeave: false, showsPauses: false) }
         }
+        // a friend paused the match: "Paused by <name>", Resume for everyone, Leave match, over every controller
+        .overlay { MatchPausedByOverlay(session: session).animation(.easeOut(duration: 0.2), value: hub.partyService.pausedByOthers) }
     }
 
     private var withWatches: some View {

@@ -24,12 +24,12 @@ extension SportsNavigationTests {
         XCTAssertTrue(app.buttons["golf-club-previous"].isEnabled)
         XCTAssertTrue(app.descendants(matching: .any)["golf-aim-joystick"].exists)
         app.buttons["golf-pause"].tap()
-        XCTAssertTrue(app.buttons["golf-resume"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["pause-resume"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["controller-exit"].exists)
         XCTAssertTrue(app.switches["Sound"].exists)
         XCTAssertTrue(app.switches["Haptics"].exists)
         XCTAssertFalse(app.staticTexts["golf-calibration-status"].exists)
-        app.buttons["golf-resume"].tap()
+        app.buttons["pause-resume"].tap()
         XCTAssertTrue(app.buttons["golf-club-next"].isEnabled)
     }
 }

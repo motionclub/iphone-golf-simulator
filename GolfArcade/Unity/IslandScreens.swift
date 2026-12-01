@@ -737,7 +737,11 @@ struct OnlineGameCenterSheet: UIViewControllerRepresentable {
 struct MultiplayerMatchOverlay: View {
     var menu = TennisMenu.shared
     var compact = true
+    /// (11-30: false everywhere in a match: the pill went through the menu's focus grid, which has no "net-leave" once the menu has
+    /// left its online screens, so on a two-phone match it did nothing; leaving is the pause menu's Leave match)
     var showsLeave = true
+    /// "<name> paused": off on the phones, where MatchPausedByOverlay shows it with Resume for everyone.
+    var showsPauses = true
     private var service: MultiplayerService { menu.online.service }
     /// What the other players are doing that this player is waiting on, if anything.
     private func notice(for p: MultiplayerParticipant, in lobby: MultiplayerLobby) -> String? {
@@ -746,14 +750,14 @@ struct MultiplayerMatchOverlay: View {
         switch p.status {
         case .gone?: return "\(p.name) left the match"
         case .back?: return lobby.sport == .tennis ? "\(p.name) is getting ready · Match paused" : "\(p.name) is getting back in"
-        case .away?: return p.connected ? "\(p.name) paused" : lobby.phase == .calibrating ? "\(p.name) reconnecting" : "\(p.name) reconnecting · Match paused"
+        case .away?: return p.connected ? (showsPauses ? "\(p.name) paused" : nil) : lobby.phase == .calibrating ? "\(p.name) reconnecting" : "\(p.name) reconnecting · Match paused"
         case .here?: return nil
         case nil: break
         }
         if !p.connected { return lobby.phase == .calibrating ? "\(p.name) reconnecting" : "\(p.name) reconnecting · Match paused" }
         // A tennis player who came back mid-match points their phone at the TV again before play resumes.
         if lobby.sport == .tennis, lobby.phase == .playing, p.seat >= 0, !p.calibrated { return "\(p.name) is getting ready · Match paused" }
-        return p.paused == true ? "\(p.name) paused" : nil
+        return p.paused == true && showsPauses ? "\(p.name) paused" : nil
     }
     var body: some View {
         if let lobby = service.lobby, [.loading,.calibrating,.playing,.interrupted].contains(lobby.phase) {

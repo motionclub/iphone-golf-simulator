@@ -644,9 +644,11 @@ struct LoadingScreen: View {
         HStack(spacing: 16) {
             if session.multiplayerMatchID != nil || lobbyLoading {
                 if service.loadingNeedsDecision {
-                    IslandAction(title: "Keep waiting", focused: menu.isFocused("net-wait"), primary: true, compact: true) { menu.tap("net-wait") }
+                    IslandAction(title: "Keep waiting", focused: menu.isFocused("net-wait"), primary: true, compact: true) { menu.online.select("net-wait", menu: menu) }
                 }
-                IslandAction(title: "Leave match", focused: menu.isFocused("net-leave"), compact: true) { menu.tap("net-leave") }
+                // (straight to the action: menu.tap goes through the focus grid, which has none of these once the menu has left its
+                // online screens, as it does for a match started from the Plaza; the tap then did nothing, 11-30)
+                IslandAction(title: "Leave match", focused: menu.isFocused("net-leave"), compact: true) { menu.online.select("net-leave", menu: menu) }
             } else {
                 IslandAction(title: "Leave match", focused: menu.isFocused("loadingBack"), compact: true) { menu.tap("loadingBack") }
                 if loading.isStalled || loading.phase == .failed {

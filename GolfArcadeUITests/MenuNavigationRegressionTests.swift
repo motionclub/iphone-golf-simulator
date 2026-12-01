@@ -8,7 +8,7 @@ final class MenuNavigationRegressionTests: XCTestCase {
             app.terminate()
             app.launchArguments = ["-skipOnboarding", "-controllerPhaseCheck", phase]
             app.launch()
-            XCTAssertTrue(app.buttons["controller-exit"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.descendants(matching: .any)["tennis-pause"].waitForExistence(timeout: 15))
             XCTAssertFalse(app.buttons["tutorial-skip-step"].exists)
             XCTAssertFalse(app.staticTexts["COACH RAY"].exists)
         }
@@ -29,7 +29,7 @@ final class MenuNavigationRegressionTests: XCTestCase {
         XCTAssertFalse(app.buttons["tennisDive"].exists, "the dive was removed 2026-11-13")
         XCTAssertFalse(app.buttons["controller-emote-0"].exists)
         launch("rally")
-        XCTAssertTrue(app.buttons["controller-exit"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["tennis-pause"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["tennisDive"].exists, "no Dive button in a rally")
         XCTAssertFalse(app.buttons["tennisToss"].exists)
         launch("point")
