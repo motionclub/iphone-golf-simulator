@@ -216,6 +216,16 @@ namespace GolfArcade.Tennis
                 var repaired=Resources.Load<AnimationClip>("Tennis/Performance/"+sex+"_"+id+"ArmCorrected");
                 if(repaired)for(int i=0;i<combined.Count;i++)if(combined[i].id==id){var slot=combined[i];slot.clip=repaired;combined[i]=slot;break;}
             }
+            // FEMALE TENNIS MATCH 11-30 (Adnan: "the male extends his arms for both the forehand and backhand while the female has her arms
+            // bent way more"): a clip with a same-named override in Tennis/Performance/Matched (her match clips with his arm motion, built by
+            // work/female-tennis-match/tools/FemaleMatchClips.cs) plays instead; name and length are hers, so her clearance tracks still apply.
+            if (Environment.GetEnvironmentVariable("HERO_MATCHED_CLIPS") != "0")
+                for (int i = 0; i < combined.Count; i++)
+                {
+                    if (!combined[i].clip) continue;
+                    var matched = Resources.Load<AnimationClip>("Tennis/Performance/Matched/" + combined[i].clip.name);
+                    if (matched && Mathf.Abs(matched.length - combined[i].clip.length) < .002f) { var slot = combined[i]; slot.clip = matched; combined[i] = slot; }
+                }
             // EMOTE STANDARD: the point and match reactions are the emotion set's full-body clips when the hero has them
             // (they replace the one-arm Performance gestures): won point = jump for joy / fist pump, lost point = slump (or stomp,
             // see OnReacted), whiff = hands on head, match won = victory spin, match lost = drop to the knees.

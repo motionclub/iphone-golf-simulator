@@ -1405,7 +1405,7 @@ namespace GolfArcade.Bowling
             return null;
         }
 
-        void SnapCamera() { TargetShot(out camPos, out camLook); cam.transform.SetPositionAndRotation(camPos, Quaternion.LookRotation(camLook - camPos)); }
+        void SnapCamera() { ResetHoldZoom(); TargetShot(out camPos, out camLook); cam.transform.SetPositionAndRotation(camPos, Quaternion.LookRotation(camLook - camPos)); }
 
         void Shoot(float dt)
         {
@@ -1413,7 +1413,10 @@ namespace GolfArcade.Bowling
             bool cut = (pos - camPos).sqrMagnitude > 25;   // big jumps are cuts, not pans
             float k = cut ? 1 : 1 - Mathf.Exp(-dt * (Flow == Phase.Rolling ? 12 : 6));   // (the ball cam keeps up with the ball)
             camPos = Vector3.Lerp(camPos, pos, k); camLook = Vector3.Lerp(camLook, look, k);
-            cam.transform.SetPositionAndRotation(camPos, Quaternion.LookRotation(camLook - camPos));
+            // 12-01: the lean-in while the bowler holds the ball (BowlingGame.HoldCam.cs), on top of the eased shot
+            Vector3 p = camPos, l = camLook;
+            ApplyHoldZoom(dt, cut, ref p, ref l);
+            cam.transform.SetPositionAndRotation(p, Quaternion.LookRotation(l - p));
         }
 
         // ------------------------------------------------------------------ input
