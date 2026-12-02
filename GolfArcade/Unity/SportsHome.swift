@@ -328,10 +328,11 @@ struct SportsHome: View {
         if phase == .active {
             PermissionGate.shared.appBecameActive()   // back from Settings or Apple's prompt: what is now allowed goes on
             let away = AwayPolicy.shared.returned()
+            ReviewPrompter.shared.appBecameActive(away: away); RetentionNotifications.shared.appBecameActive()
             hub.returned(after: away)
             clubHub.returned(after: away)
             ClubSignIn.presentPending(); clubHub.start(); Task { await clubHub.refresh() }
-        } else if phase == .background { AwayPolicy.shared.left(); clubHub.background() }
+        } else if phase == .background { AwayPolicy.shared.left(); clubHub.background(); RetentionNotifications.shared.reschedule() }
         clubHub.updateBanner()
         // a local match pauses; in an online match only this player's controller rests (the match goes on): Ready takes it back
         // Online, only the background is leaving: a banner or Control Center over the app (inactive) left the player "away" and the

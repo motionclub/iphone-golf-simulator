@@ -91,6 +91,8 @@ final class SportsSession {
     let pointClips = PointClips()
     /// The tennis tutorial's current step, from Unity: (index, count, text).
     var finishedMatch: (won: Bool, score: String)?
+    /// This game reached its end (tennis match, golf round, bowling game, Daily Challenge): the review prompt counts it.
+    var completedGame = false
     private var resultPresentationReady = true
     /// Unity's numbers for the match just finished (aces, winners, rally, timing...), for the XP screen.
     var lastMatchStats: MatchStats?
@@ -864,6 +866,7 @@ final class SportsSession {
             pending?["sets"] = 1; pending?["games"] = 1
         }
         matchBegan = ProcessInfo.processInfo.systemUptime; matchLoaded = false; playCheckpoint = nil; matchMode = pending?["mode"] as? String ?? ""
+        if !calibrationMode && !Self.benchmark { RetentionNotifications.shared.gameStarted() }
         Analytics.track("match_start", analyticsMatch(["from_menu": String(fromMenu), "phone_play": String(phonePlay),
                                                        "tv": String(displayConnected), "players": String(launchPlayers)]))
 
@@ -1638,7 +1641,7 @@ final class SportsSession {
 
     func receiveMatchFinish(won: Bool, score: String) {
         guard active, finishedMatch == nil else { return }
-        finishedMatch = (won, score)
+        finishedMatch = (won, score); completedGame = true
         if sport == "tennis" { postGameStage = .victory; postGameChoice = 0 }
         Analytics.track("match_finish", analyticsMatch(["won": String(won), "score": String(score.prefix(40)), "seconds": matchSeconds]))
         SportsDiagnostics.write("match finished: phone Next enabled; external=\(displayConnected)")
@@ -1875,6 +1878,13 @@ final class SportsSession {
             if let perf = FrameMeter.shared.stop() { Analytics.track("match_performance", analyticsMatch(perf)) }
             Analytics.track("match_end", analyticsMatch(["finished": String(finishedMatch != nil), "loaded": String(matchLoaded), "seconds": matchSeconds]))
         }
+        // 12-01: a game played to its end (not a lesson, calibration or quit): the review prompt after it, and the notification plan anew
+        if active {
+            let lesson = OnboardingFlow.shared.lessonSport != nil || LessonCenter.shared.active
+            if completedGame && !lesson && !calibrationMode && !Self.benchmark { ReviewPrompter.shared.gameFinished() }
+            RetentionNotifications.shared.gameEnded()
+        }
+        completedGame = false
         PlaySafeGate.shared.sessionEnded()
         if active { saveLearnedLag(); SportsDisplays.shared.beginExitCover() }
         menuPauseVisible = false
@@ -2005,6 +2015,7 @@ final class SportsSession {
                 Analytics.track("bowling_game_done", ["score": String(stats.score), "strikes": String(stats.strikes), "spares": String(stats.spares),
                                                       "gutters": String(stats.gutters), "players": String(stats.players), "rank": String(stats.rank), "venue": stats.venue])
                 TennisMenu.shared.bowlingFinished(stats)
+                completedGame = true
             case "bowlingCard": receivePostGameBoard(PostGameBoard(bowling: event["message"] as? String ?? ""))
             case "golfCard": receivePostGameBoard(PostGameBoard(golf: event["message"] as? String ?? ""))
             case "golfUnlock":
@@ -2098,6 +2109,7 @@ final class SportsSession {
                 if let result = HoleInOneResult(line: event["message"] as? String ?? "") {
                     Analytics.track("hole_in_one_done", ["day": String(result.day), "total": String(result.total), "aces": String(result.shots.filter { $0 == 1 }.count)])
                     DailyHoleInOne.shared.finished(result)
+                completedGame = true
                     DailyShare.shared.finished(result)   // the one-tap share: the clip of the three shots is made now
                 }
             case "golfRound":
@@ -2108,6 +2120,7 @@ final class SportsSession {
                         "coins": String(stats.coins), "daily": String(stats.daily != 0), "seconds": matchSeconds]))
                 }
                 if lastGolfRound == nil { lastGolfRound = stats; TennisMenu.shared.golfRoundFinished(stats) }
+                completedGame = true
             case "presentation":
                 recordPresentationEvent(event)
             case "matchOver":

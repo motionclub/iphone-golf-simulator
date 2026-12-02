@@ -12,7 +12,7 @@ import Network
 final class PermissionGate {
     static let shared = PermissionGate()
 
-    enum Kind: String { case gameCenter, localNetwork, camera }
+    enum Kind: String { case gameCenter, localNetwork, camera, notifications }
     /// ask: our card before Apple's prompt. waiting: Apple's sheet or prompt is up. denied: refused, here is how to turn it on.
     enum Stage: Equatable { case ask, waiting, denied }
     struct Request: Identifiable {
@@ -104,6 +104,13 @@ final class PermissionGate {
         }
     }
 
+    // MARK: Notifications: after the first finished game (RetentionNotifications.offerAfterGame), our card then iOS's prompt
+
+    func requireNotifications() {
+        guard request == nil else { return }
+        show(Request(kind: .notifications, stage: .ask, onGranted: {}))
+    }
+
     // MARK: the card's buttons
 
     func primary() {
@@ -115,6 +122,13 @@ final class PermissionGate {
             askCamera { [weak self] granted in
                 guard let self, self.request?.kind == .camera else { return }
                 if granted { self.grant() } else { self.request?.stage = .denied; self.track("denied") }
+            }
+        case (.notifications, .ask):
+            request?.stage = .waiting
+            RetentionNotifications.shared.requestPermission { [weak self] granted in
+                guard let self, self.request?.kind == .notifications else { return }
+                if !granted { self.track("denied") }
+                self.grant()   // refused: no second card (Settings → Notifications says how to turn them on)
             }
         case (.localNetwork, .ask):
             defaults.set(true, forKey: Self.localPlayKey)
@@ -138,6 +152,7 @@ final class PermissionGate {
         switch r.kind {
         case .camera: if cameraStatus() == .authorized { grant() }
         case .gameCenter: if gameCenterSignedIn() { grant() }
+        case .notifications: break   // iOS's answer comes back to primary()
         case .localNetwork:
             guard r.stage == .denied else { return }
             clearLocalNetworkDenied(); grant()   // try again: still refused shows this card again
@@ -190,6 +205,10 @@ final class PermissionGate {
             Words(icon: "iphone.radiowaves.left.and.right", title: "Turn on Local Network",
                   body: "Phones in the same room can't find each other while it's off.",
                   steps: ["Tap Open Settings.", "Turn on Local Network.", "Come back here to play."], primary: "Open Settings", cancel: "Not now")
+        case (.notifications, _):
+            Words(icon: "bell.badge.fill", title: "Never miss a Daily Challenge",
+                  body: "We'll tell you when a new Daily Challenge is live, warn you before it ends, and nudge you now and then when you haven't played. Each one can be turned off in Settings.",
+                  steps: ["Tap Turn on notifications.", "Then tap Allow when your iPhone asks."], primary: stage == .ask ? "Turn on notifications" : nil, cancel: "Not now")
         case (.gameCenter, .ask), (.gameCenter, .waiting):
             Words(icon: "person.2.fill", title: "Signing in to Game Center…",
                   body: "Online games use Game Center to find players and your friends.", steps: [], primary: nil, cancel: "Cancel")
