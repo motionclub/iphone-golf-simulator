@@ -147,6 +147,7 @@ namespace GolfArcade.Tennis
         {
             if (!look) return;
             var rig = look.GetComponent<HeroFingerRig>(); if (rig) rig.Place();
+            var own = look.GetComponent<Hero1130Rest>(); if (own) own.Restore();   // BASIC HEROES 11-30: the new bodies' own joints
         }
     }
 }

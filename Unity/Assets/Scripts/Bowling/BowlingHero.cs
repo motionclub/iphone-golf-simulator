@@ -68,6 +68,12 @@ namespace GolfArcade.Bowling
                 hero.leftUpper = hero.Look.Bone(HumanBodyBones.LeftUpperArm); hero.leftLower = hero.Look.Bone(HumanBodyBones.LeftLowerArm); hero.leftHand = hero.Look.Bone(HumanBodyBones.LeftHand);
                 hero.lMidProx = hero.Look.Bone(HumanBodyBones.LeftMiddleProximal); hero.lIdxProx = hero.Look.Bone(HumanBodyBones.LeftIndexProximal); hero.lLitProx = hero.Look.Bone(HumanBodyBones.LeftLittleProximal);
                 hero.gripR = HeroBallGrip.Find(hero.Look.Bone, false); hero.gripL = HeroBallGrip.Find(hero.Look.Bone, true);
+                // HERO GRIPS 12-01: the new heroes' palms measured on their own hands (HeroGripSeat), not the classic palm constants
+                if (hero.Look.IsHero1130 && HeroGripSeat.On)
+                {
+                    if (HeroGripSeat.Of(hero.Look.body, false) is { } sr) { hero.gripR.palmLocal = sr.normal; hero.gripR.pocketLocal = sr.Pocket(HeroGripSeat.BallA, 0); hero.gripR.skin = sr.Thickness(HeroGripSeat.BallA) * Mathf.Abs(hero.hand.lossyScale.x); }
+                    if (HeroGripSeat.Of(hero.Look.body, true) is { } sl) { hero.gripL.palmLocal = sl.normal; hero.gripL.pocketLocal = sl.Pocket(HeroGripSeat.BallA, 0); hero.gripL.skin = sl.Thickness(HeroGripSeat.BallA) * Mathf.Abs(hero.leftHand.lossyScale.x); }
+                }
                 hero.trailThigh = hero.Look.Bone(HumanBodyBones.RightUpperLeg);
                 hero.trailShin = hero.Look.Bone(HumanBodyBones.RightLowerLeg);
                 hero.trailFoot = hero.Look.Bone(HumanBodyBones.RightFoot);
@@ -316,8 +322,14 @@ namespace GolfArcade.Bowling
         }
 
         /// The ball centre in the gripping hand: a frame from bone positions only (hand, middle / index / little knuckles), see BowlingClips.GripFrame.
+        /// HERO GRIPS 12-01: palm skin over the bone line, measured (new heroes) or the classic constant; fingers sink this far into the holes.
+        float PalmSkin(in HeroBallGrip.Hand g) => g.palmLocal != Vector3.zero ? g.skin : HeroBallGrip.PalmSkin(Female);
+        public static float HoleDepth = .012f;
+
         Vector3 GripCentre()
         {
+            // HERO GRIPS 12-01: the ball on the new hero's own palm (BowlingClips.GripFrame was fitted to the classic hand: 17 mm into the palm, beside the fist)
+            if (gripR.palmLocal != Vector3.zero) return HeroBallGrip.Seat(gripR, BowlingLane.BallRadius, PalmSkin(gripR) + HeroGripSeat.BallClear);
             var k = BowlingClips.GripFrame(Female);
             Vector3 h0 = hand.position, pm = midProx.position;
             var e1 = (pm - h0).normalized;
@@ -521,9 +533,14 @@ namespace GolfArcade.Bowling
                     if (System.Environment.GetEnvironmentVariable("BALL_STANCE_HOLD") == "0") stanceW = 0;
 #endif
                     float sw = Mathf.SmoothStep(0, 1, stanceW);
+                    // HERO GRIPS 12-01 (reference: the stance holds the ball in the bowling hand, fingers and thumb in the holes, the other hand
+                    // under it): the new heroes keep the ball in the bowling hand's grip through the stance and the off hand turns to support it.
+                    // The chest carry steered both palms with directions authored for the classic hands: the bowling hand showed a thumbs-up beside the ball.
+                    bool newGrip = gripR.palmLocal != Vector3.zero;
+                    if (newGrip) sw = 0;
                     if (sw > 1e-3f && Carry(sw, out var chest, StanceLift)) Ball.position = Vector3.Lerp(Ball.position, chest, sw);
                     bool both = TwoHandClip(clipId) || carryW > .5f || sw > .5f;
-                    ClosePalms(Ball.position, both);
+                    ClosePalms(Ball.position, both, newGrip && stanceW > .5f);
                     Hold(both);
                 }
                 return;
@@ -532,7 +549,7 @@ namespace GolfArcade.Bowling
             {
                 // while the carry eases in (the ball just picked up), the ball rides on the bowling hand's palm and slides to the carry point as the arms arrive
                 Ball.position = carryW >= .999f || !HeroBallGrip.Valid(gripR) ? held
-                    : Vector3.Lerp(HeroBallGrip.Seat(gripR, BowlingLane.BallRadius, HeroBallGrip.PalmSkin(Female)), held, Mathf.SmoothStep(0, 1, carryW));
+                    : Vector3.Lerp(HeroBallGrip.Seat(gripR, BowlingLane.BallRadius, PalmSkin(gripR)), held, Mathf.SmoothStep(0, 1, carryW));
                 ClosePalms(Ball.position, carryW > .5f);
                 Hold(carryW > .5f); return;
             }
@@ -584,7 +601,8 @@ namespace GolfArcade.Bowling
                 return;
             }
             AlignHoles(c);
-            HeroBallGrip.Wrap(gripR, c, r, pad, hw, holes: true);
+            HeroBallGrip.Wrap(gripR, c, r, pad, hw, maxCurl: gripR.palmLocal != Vector3.zero ? 115 : 95, holes: true);   // (HERO GRIPS 12-01: her little finger stopped 8 mm short at 95 degrees)
+            if (gripR.palmLocal != Vector3.zero) { HeroBallGrip.SinkHoles(gripR, c, r, HoleDepth, hw); AlignHoles(c); }   // HERO GRIPS 12-01
             if (HeroBallGrip.Valid(gripL))
             {
                 HeroBallGrip.Palm(gripL, out var pc, out _, out _, out _);
@@ -598,15 +616,19 @@ namespace GolfArcade.Bowling
         /// the ball (it floated between them) and the stance's steadying palm 2.5 cm INSIDE it (its fingers buried, the ball seemed to float
         /// over empty hands). Each wrist moves along the palm-to-centre line by the error (two-bone solve, the hand's turn kept), twice.
         /// `both`: both palms are closed onto the ball; otherwise only a palm inside the ball is moved out (the bowling hand's fingers own its grip).
-        void ClosePalms(Vector3 c, bool both)
+        void ClosePalms(Vector3 c, bool both, bool supportLeft = false)
         {
 #if UNITY_EDITOR
             if (System.Environment.GetEnvironmentVariable("BALL_PALMS") == "0") return;
 #endif
             float r = BowlingLane.BallRadius, want = HeroBallGrip.PalmSkin(Female) + .007f;
+            if (gripR.palmLocal != Vector3.zero) want = PalmSkin(gripR) + HeroGripSeat.BallClear;   // HERO GRIPS 12-01: the measured palm
             void One(in HeroBallGrip.Hand g, Transform ua, Transform la, Transform hd, bool close)
             {
                 if (!HeroBallGrip.Valid(g) || !ua || !la || !hd) return;
+                // HERO GRIPS 12-01: the new hands' palms sit at another roll on the hand bone than the classic ones the clips were keyed for
+                // (in the two-hand stance the bowling hand showed its thumb side to the ball): a palm that holds the ball turns to face it
+                if (close && g.palmLocal != Vector3.zero) HeroBallGrip.FacePalm(g, c, 1, 75);
                 for (int it = 0; it < 2; it++)
                 {
                     HeroBallGrip.Palm(g, out var pc, out _, out _, out _);
@@ -621,7 +643,7 @@ namespace GolfArcade.Bowling
                 }
             }
             if (both) One(gripR, upperArm, lowerArm, hand, true);
-            One(gripL, leftUpper, leftLower, leftHand, both);
+            One(gripL, leftUpper, leftLower, leftHand, both || supportLeft);
         }
 
         /// Turns the ball so its holes (found on its mesh: the vertices well inside the radius) face the gripping fingers' tips.

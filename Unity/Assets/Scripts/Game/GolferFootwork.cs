@@ -49,8 +49,13 @@ namespace GolfArcade.Game
         public void Reset() { reset = true; }
 
         /// `atAddress`: the golfer is standing over the ball and not swinging. Call after the pose has been evaluated.
-        public void Tick(bool atAddress, float dt)
+        /// `blending`: the pose is still crossing into the stance (a crossfade, a turn out of an Idle): shoes not yet planted wait for it to settle.
+        public void Tick(bool atAddress, float dt, bool blending = false)
         {
+            // GOLF ADDRESS 12-01: planted on a pose still blending in (the cut to the tee turning out of the Idle, the next ball crossing over from
+            // the last finish) the shoes stood where the blend had them for a moment and then side-stepped to the stance on their own, the aim
+            // unchanged. Until the pose settles they follow it (unplanted, no weight); shoes already planted stay planted.
+            if (reset && blending) { weight = 0; return; }
             weight = Mathf.MoveTowards(weight, atAddress && !Disabled ? 1 : 0, dt / .1f);
             if (!atAddress) reset = true;
             if (weight <= 0) { reset = true; return; }

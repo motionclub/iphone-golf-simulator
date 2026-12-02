@@ -150,6 +150,9 @@ namespace GolfArcade.EditorTools
             game.CpuSkill.Clear(); if (cpu) { game.CpuSkill.Add(-1); game.CpuSkill.Add(.5f); }
             // BOWL_FILM_PLAYERS="A|B|C": who bowls (default two)
             var filmPlayers = Environment.GetEnvironmentVariable("BOWL_FILM_PLAYERS");
+            // BASIC HEROES 11-30: BOWL_FILM_FEMALE="0|1" fixes each bowler's body (else the game picks)
+            var filmFemale = Environment.GetEnvironmentVariable("BOWL_FILM_FEMALE");
+            if (!string.IsNullOrEmpty(filmFemale)) { game.PlayerFemale.Clear(); foreach (var f in filmFemale.Split('|')) game.PlayerFemale.Add(f == "1"); }
             game.NewGame(cpu ? new[] { "Adnan", "Steady Sam" } : !string.IsNullOrEmpty(filmPlayers) ? filmPlayers.Split('|') : new[] { "Adnan", "Sam" });
             // BOWL_FILM_STILLS=1: the venue from four fixed angles first (stills/*.jpg; BOWL_VENUE picks the venue)
             if (Environment.GetEnvironmentVariable("BOWL_FILM_STILLS") == "1")

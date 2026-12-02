@@ -88,7 +88,8 @@ namespace GolfArcade.Tennis
             if (Environment.GetEnvironmentVariable("ACC_DEFAULTS") == "0") return;
             string list = Environment.GetEnvironmentVariable("ACC_ITEMS");
             var items = !string.IsNullOrEmpty(list) ? list.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToArray()
-                : look.golfKit ? new[] { "golf_cap", "golf_glove" } : new[] { "tennis_cap" };
+                : look.IsHero1130 ? new string[0]   // SIX HEROES 12-01: preset hair, no default cap (caps are not refitted to the new heads); glove is cut for the classic hand
+                : look.golfKit ? new[] { "golf_cap", "golf_glove" } : new[] { "tennis_cap" };   // BASIC HEROES 11-30: the glove (and its hide list) is cut for the classic hand
             foreach (var id in items) a.Equip(id);
         }
 
@@ -100,7 +101,7 @@ namespace GolfArcade.Tennis
         public IEnumerable<SkinnedMeshRenderer> AllRenderers() => worn.Values.SelectMany(e => e.renderers).Where(r => r);
 
         // ---------------------------------------------------------------- slot operations
-        public bool Equip(string itemId) { var d = Def(itemId); return d != null && Equip(d.slot, itemId); }
+        public bool Equip(string itemId) { var d = Def(itemId); if (d != null && d.slot == AccessorySlot.Glove && look && look.IsHero1130) return false; return d != null && Equip(d.slot, itemId); }
 
         /// Puts `itemId` in `slot` (replacing what is there). False when the item has no data for this hero's body.
         public bool Equip(AccessorySlot slot, string itemId)

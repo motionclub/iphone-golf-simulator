@@ -1161,7 +1161,8 @@ namespace GolfArcade.Game
         void BeginAim(bool keepHeading)
         {
             // the next shot is a cut from the post-shot hold to the golfer at address, as a broadcast goes back to the player
-            if (Current is State.Result or State.HoleDone) rig.SnapNext();
+            bool cut = Current is State.Result or State.HoleDone;
+            if (cut) rig.SnapNext();
             if (Current == State.Intro)
             {
                 EndShowcase();
@@ -1185,6 +1186,9 @@ namespace GolfArcade.Game
             Swing.Armed = true;
             golfer.SetVisible(true);
             golfer.Settle();
+            // GOLF ADDRESS 12-01: after the cut the golfer stands at address at the new ball from the first frame (the last shot's finish no
+            // longer crosses over into the stance there, its shoes shuffling and its hands jumping on the grip)
+            if (cut) golfer.Snap();
             effects.ClearTracer();
             rig.RestoreFov();
             hud.FlightMode(false); hud.HideShotStats(); hud.SetBallTag(null, default, null); flightHud = false;
@@ -1216,6 +1220,7 @@ namespace GolfArcade.Game
             ball.gameObject.SetActive(true);
             rig.SnapNext();
             BeginAim(false);
+            golfer.Snap();   // GOLF ADDRESS 12-01: a cut, as BeginAim's from a result
         }
 
         /// For tests and reviews: aim at `target` and strike a square swing with just the power

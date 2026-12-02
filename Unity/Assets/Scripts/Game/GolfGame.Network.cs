@@ -329,6 +329,7 @@ namespace GolfArcade.Game {
             aimedByPlayer=false;networkLook=0;networkLoadShown=0;networkWoundUp=false;
             rig.SnapNext();
             BeginAim(false);
+            golfer.Snap();   // GOLF ADDRESS 12-01: a cut to the golfer up: at address from the first frame (see BeginAim)
             PlaceParty(state,ball.position,LineOfPlay(ballAt));
             if(networkMine) { sentHeading=double.NaN;sentClub=-1;sentLook=0;sentLoad=0; }
             else { RequireNativeReady();FollowNetworkAim(state,active,true); }
