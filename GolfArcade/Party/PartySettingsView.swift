@@ -40,6 +40,7 @@ struct PartySettingsSections: View {
             chatSection
             safetySection
         }
+        NotificationSettingsSection()
         diagnosticsSection
     }
 

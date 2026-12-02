@@ -229,6 +229,8 @@ enum ClubPush {
 final class ClubNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     static let shared = ClubNotificationDelegate()
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        // our reminders: never over the game itself
+        if RetentionNotifications.isOurs(notification.request.content.userInfo) { return [] }
         // in the game: our own banner shows instead; a knock or an invite is picked up now rather than at the next check
         if ClubPush.cloudInvite(from: notification.request.content.userInfo) != nil {
             await ClubHub.shared.cloud.tick(); await MultiplayerService.shared.refreshGameCenterInvitations()
@@ -237,6 +239,10 @@ final class ClubNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if let kind = info["motion.kind"] as? String {
+            let route = info["motion.route"] as? String
+            await MainActor.run { RetentionNotifications.shared.opened(kind: kind, route: route) }; return
+        }
         if let cloud = ClubPush.cloudInvite(from: info) {
             let accept: Bool? = response.actionIdentifier == ClubPush.declineAction ? false : true
             await MainActor.run {

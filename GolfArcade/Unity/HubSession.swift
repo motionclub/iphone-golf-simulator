@@ -169,6 +169,7 @@ final class HubSession {
             case .camera: "Camera for tennis"
             case .localNetwork: "Phones nearby"
             case .gameCenter: "Game Center"
+            case .notifications: "Notifications"
             }
         } ?? safe.map { r -> String in
             switch r.kind {
@@ -213,6 +214,20 @@ final class HubSession {
             TennisMenu.shared.begin(launch, skipMap: true)
         }
     }
+    /// A Daily Challenge notification was tapped: the menu opens on Daily Challenges (the world board once played), now or as soon as it is up.
+    @ObservationIgnored private var dailyRequested = false
+    func openDailyChallenge() {
+        dailyRequested = true
+        // (tapped from the lock screen: the app comes to the front and the menu may still be booting; the plaza's ready also checks)
+        Task { @MainActor [weak self] in
+            for _ in 0..<60 {
+                guard let self, self.dailyRequested else { return }
+                if self.phase == .live, self.loaded, self.foreground, !self.session.active { self.dailyRequested = false; self.goToDaily(); return }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
+    private func goToDaily() { menuCommand("menuGo", mode: DailyHoleInOne.shared.playedToday ? MenuDaily.board : MenuDaily.screen) }
     /// Today's challenge and the world board to the TV's daily screens.
     func sendDaily() { menuCommand("menuDailyState", mode: DailyHoleInOne.shared.boardJSON()) }
     /// The plaza is back: the board as it stands, and straight to it after a finished challenge.
@@ -220,6 +235,7 @@ final class HubSession {
         sendDaily()
         let daily = DailyHoleInOne.shared
         if daily.boardPending { daily.boardPending = false; menuCommand("menuGo", mode: MenuDaily.board) }
+        else if dailyRequested, !session.active { dailyRequested = false; goToDaily() }
     }
 
     /// A menu event while a match loads behind the menu (SportsSession owns the runtime's events then).
