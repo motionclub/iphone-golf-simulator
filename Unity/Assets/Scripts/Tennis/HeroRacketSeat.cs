@@ -66,6 +66,20 @@ namespace GolfArcade.Tennis
             }
             var o = toHand.MultiplyPoint3x4(new Vector3(centre.x, 0, centre.y)); var hAxis = toHand.MultiplyVector(Vector3.up).normalized; float r = radius * toHand.MultiplyVector(Vector3.right).magnitude;
             var goal = surf + palmN * (r + .001f);
+            // HERO GRIPS 12-01: the new heroes' palm-side "top fifth" is the thumb pad, so the handle sat in the thumb's root and the fingers
+            // closed into a fist beside it (wrap log: every finger at its limit, untouched; thumb 6-13 mm inside). The handle goes across
+            // the root of the fingers instead, a handle radius off the palm skin there (HeroGripSeat.Pocket), where the fingers close on it.
+            if (hero.IsHero1130 && HeroGripSeat.On && HeroGripSeat.Of(body, false) is { } seat)
+            {
+                goal = seat.Pocket(HeroGripSeat.RacketA, HeroGripSeat.RacketC) + seat.normal * (r + HeroGripSeat.RacketClear);
+                // and no palm skin more than 1.5 mm inside the handle (the heel and the thumb pad stand prouder than the pocket)
+                for (int it = 0; it < 4; it++)
+                {
+                    float pen = 0; foreach (var q in seat.palm) pen = Mathf.Max(pen, r - Vector3.ProjectOnPlane(q - goal, hAxis).magnitude);
+                    if (pen <= .0015f) break; goal += seat.normal * (pen - .0015f);
+                }
+                Debug.Log($"[HeroRacketSeat] {(hero.female ? "female" : "male")} 12-01 seat: pocket a {HeroGripSeat.RacketA:0.00} c {HeroGripSeat.RacketC:0.00}, handle {Vector3.Angle(hAxis, seat.across):0} deg to the knuckle line, {Vector3.Angle(hAxis, seat.normal):0} deg to the palm normal");
+            }
             var t = Vector3.ProjectOnPlane(goal - o, hAxis);
             var local = toHand.inverse.MultiplyVector(t);
             Debug.Log($"[HeroRacketSeat] {(hero.female ? "female" : "male")}: palm seat moves the handle {t.magnitude * 1000:0} mm (palm side {side * 1000:0.0} mm, normal {palmN.ToString("F2")}) (racket-local {local.x:0.000},{local.y:0.000},{local.z:0.000})");

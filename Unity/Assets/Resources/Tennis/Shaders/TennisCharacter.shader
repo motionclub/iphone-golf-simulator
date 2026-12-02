@@ -57,6 +57,7 @@ Shader "GolfArcade/TennisCharacter"
         [HideInInspector] _SkinResponse ("Regional skin response pilot", Float) = 0
         [HideInInspector] _SkinFinish ("Skin finish pilot: 1 male, 2 female", Float) = 0
         [HideInInspector] _SkinPigmentUV ("Original skin pigment mask coordinates", Float) = 0
+        [HideInInspector] _SceneLit ("SIX HEROES 12-01: lit by the scene only (no presentation fill / bound light / camera rim)", Float) = 0
         _Wrap ("Wrap", Range(0,1)) = 0.35
         _Subsurface ("Subsurface warmth", Color) = (0,0,0,0)
         _RimColor ("Rim colour", Color) = (1,0.96,0.88,1)
@@ -97,7 +98,7 @@ Shader "GolfArcade/TennisCharacter"
                 float4 _EyeMapL, _EyeMapR, _EyeMapUpL, _EyeMapUpR, _EyeMapRightL, _EyeMapRightR; half _EyeMapEnabled;
                 float4 _EyeL, _EyeR, _FaceUp, _FaceRight, _Gaze, _FaceSkin, _EyeNL, _EyeNR; half _PaintLift, _FaceRole, _Blink, _BrowLift, _CraftedPaint;
                 float4 _BumpMap_ST; half _Smoothness, _Wrap, _RimPower, _RimStrength, _BumpScale, _Saturation, _BumpTriplanar, _SpecularStrength, _EnvironmentStrength, _OcclusionStrength; float _BumpTile; half _SkinResponse, _SkinFinish, _SkinPigmentUV;
-                half _KitContact, _FemaleSurface, _FemaleEyeRole;
+                half _KitContact, _FemaleSurface, _FemaleEyeRole; half _SceneLit;
                 float4 _FemaleEyeL, _FemaleEyeR, _FemaleEyeRight, _FemaleEyeUp, _MaleLash;
                 half _EyeV2, _EyeCaustic, _EyeGloss;
             CBUFFER_END
@@ -296,7 +297,8 @@ Shader "GolfArcade/TennisCharacter"
                     }
                 }
                 c.rgb = lerp(dot(c.rgb, half3(0.2126, 0.7152, 0.0722)).xxx, c.rgb, _Saturation);
-                Light main = HeroMain(GetMainLight(TransformWorldToShadowCoord(i.positionWS)));
+                Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
+                if (_SceneLit < .5h) main = HeroMain(main);   // SIX HEROES 12-01: _SceneLit = the scene sun as it is
                 half eyeOcclusion = 1; eyeDome = 0;
                 if (_FemaleSurface > .5h && _FemaleEyeRole > .5h) {
                     // Female eye depth from the existing lid frame (eyeCoord: visible
@@ -381,7 +383,7 @@ Shader "GolfArcade/TennisCharacter"
                 half3 colour;
                 if (_SkinFinish > .5h) colour = HeroSkinShade(main, n, v, c.rgb, surfaceWrap, surfaceSmoothness, _Subsurface.rgb, surfaceSpecular, reflection);
                 else colour = EyeSurfaceShade(main, n, v, c.rgb, surfaceWrap, surfaceSmoothness, _Subsurface.rgb, surfaceSpecular, reflection);
-                if (_HeroPresentationFill > 0) {
+                if (_HeroPresentationFill > 0 && _SceneLit < .5h) {
                     half3 fillReflection;
                     Light fill = HeroPresentationLight(v);
                     if(_FemaleSurface>.5h&&_FemaleEyeRole>.5h)fill.color*=(_FemaleEyeRole<2.5h?.50h:1)*eyeOcclusion;
@@ -396,7 +398,7 @@ Shader "GolfArcade/TennisCharacter"
                 #endif
                 for (uint li = 0; li < count; li++)
                 {
-                    Light extra = HeroAdditional(GetAdditionalLight(li, i.positionWS));
+                    Light extra = GetAdditionalLight(li, i.positionWS); if (_SceneLit < .5h) extra = HeroAdditional(extra);
                     extra.shadowAttenuation *= eyeOcclusion;
                     // A light on its own rendering layer (the hero rim) only reaches meshes that carry that layer.
                     #if defined(_LIGHT_LAYERS)
@@ -422,7 +424,7 @@ Shader "GolfArcade/TennisCharacter"
                     environment = lerp(dot(environment, half3(.2126h, .7152h, .0722h)).xxx, environment, .25h);
                 }
                 colour += environment; reflection += environment;
-                half3 ambient = HeroAmbient(n) * c.rgb;
+                half3 ambient = (_SceneLit > .5h ? SampleSH(n) : HeroAmbient(n)) * c.rgb;   // _SceneLit: the scene's probes/ambient unbounded
                 if(_FemaleSurface>.5h&&_FemaleEyeRole>.5h)ambient*=(_FemaleEyeRole<1.5h?.78h:_FemaleEyeRole<2.5h?.62h:1)*lerp(_FemaleEyeRole<1.5h?.62h:.40h,1,eyeOcclusion);
                 // r9: ambient on the eye is neutral too (the plaza's green ground light read as a lime line along the lower white)
                 if (_EyeV2 > .5h && dot(eyeDome, eyeDome) > .5h) ambient = lerp(dot(ambient, half3(.2126h, .7152h, .0722h)).xxx, ambient, .30h);
@@ -436,7 +438,7 @@ Shader "GolfArcade/TennisCharacter"
                 half rim = pow(1 - saturate(dot(v, n)), _RimPower) * _RimStrength * (_HeroProfile > .5h ? _HeroRim : 1);
                 half3 rimLight = _RimColor.rgb * rim * saturate(dot(n,main.direction)*.7h+.3h) * (0.35 + 0.65 * c.rgb) * main.color;
                 if (_SkinFinish > .5h) rimLight *= .45h;
-                if (_HeroLightingEnabled > .5h) rimLight = HeroPresentationRim(n,v,c.rgb);
+                if (_HeroLightingEnabled > .5h && _SceneLit < .5h) rimLight = HeroPresentationRim(n,v,c.rgb);
                 colour += ambient + rimLight; reflection += rimLight;
                 colour *= 1 - i.kitContact; reflection *= 1 - i.kitContact;   // CLOTHING V2 contact shadow (0 unless a V2 garment edge is near)
                 return half4(MixFog(HeroSkinLightFinish(HeroCharacterFinish(colour, reflection),_SkinFinish), i.fog), 1);

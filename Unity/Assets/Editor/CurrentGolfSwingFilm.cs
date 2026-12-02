@@ -41,7 +41,7 @@ namespace GolfArcade.EditorTools
             var right=Vector3.ProjectOnPlane(ru.position-lu.position,Vector3.up).normalized;var fwd=Vector3.Cross(right,Vector3.up);
             if(!gcam){gcam=new GameObject("golfer cam").AddComponent<Camera>();gcam.enabled=false;gcam.nearClipPlane=.02f;gcam.clearFlags=CameraClearFlags.Skybox;}
             string d=Path.Combine(dir,"golfer");Directory.CreateDirectory(d);
-            void Shot(string name,Vector3 from,Vector3 at,float fov){gcam.transform.SetPositionAndRotation(from,Quaternion.LookRotation(at-from));gcam.fieldOfView=fov;var rt=RenderTexture.GetTemporary(640,640,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Default,4);gcam.targetTexture=rt;gcam.Render();gcam.targetTexture=null;var tx=new Texture2D(640,640,TextureFormat.RGB24,false);var a=RenderTexture.active;RenderTexture.active=rt;tx.ReadPixels(new Rect(0,0,640,640),0,0);tx.Apply();RenderTexture.active=a;RenderTexture.ReleaseTemporary(rt);File.WriteAllBytes(Path.Combine(d,$"{name}_{golferFrame:D5}.jpg"),tx.EncodeToJPG(88));Object.DestroyImmediate(tx);}
+            void Shot(string name,Vector3 from,Vector3 at,float fov){gcam.transform.SetPositionAndRotation(from,Quaternion.LookRotation(at-from));gcam.fieldOfView=fov;var rt=RenderTexture.GetTemporary(960,960,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Default,8);gcam.targetTexture=rt;gcam.Render();gcam.targetTexture=null;var tx=new Texture2D(960,960,TextureFormat.RGB24,false);var a=RenderTexture.active;RenderTexture.active=rt;tx.ReadPixels(new Rect(0,0,960,960),0,0);tx.Apply();RenderTexture.active=a;RenderTexture.ReleaseTemporary(rt);File.WriteAllBytes(Path.Combine(d,$"{name}_{golferFrame:D5}.jpg"),tx.EncodeToJPG(88));Object.DestroyImmediate(tx);}
             var c=hips.position;
             Shot("front",c+fwd*2.4f+right*.9f+Vector3.up*.35f,c+Vector3.up*.15f,40);
             Shot("side",c+right*2.6f+Vector3.up*.3f,c+Vector3.up*.15f,40);
@@ -100,6 +100,8 @@ namespace GolfArcade.EditorTools
             cam.aspect=(float)FW/FH;cam.rect=new Rect(0,0,1,1);
             if(!filming){if(++wait<60||game.Current!=GolfGame.State.Aim)return;filming=true;wait=0;StartAudio();}
             tick++;
+            // BASIC HEROES 11-30: FILM_GRIP=1 takes the golfer close-ups (hands on the club) through the address, backswing and strike too
+            if(CurrentGolfSwingFilm.Env("FILM_GRIP","0")=="1"&&stage<=3&&tick%3==0){golferView??=(GolferView)typeof(GolfGame).GetField("golfer",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(game);GolferShots();}
             if(stage==0 && tick>=60){stage=1;wait=0;}
             if(stage==1){game.ShowBackswing(.9*Mathf.SmoothStep(0,1,++wait/54f));if(wait>=54){stage=2;wait=0;}}
             else if(stage==2 && ++wait>=12){

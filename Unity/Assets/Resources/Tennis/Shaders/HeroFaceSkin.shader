@@ -64,12 +64,29 @@ Shader "GolfArcade/HeroFaceSkin"
         [NoScaleOffset] _SkinPigmentMap ("Skin pigment (tone-relative, x2)", 2D) = "grey" {}
         [NoScaleOffset] _SkinMaskMap ("Skin mask (AO, curvature, thinness, oil)", 2D) = "white" {}
         [HideInInspector] _SkinTex ("Textured skin", Float) = 0
+        // SIX HEROES 12-01: a per-hero tangent-space normal baked from the full-res sculpt (UV0) under the bind-pose pore normal, and scene-only lighting
+        [Normal][NoScaleOffset] _MacroNormalMap ("Baked sculpt normal (UV0)", 2D) = "bump" {}
+        [HideInInspector] _MacroScale ("Baked sculpt normal strength", Float) = 0
+        [HideInInspector] _SceneLit ("Lit by the scene only", Float) = 0
         _SkinScatter ("Scatter", Range(0,2)) = 1
         _SkinTransmission ("Transmission", Range(0,2)) = .4
         _SkinLightChroma ("Light colour reaching skin (max HSV saturation)", Range(0,1)) = .45
         _SkinCoolFill ("Sky-coloured fill in the shade", Range(0,1)) = .5
+        [HideInInspector] _ScatterNeutral ("Shadow edge keeps the skin hue (MALE FACES 12-01: 1 = no burgundy terminator)", Range(0,1)) = 0
         _SkinAO ("Baked occlusion", Range(0,1)) = 1
         _SkinSpecular ("Skin highlight", Range(0,4)) = 1.6
+        // MALE FACES 12-01 (work/hero-faces-1201): a per-hero face map in a spherical projection around the head, addressed per pixel from the
+        // bind-pose position (mesh channel 1): RGB albedo + A weight over UV0, detail = tangent normal (RG, x along +azimuth, y along +elevation),
+        // B baked surface radius ((r-.06)/.10 m), A smoothness offset (.5 none). _FaceProj = (half azimuth rad, half elevation rad, max radius, normal strength).
+        [HideInInspector] _FaceMapOn ("Face map", Float) = 0
+        [NoScaleOffset] _FaceMap ("Face map (albedo + weight)", 2D) = "black" {}
+        [NoScaleOffset] _FaceDetail ("Face detail (normal, AO, smoothness)", 2D) = "gray" {}
+        [HideInInspector] _FaceCenter ("Face projection centre", Vector) = (0,0,0,0)
+        [HideInInspector] _FaceAxisR ("Face projection right", Vector) = (1,0,0,0)
+        [HideInInspector] _FaceAxisU ("Face projection up", Vector) = (0,1,0,0)
+        [HideInInspector] _FaceAxisF ("Face projection forward", Vector) = (0,0,1,0)
+        [HideInInspector] _FaceProj ("Face projection params", Vector) = (1.658,1.222,.16,1)
+        [HideInInspector] _FaceDebug ("Face map debug: 1 = weight (green map, red UV0, blue radius-rejected)", Float) = 0
     }
     SubShader
     {
@@ -101,12 +118,14 @@ Shader "GolfArcade/HeroFaceSkin"
                 float4 _EyeMapL, _EyeMapR, _EyeMapUpL, _EyeMapUpR, _EyeMapRightL, _EyeMapRightR; half _EyeMapEnabled;
                 float4 _EyeL, _EyeR, _FaceUp, _FaceRight, _Gaze, _FaceSkin, _EyeNL, _EyeNR; half _PaintLift, _FaceRole, _Blink, _BrowLift, _CraftedPaint;
                 float4 _BumpMap_ST; half _Smoothness, _Wrap, _RimPower, _RimStrength, _BumpScale, _Saturation, _BumpTriplanar, _SpecularStrength, _EnvironmentStrength, _OcclusionStrength; float _BumpTile; half _AthleteSkin; half _SkinResponse, _SkinFinish, _SkinPigmentUV, _MaleFormPass; float4 _MaleForm, _MaleBeard;
-                half _KitContact;
-                half _SkinTex, _SkinScatter, _SkinTransmission, _SkinAO, _SkinSpecular, _SkinLightChroma, _SkinCoolFill;
+                half _KitContact; half _SceneLit, _MacroScale;
+                half _SkinTex, _SkinScatter, _SkinTransmission, _SkinAO, _SkinSpecular, _SkinLightChroma, _SkinCoolFill, _ScatterNeutral;
+                half _FaceMapOn, _FaceDebug; float4 _FaceCenter, _FaceAxisR, _FaceAxisU, _FaceAxisF, _FaceProj;
             CBUFFER_END
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
             TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
-            TEXTURE2D(_SkinPigmentMap); SAMPLER(sampler_SkinPigmentMap); TEXTURE2D(_SkinMaskMap);
+            TEXTURE2D(_SkinPigmentMap); SAMPLER(sampler_SkinPigmentMap); TEXTURE2D(_SkinMaskMap); TEXTURE2D(_MacroNormalMap); SAMPLER(sampler_MacroNormalMap);
+            TEXTURE2D(_FaceMap); SAMPLER(sampler_FaceMap); TEXTURE2D(_FaceDetail);
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 tangentOS : TANGENT; float2 uv : TEXCOORD0; float3 bindPos : TEXCOORD1; float2 lidDistance : TEXCOORD2; float2 kitContact : TEXCOORD3; float2 uvSkin : TEXCOORD4; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 positionWS : TEXCOORD1; float3 normalWS : TEXCOORD2; half fog : TEXCOORD3; float4 tangentWS : TEXCOORD4; float3 bindPos : TEXCOORD5; float3 normalOS : TEXCOORD6; float2 eyeCoord : TEXCOORD7; float2 lidDistance : TEXCOORD8; half kitContact : TEXCOORD9; float2 uvSkin : TEXCOORD10; };
@@ -221,10 +240,12 @@ Shader "GolfArcade/HeroFaceSkin"
                 half scatter = saturate(.30h + .45h * curved + .20h * thin) * _SkinScatter;
                 // r2: light keeps its Lambert falloff (the form stays); only the band at the terminator is lifted, more in red than blue
                 half lambert = saturate(ndl);
-                half3 w = scatter * half3(.36h, .12h, .05h);
+                // MALE FACES 12-01: red wrapped ~7x further than blue, so the band where light turns to shadow (jaw, under the chin, neck, a dark face in shade)
+                // went burgundy; _ScatterNeutral keeps that band near the skin hue (still slightly warm)
+                half3 w = scatter * lerp(half3(.36h, .12h, .05h), half3(.20h, .14h, .10h), _ScatterNeutral);
                 half3 diffuse = lerp(lambert.xxx, saturate((ndl + w) / (1 + w)), saturate(1 - lambert * 2.2h));
                 half sh = light.shadowAttenuation;
-                half3 shadow = saturate(sh + (1 - sh) * scatter * half3(.18h, .05h, .02h));  // warm penumbra
+                half3 shadow = saturate(sh + (1 - sh) * scatter * lerp(half3(.18h, .05h, .02h), half3(.09h, .06h, .045h), _ScatterNeutral));  // warm penumbra
                 half att = light.distanceAttenuation;
                 half3 direct = albedo * diffuse * shadow * light.color * att * lerp(1, m.r, .35h * _SkinAO);
                 half3 h = SafeNormalize(light.direction + v);
@@ -249,6 +270,11 @@ Shader "GolfArcade/HeroFaceSkin"
                     // Three axis projections of the soft normal map from the bind-pose position, blended by the skinned object-space normal
                     // and added to it (UDN blend), then back to world: a break in the light that rides on the skin.
                     float3 nO = normalize(i.normalOS);
+                    if (_MacroScale > 0) {   // SIX HEROES: the sculpt detail first (UV0 tangent space), the pores ride on top of it
+                        half3 tsM = UnpackNormalScale(SAMPLE_TEXTURE2D(_MacroNormalMap, sampler_MacroNormalMap, i.uv), _MacroScale);
+                        half3 tM = normalize(i.tangentWS.xyz); half3 bM = cross(n, tM) * i.tangentWS.w;
+                        nO = normalize(TransformWorldToObjectDir(TransformTangentToWorld(tsM, half3x3(tM, bM, n))));
+                    }
                     float3 w = pow(abs(nO), 4); w /= (w.x + w.y + w.z + 1e-5);
                     half2 tx = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, i.bindPos.zy * _BumpTile), _BumpScale).xy;
                     half2 ty = UnpackNormalScale(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, i.bindPos.xz * _BumpTile), _BumpScale).xy;
@@ -527,6 +553,38 @@ Shader "GolfArcade/HeroFaceSkin"
                     skinMask = SAMPLE_TEXTURE2D(_SkinMaskMap, sampler_SkinPigmentMap, i.uvSkin);
                     surfaceSmoothness = lerp(.36h, .64h, saturate((skinMask.a - .2h) / .6h));
                 }
+                if (_FaceDebug > .5h && _FaceRole < .5h && _FaceMapOn < .5h) return half4(1, 0, 0, 1);
+                if (_FaceMapOn > .5h && _FaceRole < .5h) {
+                    // MALE FACES 12-01: face map. Projection per pixel (no seam on the face), explicit gradients (the branch below diverges).
+                    float3 q = i.bindPos - _FaceCenter.xyz;
+                    float qx = dot(q, _FaceAxisR.xyz), qy = dot(q, _FaceAxisU.xyz), qz = dot(q, _FaceAxisF.xyz);
+                    float qr = sqrt(qx * qx + qy * qy + qz * qz);
+                    float2 fuv = float2(.5 + atan2(qx, qz) / (2 * _FaceProj.x), .5 + asin(clamp(qy / max(qr, 1e-5), -1, 1)) / (2 * _FaceProj.y));
+                    float2 fdx = ddx(fuv), fdy = ddy(fuv);
+                    float3 dp1 = ddx(i.positionWS), dp2 = ddy(i.positionWS);
+                    half inR = (abs(fuv.x - .5) < .5 && abs(fuv.y - .5) < .5 && abs(fdx.x) + abs(fdy.x) < .25) ? 1 - smoothstep(_FaceProj.z * .9, _FaceProj.z, qr) : 0;
+                    if (inR > 0) {
+                        half4 fm = SAMPLE_TEXTURE2D_GRAD(_FaceMap, sampler_FaceMap, fuv, fdx, fdy);
+                        half4 fd = SAMPLE_TEXTURE2D_GRAD(_FaceDetail, sampler_FaceMap, fuv, fdx, fdy);
+                        // only the surface the map was baked from (B = its radius): hair folds / inner surfaces that share a texel, or a
+                        // low mip mixing face and hair at a grazing crease, keep the UV0 albedo
+                        float unit = _FaceCenter.w > 0 ? _FaceCenter.w : _FaceProj.z / .16;   // mesh units per metre (installer), old maps: from maxR
+                        float rBaked = (fd.b * .10 + .06) * unit;
+                        half fw = fm.a * inR * (1 - smoothstep(.006 * unit, .012 * unit, abs(qr - rBaked)));
+                        if (_FaceDebug > 1.5h) return half4(saturate(unit * .5), saturate(qr * 5), saturate(rBaked * 5), 1);
+                        c.rgb = lerp(c.rgb, fm.rgb * _BaseColor.rgb, fw);
+                        if (_FaceDebug > .5h) return half4(1 - fw, fw, fm.a * inR * (1 - fw), 1);
+                        surfaceSmoothness = saturate(surfaceSmoothness + (fd.a - .5h) * fw);
+                        // cotangent frame from screen derivatives (Schueler): +x along the face map's u, +y along its v
+                        float3 dp2perp = cross(dp2, n), dp1perp = cross(n, dp1);
+                        float3 T = dp2perp * fdx.x + dp1perp * fdy.x, B = dp2perp * fdx.y + dp1perp * fdy.y;
+                        float hand = dot(cross(dp1, dp2), n) < 0 ? -1 : 1;   // T,B come out as grad(u,v) x det[ddx P, ddy P, N]: screen y runs down on Metal/D3D -> undo the sign
+                        T *= hand; B *= hand;
+                        half2 nxy = (fd.rg * 2 - 1) * _FaceProj.w;
+                        if (fw > .002h && dot(T, T) > 1e-24 && dot(B, B) > 1e-24)   // degenerate derivatives (creases, quad edges): no detail, never NaN
+                            n = normalize(n + (normalize(T) * nxy.x + normalize(B) * nxy.y) * fw);
+                    }
+                }
                 // Female pigment remains relative to the selected tone; no overall tan grade.
                 if (_SkinFinish > .5h && _SkinFinish < 1.5h && _FaceRole < .5h) {
                     // Skin pass (2026-10-12): golden tan, not pink or salmon. A relative grade, so every skin-tone pick keeps its own depth.
@@ -545,14 +603,15 @@ Shader "GolfArcade/HeroFaceSkin"
                 half athleteBody = _AthleteSkin * (1-faceAmount) * (1-saturate(_FaceRole));
                 surfaceSmoothness = lerp(surfaceSmoothness, clamp(surfaceSmoothness,.32h,.46h), athleteBody);
                 surfaceSpecular = lerp(surfaceSpecular, .55h, athleteBody);
-                Light main = HeroMain(GetMainLight(TransformWorldToShadowCoord(i.positionWS)));
+                Light main = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
+                if (_SceneLit < .5h) main = HeroMain(main);
                 half3 reflection;
                 half3 colour;
                 bool skinV2 = _SkinTex > .5h && _FaceRole < .5h;
                 if (skinV2) colour = HeroSkinV2(main, n, v, c.rgb, skinMask, surfaceSmoothness, surfaceSpecular, reflection);
                 else if (_SkinFinish > .5h) colour = FaceSkinShade(main, n, v, c.rgb, surfaceWrap, surfaceSmoothness, _Subsurface.rgb, surfaceSpecular, faceAmount, reflection);
                 else colour = HeroCharacterShade(main, n, v, c.rgb, surfaceWrap, surfaceSmoothness, _Subsurface.rgb, surfaceSpecular, reflection);
-                if (_HeroPresentationFill > 0) {
+                if (_HeroPresentationFill > 0 && _SceneLit < .5h) {
                     half3 fillReflection;
                     Light fill = HeroPresentationLight(v);
                     if (_SkinFinish > 1.5h) fill.color *= .30h;   // female: the camera-side fill must not erase the form
@@ -569,7 +628,7 @@ Shader "GolfArcade/HeroFaceSkin"
                 #endif
                 for (uint li = 0; li < count; li++)
                 {
-                    Light extra = HeroAdditional(GetAdditionalLight(li, i.positionWS));
+                    Light extra = GetAdditionalLight(li, i.positionWS); if (_SceneLit < .5h) extra = HeroAdditional(extra);
                     // A light on its own rendering layer (the hero rim) only reaches meshes that carry that layer.
                     #if defined(_LIGHT_LAYERS)
                     if (!IsMatchingLightLayer(extra.layerMask, meshLayers)) continue;
@@ -588,7 +647,8 @@ Shader "GolfArcade/HeroFaceSkin"
                 half3 environment = GlossyEnvironmentReflection(reflect(-v, n), i.positionWS, roughness, 1) * fresnel * lerp(_EnvironmentStrength * (_SkinFinish > .5h ? .3h : 1), .12h, lid);   // matte skin
                 if (skinV2) environment *= skinMask.r;
                 colour += environment; reflection += environment;
-                half3 ambient = HeroAmbient(n) * c.rgb;
+                half3 sceneAmbient = _SceneLit > .5h ? SampleSH(n) : HeroAmbient(n);
+                half3 ambient = sceneAmbient * c.rgb;
                 // Skin pass: the fill in the shade comes back warm (skin passes light back reddish-brown) instead of grey; .82 off the face as before.
                 if (_SkinFinish > 1.5h || _MaleFormPass > .5h) {
                     // Female (and the male face pass 2026-10-18): skin returns indirect light in its own deeper hue, darker
@@ -603,7 +663,7 @@ Shader "GolfArcade/HeroFaceSkin"
                     ambientLight = lerp(ambientLight, dot(ambientLight, half3(.2126h, .7152h, .0722h)) * half3(.80h, .95h, 1.22h), _SkinCoolFill);
                     ambient = ambientLight * c.rgb;
                     ambient *= lerp(1, skinMask.r, _SkinAO);
-                    ambient += HeroAmbient(n) * c.rgb * half3(.14h, .045h, .02h) * skinMask.b * _SkinScatter;   // light passing through thin skin
+                    ambient += sceneAmbient * c.rgb * lerp(half3(.14h, .045h, .02h), half3(.07h, .045h, .03h), _ScatterNeutral) * skinMask.b * _SkinScatter;   // light passing through thin skin
                 }
                 ambient+=c.rgb*(_SkinFinish>1.5h?half3(.08h,.035h,.025h):_MaleFormPass>.5h?half3(.30h,.21h,.16h):half3(.17h,.13h,.11h))*noseUnderside;   // male pass: warm bounce off the upper lip lights the nose underside (sheet 17), not a dark band
                 #if defined(_SCREEN_SPACE_OCCLUSION)
@@ -615,7 +675,7 @@ Shader "GolfArcade/HeroFaceSkin"
                 half rim = pow(1 - saturate(dot(v, n)), _RimPower) * _RimStrength * (_HeroProfile > .5h ? _HeroRim : 1);
                 half3 rimLight = _RimColor.rgb * rim * (0.35 + 0.65 * c.rgb) * main.color;
                 if (_SkinFinish > .5h) rimLight *= .30h;   // skin pass: a softer edge (was .45)
-                if (_HeroLightingEnabled > .5h) rimLight = HeroPresentationRim(n,v,c.rgb);
+                if (_HeroLightingEnabled > .5h && _SceneLit < .5h) rimLight = HeroPresentationRim(n,v,c.rgb);
                 if (_SkinFinish > 1.5h || _MaleFormPass > .5h) rimLight *= .65h;
                 colour += ambient + rimLight; reflection += rimLight;
                 colour *= 1 - i.kitContact; reflection *= 1 - i.kitContact;   // CLOTHING V2 contact shadow (0 unless a V2 garment edge is near)

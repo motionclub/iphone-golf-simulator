@@ -10,7 +10,13 @@ namespace GolfArcade.Tennis
     ///             The thumb turns toward the ball the same way, about its own bend axis.
     public static class HeroBallGrip
     {
-        public struct Hand { public Transform hand, index, middle, ring, little, thumb; public bool left; }
+        public struct Hand
+        {
+            public Transform hand, index, middle, ring, little, thumb; public bool left;
+            /// HERO GRIPS 12-01: the measured palm (HeroGripSeat) of the new heroes' hands: normal and pocket in the hand bone's space, and the palm
+            /// skin's height over the bone line. Zero = the classic estimate below.
+            public Vector3 palmLocal, pocketLocal; public float skin;
+        }
 
         public static Hand Find(System.Func<HumanBodyBones, Transform> bone, bool left)
         {
@@ -24,6 +30,14 @@ namespace GolfArcade.Tennis
         {
             axis = (h.middle.position - h.hand.position).normalized;
             across = Vector3.ProjectOnPlane(h.index.position - h.little.position, axis).normalized;   // toward the thumb side
+            if (h.palmLocal != Vector3.zero)
+            {
+                // HERO GRIPS 12-01: the new heroes' palm as measured on their own hand (the bone-line guess below put the ball beside a fist)
+                normal = h.hand.TransformDirection(h.palmLocal).normalized;
+                var pocket = h.hand.TransformPoint(h.pocketLocal);
+                centre = pocket - normal * h.skin;   // on the bone line under the pocket: Seat() adds the skin back
+                return;
+            }
             normal = h.left ? Vector3.Cross(across, axis) : Vector3.Cross(axis, across);
             // the curled middle finger tells which side the palm really is on (bind conventions differ per hero)
             var mi = Child(h.middle); var md = mi ? Child(mi) : null;
@@ -100,6 +114,16 @@ namespace GolfArcade.Tennis
                 if (Mathf.Abs(turn) < .05f) continue;
                 joints[k].rotation = Quaternion.AngleAxis(turn * w, axis) * joints[k].rotation;
             }
+        }
+
+        /// HERO GRIPS 12-01: the bowling hand's hole fingers (middle, ring) and thumb sunk `depth` into the ball (into its holes, which
+        /// BowlingHero.AlignHoles turns under them), each joint turned as in Wrap. The classic clips curled them for the classic hand only.
+        public static void SinkHoles(in Hand h, Vector3 centre, float r, float depth, float w, float maxCurl = 95)
+        {
+            if (!Valid(h) || w <= .001f) return;
+            Palm(h, out _, out _, out _, out var across);
+            foreach (var p in new[] { h.middle, h.ring }) Finger(p, centre, r - depth, w, across, false, maxCurl);
+            if (h.thumb) Finger(h.thumb, centre, r - depth, w, across, true, maxCurl * .8f);
         }
 
         /// Turns the hand about the wrist so its palm normal points at `target` (a ball the arm IK brought near), by up to `limit` degrees.

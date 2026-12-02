@@ -110,6 +110,8 @@ namespace GolfArcade.Game {
             var teeClub=lie.IsPuttingSurface()?GolfClub.Putter:AutoClub(lie,PlaysLike(ballAt,hole.RecommendedTarget(ballAt)),hole.Rules);
             golfer.SetVisible(true); golfer.SetClub(teeClub,ballAt.DistanceTo(hole.Pin)<40); golfer.Settle();
             golfer.Stand(ball.position,TeeAim());
+            // GOLF ADDRESS 12-01: a cut from the flyover: the golfer is over the ball from its first frame (no turn out of the hidden Idle after it)
+            golfer.Snap();
             FrameAim(); rig.SnapNext();
         }
         const float FlyoverHeightEase=.3f;

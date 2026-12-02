@@ -35,6 +35,10 @@ namespace GolfArcade.Tennis
             }
         }
         public void Tick(float dt) => elapsed = Mathf.Min(duration, elapsed + Mathf.Max(0, dt));
+        /// GOLF ADDRESS 12-01: a blend is on screen (the golfer's shoes are not planted on a pose that is still turning in).
+        public bool Active => duration > 0 && elapsed < duration;
+        /// GOLF ADDRESS 12-01: no blend: the pose from the clip as it is (a camera cut to the golfer: the pose being left was never seen there).
+        public void Cancel() { duration = 0; elapsed = 0; }
         public void Apply()
         {
             if (duration <= 0 || elapsed >= duration) return;
