@@ -152,7 +152,7 @@ namespace GolfArcade.Tests
             var rough = Fly(CourseLie.Fairway, GolfClub.Driver, onto: CourseLie.Rough);
             var sand = Fly(CourseLie.Fairway, GolfClub.Driver, onto: CourseLie.Bunker);
             Assert.AreEqual(fairway.Carry, sand.Carry, 1e-6, "the flight is the same");
-            Assert.Less(green.Roll, fairway.Roll, "a green is receptive");
+            Assert.Greater(green.Roll, rough.Roll * 1.5, "a green runs on (12-01: Wii / Switch Sports greens, not a receptive one that holds)");
             Assert.Less(rough.Roll, fairway.Roll * 0.6, "the rough smothers it");
             Assert.Less(sand.Roll, 1.5, "the sand plugs it");
         }

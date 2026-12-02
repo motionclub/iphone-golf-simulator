@@ -206,7 +206,7 @@ extension HowTo {
         HowToCard(id: "gg-strike", title: "A clean strike", steps: [
             "Keep the phone's face square through the swing. Twisting it more than about 10° starts to bend the ball.",
             "Twisted open it slices right, and twisted closed it hooks left (the other way if you play left-handed).",
-            "A smooth tempo, a square face and a committed swing together earn a PERFECT strike, with a little extra ball speed.",
+            "A smooth tempo, a square face and a committed swing together earn a PERFECT strike, which carries the club's full listed yardage.",
             "Strikes are graded PERFECT!, GREAT!, GOOD or THIN.",
         ], art: .golfSwing, icon: "checkmark.seal.fill"),
         HowToCard(id: "gg-clubs", title: "Choosing a club", steps: [

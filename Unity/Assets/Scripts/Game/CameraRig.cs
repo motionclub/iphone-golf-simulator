@@ -177,6 +177,26 @@ namespace GolfArcade.Game
             targetPosition.y = Mathf.Max(targetPosition.y, floor);
         }
 
+        /// Keep the ground out of the line from the camera to `subject`: the camera rises until that line clears the ground
+        /// under it by a margin. 12-01 (Adnan, Cliffside: "weird flashing light"): a ball that ran off a green into the sea was
+        /// chased down the cliff to the water, and the camera skimmed the cliff top and the waterline, the picture flicking
+        /// between grass and sea every few frames. Now it stops at the edge and looks down at the ball.
+        void ClearSight(Vector3 subject)
+        {
+            const float margin = 1.2f, most = 30f;
+            var from = targetPosition;
+            float need = from.y, highest = float.MinValue;
+            for (int i = 1; i <= 8; i++)
+            {
+                float f = i / 10f;   // (up to 0.8 of the way: the ground right under the ball is the ball's own)
+                var p = Vector3.Lerp(from, subject, f);
+                float g = (float)Course.HoleView.GroundHeight(Course.HoleView.ToCourse(p)) + margin;
+                highest = Mathf.Max(highest, g);
+                if (Mathf.Lerp(from.y, subject.y, f) < g) need = Mathf.Max(need, (g - subject.y * f) / (1 - f));
+            }
+            targetPosition.y = Mathf.Min(need, Mathf.Max(from.y, highest) + most);
+        }
+
         /// Keep the strike's heading for the whole shot, including bounce, cup and runout.
         /// Capturing the current pose lets the launch view lead into the chase without a cut.
         public void BeginShot(Vector3 direction)
@@ -223,7 +243,7 @@ namespace GolfArcade.Game
                 positionLag = .5f; lookLag = .45f; targetZoom = 1f;
                 return;
             }
-            if (ChaseCamera) { Chase(ball, sinceLaunch); ClearGround(); return; }
+            if (ChaseCamera) { Chase(ball, sinceLaunch); ClearGround(); ClearSight(ball); return; }
             float hold = flight > 4.5f ? BroadcastLongHoldSeconds : BroadcastHoldSeconds;
             var right = Vector3.Cross(Vector3.up, flightDirection);
             int stage = sinceLaunch < hold && toLanding > BroadcastLandingLead ? 0 : toLanding > BroadcastLandingLead ? 1 : 2;

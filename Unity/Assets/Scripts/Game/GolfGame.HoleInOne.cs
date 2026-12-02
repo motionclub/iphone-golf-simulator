@@ -226,7 +226,6 @@ namespace GolfArcade.Game
             info.Objective = index == 0
                 ? "Three shots, each longer: a chip, a 100-yard pitch, a long iron. Closest scores most: hole it for 1,000."
                 : $"{HoleInOneTotal.ToString("N0", inv)} points so far. Next: {info.Course}, {info.Name}.";
-            info.Chips = new[] { $"{HoleInOneTotal.ToString("N0", inv)} / {DailyHoleInOne.MaxTotal.ToString("N0", inv)} PTS", (info.Course ?? "").ToUpperInvariant(), DailyHoleInOne.BandWords(index) };
             info.TipTab = "DAILY TIP";
             info.Tips = DailyTips;
             return info;

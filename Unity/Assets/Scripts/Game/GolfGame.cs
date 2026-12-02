@@ -1324,10 +1324,11 @@ namespace GolfArcade.Game
 
         /// The shortest club in the bag that gets there from this lie (a putter on the green);
         /// the player can still step up or down the bag.
-        /// The yards a shot plays: the distance, and a yard more for every yard the ground climbs
-        /// (the flight comes down on a rise early; falling ground gives nothing back).
-        static double PlaysLike(CoursePoint from, CoursePoint to)
-            => from.DistanceTo(to) + Math.Max(0, HoleView.GroundHeight(to) - HoleView.GroundHeight(from));
+        /// The yards a shot plays: the distance, a yard more for every yard the ground climbs (the flight comes down on a
+        /// rise early) and a yard less for every yard it falls (12-01: off Cliffside's high tees the ball came down far
+        /// past the club it was given; a full flight carries 0.7–1.3 yd further per yard of drop, a 7-iron 1.0).
+        public static double PlaysLike(CoursePoint from, CoursePoint to)
+            => Math.Max(1, from.DistanceTo(to) + HoleView.GroundHeight(to) - HoleView.GroundHeight(from));
 
         static GolfClub AutoClub(CourseLie lie, double yards, PlayRules rules = null)
         {
@@ -1779,11 +1780,11 @@ namespace GolfArcade.Game
             }
             else
             {
-                // what it plays: a green above the ball wants a yard more for every yard it climbs
+                // what it plays: a yard more for every yard the green sits above the ball, a yard less for every yard below
                 double rise = HoleView.GroundHeight(hole.Pin) - HoleView.GroundHeight(ballAt);
-                string note = rise >= 1.5 ? $"+{rise:F0}" : null;
+                string note = rise >= 1.5 ? $"+{rise:F0}" : rise <= -1.5 ? $"\u2212{-rise:F0}" : null;
                 hud.SetClub($"{club.DisplayName()}  ·  {club.ReferenceDistanceYards():F0}");   // (what the club carries on a full swing, wherever you stand)
-                hud.SetCardRow(0, "elevation", "Plays", $"{toPin + Math.Max(0, rise):F0}", note);
+                hud.SetCardRow(0, "elevation", "Plays", $"{PlaysLike(ballAt, hole.Pin):F0}", note);
             }
             // the wind's arrow turns with the aim (a putt barely feels it, but it is the hole's wind)
             hud.SetWind((float)Wind.RelativeTo(heading), Wind.Describe(heading), Wind.IsCalm, Wind.SpeedMPH);

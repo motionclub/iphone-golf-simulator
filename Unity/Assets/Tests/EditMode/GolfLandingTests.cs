@@ -42,26 +42,29 @@ namespace GolfArcade.Tests
             return r;
         }
 
+        /// 12-01 (Adnan: "the green is not bouncy enough, we need more bounce, ball travel"): a Wii / Switch Sports green. A
+        /// full wedge hops about knee high and releases a few yards; the lob wedge, the spin club, still checks. (11-11 to
+        /// 12-01 a full wedge stopped by its pitch mark: first hop under 0.5 m, under 3 yd of run.)
         [Test]
-        public void AFullWedgeOntoAGreenStopsByItsPitchMark()
+        public void AFullWedgeOntoAGreenHopsAndReleases()
         {
-            foreach (var club in new[] { GolfClub.PitchingWedge, GolfClub.Wedge, GolfClub.LobWedge })
+            foreach (var (club, least, most) in new[] { (GolfClub.PitchingWedge, 4.0, 10.0), (GolfClub.Wedge, 2.0, 7.0), (GolfClub.LobWedge, -1.0, 3.0) })
             {
                 var l = Land(club, CourseLie.Green);
-                Assert.That(l.FirstHopMetres, Is.LessThanOrEqualTo(0.5), $"{club}: first hop {l.FirstHopMetres:0.00} m (1.4-1.7 m before 11-11)");
-                Assert.That(l.RunYards, Is.LessThanOrEqualTo(3.0), $"{club}: finished {l.RunYards:0.0} yd past its pitch mark");
-                Assert.That(l.RunYards, Is.GreaterThan(-6.0), $"{club}: drew back {-l.RunYards:0.0} yd, further than a wedge does");
+                Assert.That(l.Hops, Is.GreaterThanOrEqualTo(1), $"{club}: it hops");
+                Assert.That(l.FirstHopMetres, Is.InRange(0.4, 1.1), $"{club}: first hop {l.FirstHopMetres:0.00} m (1.4-1.7 m before 11-11, under 0.5 m 11-11 to 12-01)");
+                Assert.That(l.RunYards, Is.InRange(least, most), $"{club}: finished {l.RunYards:0.0} yd past its pitch mark");
             }
         }
 
         [Test]
-        public void MoreSpinChecksHarderAndAPureLobWedgeDrawsBack()
+        public void MoreSpinChecksHarderAndAPureLobWedgeHoldsTheGreen()
         {
             // The strike's spin wanders by up to 10% (StrikeGrade.SpinScatter): the pure end of it bites more.
             double usual = Land(GolfClub.LobWedge, CourseLie.Green).RunYards, pure = Land(GolfClub.LobWedge, CourseLie.Green, 1, 1.1).RunYards,
                    thin = Land(GolfClub.LobWedge, CourseLie.Green, 1, 0.5).RunYards;
             Assert.That(pure, Is.LessThan(usual), "more backspin finishes shorter");
-            Assert.That(pure, Is.LessThan(0), $"a pure lob wedge comes back off its pitch mark ({pure:0.00} yd)");
+            Assert.That(pure, Is.LessThan(1.0), $"a pure lob wedge stops within a yard of its pitch mark ({pure:0.00} yd)");
             Assert.That(thin, Is.GreaterThan(usual + 0.5), "one with half the spin releases");
             // the same ball out of the rough, where the grass gives the spin nothing to hold, does not draw back
             Assert.That(Land(GolfClub.LobWedge, CourseLie.Rough, 1, 1.1).RunYards, Is.GreaterThanOrEqualTo(-0.05));
@@ -166,6 +169,27 @@ namespace GolfArcade.Tests
             var tilted = new CourseShot(GolfClub.Iron, Planned(), 0, from, Straight(0, 0.06));   // ground rises to the right
             Assert.That(Math.Abs(flat.Rest.X), Is.LessThan(0.5));
             Assert.That(tilted.Rest.X, Is.LessThan(tilted.Landing.X - 0.5), $"kicked and ran left, down the slope ({tilted.Rest.X - tilted.Landing.X:0.0} yd)");
+        }
+
+        /// 12-01 (Adnan: "better chances of long distance makes via bounces"): a ball hopping onto the cup drops (only a
+        /// rolling ball was ever looked at by the cup), and a pitch that releases toward the flag has a real window to go in.
+        [Test]
+        public void APitchCanHopOrRunIntoTheCup()
+        {
+            var hole = Straight(greenRadius: 30);
+            Assert.IsTrue(CourseShot.DropsInFromAHop(hole, hole.Pin, 0, 5), "a hop coming down on the cup at a pitch's pace drops");
+            Assert.IsFalse(CourseShot.DropsInFromAHop(hole, hole.Pin, 0, 25), "a full iron arriving on the full skips out");
+            Assert.IsFalse(CourseShot.DropsInFromAHop(hole, new CoursePoint(0, hole.CupRadius * 1.5), 0, 2), "off the cup it does not");
+            var probe = new CourseShot(GolfClub.PitchingWedge, Planned(), 0, new CoursePoint(0, -100), hole);
+            double carry = probe.Landing.D - probe.Origin.D;
+            int made = 0, tries = 0;
+            for (double shortBy = 0; shortBy <= 12; shortBy += 0.25)
+            {
+                tries++;
+                if (new CourseShot(GolfClub.PitchingWedge, Planned(), 0, new CoursePoint(0, -carry - shortBy), hole).IsHoled) made++;
+            }
+            // (11-11 to 12-01 the wedge stopped by its pitch mark and 6 of these 49 went in; 12-01, 11)
+            Assert.That(made, Is.GreaterThanOrEqualTo(10), $"pitched 0-12 yd short on the line, {made} of {tries} went in");
         }
 
         [Test]

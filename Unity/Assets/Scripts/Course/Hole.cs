@@ -78,7 +78,11 @@ namespace GolfArcade.Course
         /// (2026-11-11; fairway, tee, fringe and out of bounds used to bounce alike and a green nearly so):
         ///  * tee and fairway: firm and lively at low speed, a drive skips and runs, an iron takes a hop or two;
         ///  * fringe: a little softer and grabbier than the fairway it borders;
-        ///  * green: receptive, and it bites on backspin, so a wedge stops by its pitch mark or draws back;
+        ///  * green: lively, Wii / Switch Sports style (12-01, Adnan: "not bouncy enough, we need more bounce, ball travel, and
+        ///    better chances of long distance makes via bounces"): a pitch hops twice, about knee high, and runs on, a wedge
+        ///    4-6 yd past its pitch mark, a 9 iron about 7, a 7 iron about 11 (not more: Cliffside's greens end at the sea);
+        ///    only a lob wedge's spin still checks it
+        ///    (it was Turf(0.36, 0.016, 0.50, 0.30, 0, 1.25): every wedge stopped within a yard or two of where it pitched);
         ///  * rough: one dead hop, and the grass between ball and ground gives the spin little to hold;
         ///  * bunker: it plugs;
         ///  * out of bounds: scruffy ground, between fairway and rough;
@@ -86,7 +90,7 @@ namespace GolfArcade.Course
         public static Turf Ground(this CourseLie lie) => lie switch
         {
             CourseLie.Tee => new Turf(0.46, 0.016, 0.42, 0.20, 0, 1.0),
-            CourseLie.Green => new Turf(0.36, 0.016, 0.50, 0.30, 0, 1.25),
+            CourseLie.Green => new Turf(0.40, 0.012, 0.42, 0.22, 0, 0.6),
             CourseLie.Fringe => new Turf(0.40, 0.016, 0.46, 0.26, 0, 1.1),
             CourseLie.Rough => new Turf(0.26, 0.012, 0.60, 0.50, 0.35, 0.5),
             CourseLie.Bunker => new Turf(0.05, 0, 0.90, 0.92, 0.9, 0),
