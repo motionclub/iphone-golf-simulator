@@ -115,6 +115,9 @@ namespace GolfArcade.Hub.Menu
             lockerWait.gameObject.SetActive(false);
             string prev = buildingFor; buildingFor = Locker;
             float y = LockerTop + 128;
+            // COSMETICS 11-29: four rows (tennis / golf Accessories: colour, HAT, FACE, ON YOUR BACK) don't fit at full size; smaller swatches, seven across
+            bool compact = s.blocks.Length > 3;
+            float blockGap = compact ? 22 : BlockGap;
             foreach (var block in s.blocks)
             {
                 BrandUi.Word(BrandUi.Box(lockerBlocks, block.label + " label", 4, y, LockerW, BlockLabelH), "Text", block.label ?? "", BrandUi.SemiBold, 22, BrandColors.Gold);
@@ -122,11 +125,11 @@ namespace GolfArcade.Hub.Menu
                 int n = block.choices?.Length ?? 0;
                 if (block.kind == "colour")
                 {
-                    const float Cell = 82, Gap = 26;
+                    float Cell = compact ? 62 : 82, Gap = compact ? 14 : 26; int perRow = compact ? 7 : 5;
                     for (int i = 0; i < n; i++)
                     {
                         var choice = block.choices[i];
-                        int col = i % 5, row = i / 5;
+                        int col = i % perRow, row = i / perRow;
                         var box = BrandUi.Box(lockerBlocks, choice.label, 6 + col * (Cell + Gap), y + row * (Cell + Gap), Cell, Cell);
                         var face = BrandUi.Fill(box, "Face");
                         var sw = new LockerSwatch();
@@ -144,15 +147,15 @@ namespace GolfArcade.Hub.Menu
                         lockerTiles.Add(it);
                         lockerViews.Add((key, id, on => { sw.on = on; sw.ring.SetActive(on); sw.Size(); }));
                     }
-                    int rows = (n + 4) / 5;
-                    y += rows * (Cell + Gap) + BlockGap - Gap;
+                    int rows = (n + perRow - 1) / perRow;
+                    y += rows * (Cell + Gap) + blockGap - Gap;
                 }
                 else
                 {
                     // word tiles: up to three across (a long list wraps onto more rows)
                     int across = Mathf.Min(3, Mathf.Max(1, n));
-                    const float TileGap = 18;
-                    float cw = (LockerW - (across - 1) * TileGap) / across, h = n > 6 ? 54 : 60;
+                    float TileGap = compact ? 14 : 18;
+                    float cw = (LockerW - (across - 1) * TileGap) / across, h = compact ? 52 : n > 6 ? 54 : 60;
                     for (int i = 0; i < n; i++)
                     {
                         var choice = block.choices[i];
@@ -163,7 +166,7 @@ namespace GolfArcade.Hub.Menu
                         lockerViews.Add((key, id, on => { if (seg.picked != on) { seg.picked = on; seg.Paint(); } }));
                     }
                     int rows = (n + across - 1) / across;
-                    y += rows * (h + TileGap) + BlockGap - TileGap;
+                    y += rows * (h + TileGap) + blockGap - TileGap;
                 }
             }
             buildingFor = prev;

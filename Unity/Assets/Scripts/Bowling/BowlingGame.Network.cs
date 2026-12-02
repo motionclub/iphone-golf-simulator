@@ -71,6 +71,7 @@ namespace GolfArcade.Bowling
             CpuSkill.Clear(); Autoplay.Clear();
             PlayerFemale.Clear(); PlayerFemale.AddRange(seated.Select(p => p.female));
             PlayerLook.Clear(); PlayerLook.AddRange(seated.Select(p => (p.loadout?.skinHex ?? "", p.loadout?.shirtHex ?? "", p.loadout?.shortsHex ?? "", p.loadout?.shoesHex ?? "")));
+            PlayerBall.Clear(); PlayerBall.AddRange(seated.Select(p => p.loadout?.bowlingBallSkin ?? "standard"));
             EquipNetworkEmotes(seated.Select(p => p.loadout?.emotes));
             NewGame(seated.Select(p => string.IsNullOrEmpty(p.name) ? "Player" : p.name).ToList());
         }

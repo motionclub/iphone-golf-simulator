@@ -50,6 +50,7 @@ enum LockerTV {
             if sport == "tennis" { blocks.append(colours("racket", "RACKET COLOUR", p)) }
             if sport == "golf" { blocks.append(colours("racket", "CLUB COLOUR", p)) }
             blocks.append(words("hat", "HAT", HatChoice.allCases.map { ($0.rawValue, $0.title) }, on: p.hat.rawValue))
+            blocks.append(words("face", "FACE", FaceChoice.allCases.map { ($0.rawValue, $0.title) }, on: p.face.rawValue))
             blocks.append(words("back", "ON YOUR BACK", [("racket", "Racket"), ("bag", "Golf bag"), ("none", "None")], on: p.backCarry.rawValue))
         case "body":
             title = "Body"
@@ -90,6 +91,7 @@ enum LockerTV {
         case "hand": p.handedness = value == "left" ? .left : .right
         case "back": p.backCarry = BackCarry(rawValue: value) ?? .bag
         case "hat": p.hat = HatChoice(rawValue: value) ?? .sport
+        case "face": p.face = FaceChoice(rawValue: value) ?? .nothing
         case "slot": emoteSlot = min(max(0, Int(value) ?? 0), 2); return
         case "emote": p.equipEmote(value, slot: min(max(0, emoteSlot), 2))
         default: return

@@ -26,9 +26,9 @@ import XCTest
             XCTAssertEqual(LockerTV.state(sport: "tennis", section: "bottom")!.blocks[0].label, "SHORTS COLOUR")
             XCTAssertEqual(LockerTV.state(sport: "golf", section: "bottom")!.blocks[0].label, "PANTS COLOUR", "shorts and pants are one Bottom")
             XCTAssertEqual(LockerTV.state(sport: "bowling", section: "shoes")!.blocks.map(\.key), ["colour:accent"])
-            XCTAssertEqual(LockerTV.state(sport: "tennis", section: "accessories")!.blocks.map(\.key), ["colour:racket", "back"])
-            XCTAssertEqual(LockerTV.state(sport: "golf", section: "accessories")!.blocks.map(\.label), ["CLUB COLOUR", "ON YOUR BACK"], "clubs live under Accessories now")
-            XCTAssertEqual(LockerTV.state(sport: "bowling", section: "accessories")!.blocks.map(\.key), ["back"])
+            XCTAssertEqual(LockerTV.state(sport: "tennis", section: "accessories")!.blocks.map(\.key), ["colour:racket", "hat", "face", "back"])
+            XCTAssertEqual(LockerTV.state(sport: "golf", section: "accessories")!.blocks.map(\.label), ["CLUB COLOUR", "HAT", "FACE", "ON YOUR BACK"], "clubs live under Accessories now")
+            XCTAssertEqual(LockerTV.state(sport: "bowling", section: "accessories")!.blocks.map(\.key), ["hat", "face", "back"])
         }
     }
 
@@ -54,6 +54,8 @@ import XCTest
             LockerTV.set("body", "girl"); XCTAssertTrue(s.players[s.playerIndex].standardFemale)
             LockerTV.set("hand", "left"); XCTAssertEqual(s.players[s.playerIndex].handedness, .left)
             LockerTV.set("back", "bag"); XCTAssertEqual(s.players[s.playerIndex].backCarry, .bag)
+            LockerTV.set("face", "cigar"); XCTAssertEqual(s.players[s.playerIndex].face, .cigar); XCTAssertEqual(s.players[s.playerIndex].face.accessoryID, "cigar")
+            LockerTV.set("face", "none"); XCTAssertEqual(s.players[s.playerIndex].face, .nothing); XCTAssertNil(s.players[s.playerIndex].faceValue)
             LockerTV.set("skin", "3"); XCTAssertEqual(LockerTV.state(sport: "tennis", section: "body")!.blocks[0].choices.first { $0.on }?.id, "3")
             LockerTV.set("slot", "2"); LockerTV.set("emote", "victory"); XCTAssertEqual(s.players[s.playerIndex].equippedEmotes[2], "victory")
             LockerTV.emoteSlot = 0

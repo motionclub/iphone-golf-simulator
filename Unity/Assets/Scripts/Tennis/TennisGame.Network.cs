@@ -37,6 +37,7 @@ namespace GolfArcade.Tennis {
             if(!string.IsNullOrEmpty(l.skinHex))d.matchLook.SetSkin(HeroKit.Hex(l.skinHex));
             d.matchLook.SetKit(l.shirtHex,l.shortsHex,null);
             HeroAccessories.For(d.matchLook).SetFinish(l.tennisAccessorySkin ?? l.accessorySkin);
+            HeroRacketSkin.Apply(d.matchLook, l.racketSkin);
         }
         public void BeginSharedPresentation() { if(presentation) presentation.RestartShared(); }
         public void PredictNetworkSwing(float power) {

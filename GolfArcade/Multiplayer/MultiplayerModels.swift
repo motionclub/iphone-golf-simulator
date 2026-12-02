@@ -81,11 +81,14 @@ struct MultiplayerLoadout: Codable, Equatable, Sendable {
     var ballSkin: String? = nil
     var accessorySkin: String? = nil
     var tennisAccessorySkin: String? = nil
+    // CANDY CANE 11-30: the tennis racket and bowling ball skins (flat, for Unity's JsonUtility; nil = standard)
+    var racketSkin: String? = nil
+    var bowlingBallSkin: String? = nil
 
     func valid() -> Bool {
         func hex(_ s: String) -> Bool { s.utf8.count == 6 && s.allSatisfy { $0.isHexDigit && $0.isASCII } }
         func itemID(_ s: String?) -> Bool { s == nil || (s!.utf8.count <= 64 && !s!.isEmpty && s!.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || ".-_".contains($0)) }) }
-        return itemID(clubSkin) && itemID(ballSkin) && itemID(accessorySkin) && itemID(tennisAccessorySkin) && (shirtHex.map(hex) ?? true) && (shortsHex.map(hex) ?? true) && (hairHex.map(hex) ?? true) && (shoesHex.map(hex) ?? true)
+        return itemID(clubSkin) && itemID(ballSkin) && itemID(accessorySkin) && itemID(tennisAccessorySkin) && itemID(racketSkin) && itemID(bowlingBallSkin) && (shirtHex.map(hex) ?? true) && (shortsHex.map(hex) ?? true) && (hairHex.map(hex) ?? true) && (shoesHex.map(hex) ?? true)
             && (haircut.map { (0..<12).contains($0) } ?? true) && (emotes.map(EmoteCatalog.valid) ?? true) && hex(skinHex) && colours.count <= 4 && colours.allSatisfy {
             ["shirt", "shorts", "accent", "racket"].contains($0.key) && hex($0.value)
         } && gear.count <= 3 && gear.allSatisfy { sport, slots in

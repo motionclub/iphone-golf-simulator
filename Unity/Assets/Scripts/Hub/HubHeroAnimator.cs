@@ -210,7 +210,7 @@ namespace GolfArcade.Hub
         void RelaxFingers(bool left) => CurlFingers(left, 1, WalkMore, 18f, 30f, 15f);
         /// A fist (`amount` 1 = closed, .6 = loose): each finger's knuckles bent by set angles (a multiple of the relaxed curl never closes a
         /// hand: the index barely bends), the thumb laid across the front of the index and middle fingers.
-        void Fist(bool left, float amount)
+        internal void Fist(bool left, float amount)
         {
             string side = left ? "Left" : "Right";
             Transform Bn(string n) => look.Bone((HumanBodyBones)System.Enum.Parse(typeof(HumanBodyBones), side + n));
@@ -364,7 +364,7 @@ namespace GolfArcade.Hub
                 { var b = look.Bone((HumanBodyBones)System.Enum.Parse(typeof(HumanBodyBones), side + f + j)); if (b) l.Add(b); }
             return fingerBones[left] = l;
         }
-        void CurlFingers(bool left, float curl, float[] moreBy = null, float mcp = CurlMcp, float pip = CurlPip, float dip = CurlDip)
+        internal void CurlFingers(bool left, float curl, float[] moreBy = null, float mcp = CurlMcp, float pip = CurlPip, float dip = CurlDip)
         {
             string side = left ? "Left" : "Right";
             Transform Bn(string n) => look.Bone((HumanBodyBones)System.Enum.Parse(typeof(HumanBodyBones), side + n));
@@ -428,7 +428,7 @@ namespace GolfArcade.Hub
             var have = bone.TransformPoint(local) - bone.position; if (have.sqrMagnitude < 1e-10f) return;
             bone.rotation = Quaternion.FromToRotation(have.normalized, want.normalized) * bone.rotation;
         }
-        static void AimBone(Transform bone, Transform child, Vector3 want)
+        internal static void AimBone(Transform bone, Transform child, Vector3 want)
         {
             if (!bone || !child) return;
             var have = child.position - bone.position; if (have.sqrMagnitude < 1e-8f) return;
@@ -582,7 +582,7 @@ namespace GolfArcade.Hub
         string Local3(Vector3 world) { var v = transform.InverseTransformPoint(world); return $"({v.x:0.000},{v.y:0.000},{v.z:0.000})"; }
 
         /// Two-bone IK: the hand's root (the wrist) to `target`, the elbow bent toward `pole`.
-        static void Reach(Transform upper, Transform lower, Transform hand, Vector3 target, Vector3 pole)
+        internal static void Reach(Transform upper, Transform lower, Transform hand, Vector3 target, Vector3 pole)
         {
             if (!upper || !lower || !hand) return;
             float la = (lower.position - upper.position).magnitude, lb = (hand.position - lower.position).magnitude;
@@ -596,7 +596,7 @@ namespace GolfArcade.Hub
             AimBone(lower, hand, upper.position + dir * d - lower.position);
         }
         /// The hand's fingers pointing `fingers`, its palm turned toward `palmToward` (a direction).
-        void OrientHand(bool left, Vector3 fingers, Vector3 palmToward)
+        internal void OrientHand(bool left, Vector3 fingers, Vector3 palmToward)
         {
             string sd = left ? "Left" : "Right";
             Transform Bn(string n) => look.Bone((HumanBodyBones)System.Enum.Parse(typeof(HumanBodyBones), sd + n));

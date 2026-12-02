@@ -104,9 +104,9 @@ struct IslandLockerScreen: View {
         ZStack(alignment: .bottom) {
             // MENU HERO: on the Customize tab the hero stands relaxed with the back pick on (the Gear tab keeps the racket in hand for the racket slot)
             if menu.lockerTab == .gear, menu.lockerSlot == .ball,
-               let image = PartyCosmeticPreview.ballThumbnail(player.equipped(.ball, sport: .golf).id) {
+               let image = PartyCosmeticPreview.ballThumbnail(player.equipped(.ball, sport: menu.lockerSport).id, sport: menu.lockerSport) {
                 Image(uiImage: image).resizable().scaledToFit().padding(32)
-                    .accessibilityLabel(player.equipped(.ball, sport: .golf).name + " golf ball")
+                    .accessibilityLabel(player.equipped(.ball, sport: menu.lockerSport).name + (menu.lockerSport == .bowling ? " bowling ball" : " golf ball"))
             } else {
             CharacterModelPreview(player: player, cameraDistance: 2.7, framing: framing, outfitSport: menu.lockerSport,
                                   backCarry: menu.lockerTab == .customize && menu.lockerSport == .tennis ? player.backCarry : nil)
@@ -460,7 +460,8 @@ struct LockerTile: View {
         if slot == .club, item.id.hasPrefix("party.") {
             return PartyCosmeticPreview.clubThumbnail(item.id)
         }
-        if slot == .ball { return PartyCosmeticPreview.ballThumbnail(item.id) }
+        if slot == .ball { return PartyCosmeticPreview.ballThumbnail(item.id, sport: sport) }
+        if slot == .racket, let skin = PartyCosmeticPreview.racketThumbnail(item.id) { return skin }
         let k = sport.rawValue + key(p, slot: slot, item: item)
         if let c = cache[k] { return c }
         var candidate = p

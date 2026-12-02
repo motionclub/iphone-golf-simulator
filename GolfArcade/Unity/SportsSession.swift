@@ -860,6 +860,8 @@ final class SportsSession {
         pending?["clubSkin"] = p.equipped(.club, sport: .golf).id
         pending?["ballSkin"] = p.equipped(.ball, sport: .golf).id
         pending?["accessorySkin"] = p.equipped(.accessory, sport: Sport(rawValue: sport) ?? .tennis).id
+        pending?["racketSkin"] = p.equipped(.racket, sport: .tennis).id
+        pending?["bowlingBallSkin"] = p.equipped(.ball, sport: .bowling).id
         pending?["emotes"] = matchEmotes
         for (key, value) in launchExtras { pending?[key] = value }
         // from the pointer menu: the match loads under the loading screen and starts as soon as it is built (no START to press: a
