@@ -120,11 +120,13 @@ namespace GolfArcade.PlayTests
 
         static void AssertLandingClear(TennisGame game)
         {
-            var ring = (LineRenderer)typeof(TennisGame).GetField("landingRing", Flags).GetValue(game);
-            Assert.IsTrue(ring.enabled);
-            for(int i=0; i<ring.positionCount; i++) {
-                var v=game.GameplayCamera.WorldToViewportPoint(ring.GetPosition(i));
-                Assert.That(v.y, Is.InRange(.12f,.98f), "Landing ring clears the timing HUD");
+            // 12-03: the landing ring is gone from the game; the chase camera still frames where the ball will land
+            float curve = (float)typeof(TennisGame).GetField("ballCurve", Flags).GetValue(game);
+            Assert.IsTrue(TennisRules.PredictLanding(game.BallPosition, game.BallVelocity, out var landing, game.BallSpin, curve));
+            for(int i=0; i<12; i++) {
+                float a=i*Mathf.PI*2/12;
+                var v=game.GameplayCamera.WorldToViewportPoint(landing+new Vector3(Mathf.Cos(a),0,Mathf.Sin(a))*.6f);
+                Assert.That(v.y, Is.InRange(.12f,.98f), "Landing spot clears the timing HUD");
                 Assert.That(v.x, Is.InRange(.02f,.98f)); Assert.Greater(v.z,0);
             }
         }

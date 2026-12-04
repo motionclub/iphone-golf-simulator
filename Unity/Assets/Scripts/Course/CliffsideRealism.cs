@@ -79,11 +79,16 @@ namespace GolfArcade.Course
                     // never had any): it floats
                     if (!CliffsideGround.Height(new Vector3(kv.Key.x / 20f, 0, kv.Key.y / 20f), out float gy, low + 4, low - 6)) orphans.Add(kv.Key);
                 }
+                // 12-02 memory: the batch is GolfPlantInstances' own runtime mesh, so it is trimmed in place; a copy left the original
+                // (16 MB on Cliffside) held in memory with nothing drawing it
+                bool ours = mesh.name == GolfPlantInstances.BatchName;
                 if (orphans.Count > 0)
                 {
                     var keep = new List<int>(tris.Length);
                     for (int t = 0; t < tris.Length; t += 3) { var pv = piv[tris[t]]; if (!orphans.Contains(new Vector2Int(Mathf.RoundToInt(pv.x * 20), Mathf.RoundToInt(pv.y * 20)))) { keep.Add(tris[t]); keep.Add(tris[t + 1]); keep.Add(tris[t + 2]); } }
-                    var cut = Object.Instantiate(mesh); cut.name = mesh.name + " (no orphans)"; cut.SetTriangles(keep, 0); mf.sharedMesh = cut; owned.Add(cut);
+                    var cut = ours ? mesh : Object.Instantiate(mesh);
+                    if (!ours) { cut.name = mesh.name + " (no orphans)"; mf.sharedMesh = cut; owned.Add(cut); }
+                    cut.SetTriangles(keep, 0);
                     foreach (var k in orphans) groups.Remove(k);
                     floating += orphans.Count;
                 }
@@ -127,7 +132,8 @@ namespace GolfArcade.Course
                 {
                     var cur = mf.sharedMesh; var ct = cur.triangles; var keep = new List<int>(ct.Length);
                     for (int t = 0; t < ct.Length; t += 3) if (!coneVerts.Contains(ct[t])) { keep.Add(ct[t]); keep.Add(ct[t + 1]); keep.Add(ct[t + 2]); }
-                    var cut = cur == mesh ? Object.Instantiate(mesh) : cur; cut.SetTriangles(keep, 0); if (cur == mesh) { mf.sharedMesh = cut; owned.Add(cut); }
+                    bool copy = cur == mesh && !ours;
+                    var cut = copy ? Object.Instantiate(mesh) : cur; cut.SetTriangles(keep, 0); if (copy) { mf.sharedMesh = cut; owned.Add(cut); }
                     coneCount += cones.Count;
                 }
                 coneVerts.Clear(); ci = 0;

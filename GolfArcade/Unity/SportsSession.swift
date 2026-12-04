@@ -661,7 +661,7 @@ final class SportsSession {
     }
     func savePlayers() { PlayerRosterStore.save(players); HubSession.shared.lookChanged() }
     /// Start tennis from the front end: a campaign round against `opponent`, or training.
-    func startTennis(opponent: TennisOpponent?, round: Int?, mode: String? = nil, difficulty: Double, coach: [String] = [], preview: Bool, sets: Int? = nil, games: Int? = nil) {
+    func startTennis(opponent: TennisOpponent?, round: Int?, mode: String? = nil, difficulty: Double, coach: [String] = [], preview: Bool, sets: Int? = nil, games: Int? = nil, doubles: Bool = false) {
         calibrationMode = mode == "calibration"
         // (Unity knows the calibration court as plain training: the aim drill is switched on once the player is ready)
         let mode = mode == "tutorial" ? "exhibition" : mode == "calibration" ? "training" : mode
@@ -670,7 +670,7 @@ final class SportsSession {
         launchExtras = ["mode": mode ?? (opponent == nil ? "training" : "campaign"), "opponent": opponent?.key ?? "",
                         "opponentName": opponentName, "round": opponent?.round ?? "", "difficulty": difficulty,
                         "sets": sets ?? opponent?.sets ?? 1, "games": games ?? opponent?.games ?? 3,
-                        "coach": coach.joined(separator: "|")]
+                        "coach": coach.joined(separator: "|"), "doubles": doubles]
         start(preview: preview)
         launchExtras = [:]
     }
@@ -820,7 +820,7 @@ final class SportsSession {
         }
         motion.setAimProfile(storedAimProfile())
         pending=["holeFlyover":holeFlyover,"intros":consumePresentationIntroCut(),"bigMoments":presentationBigMoments,"presentationConstrained":reduceMotion || ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical,"version":1,"session":sessionID,"action":"start","sport":sport,"playerID":p.id.uuidString,"playerName":p.name,"female":p.standardFemale,"skin":p.standardSkin,"left":p.handedness == .left,"sound":sound && !(multiplayerControllerOnly && !phonePlay && (sport == "tennis" || !displayConnected)),"phonePlay":phonePlay,"castScreen":castOnPhone,"castController":multiplayerCasting && !castScreen,"haptics":haptics,"touch":preview,"token":Int(sessionToken),"fps":GraphicsSettings.fps,"quality":graphicsPreset.rawValue,"bench":SportsSession.benchmark,"difficulty":tennisDifficulty,"venue":sport == "tennis" ? tennisVenue : sport == "bowling" ? bowlingVenue : "resort",
-                 "shirt":p.outfitHex("shirt") ?? "","shorts":p.outfitHex("shorts") ?? "","accent":p.outfitHex("accent") ?? "","racket":p.outfitHex("racket") ?? "",
+                 "shirt":p.outfitHex("shirt") ?? "","shorts":p.outfitHex("shorts") ?? "","accent":p.outfitHex("accent") ?? "","racket":p.outfitHex("racket") ?? "","hat":p.hat.accessoryID,
                  "skinHex":p.skinHex,"hairHex":p.hairHex,
                  "tips":false,"overscan":overscan,"tennisCamera":tennisCamera,
                  "hairStyle":p.hairStyle,"haircut":p.shownHaircut,"hairColor":p.hairColor,"faceShape":p.faceShape,

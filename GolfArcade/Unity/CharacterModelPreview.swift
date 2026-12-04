@@ -298,6 +298,8 @@ struct CharacterModelPreview: UIViewRepresentable {
         func refreshCarry() {
             racket?.isHidden = framing == .head || outfitSport == .golf || outfitSport == .bowling || (carrying && backCarry == .bag)
             hero?.childNode(withName: MatchHeroData.bagPartName, recursively: false)?.isHidden = !(carrying && backCarry == .bag) || framing == .head
+            // TENNIS VISOR 12-02 (Adnan: "get rid of the golf hats or bowling hats"): the exported golf / bowling kit heroes are bare-headed here too
+            hero?.childNode(withName: "Acc_Cap", recursively: false)?.isHidden = outfitSport == .golf || outfitSport == .bowling
             rig?.racketOnBack = carrying && backCarry == .racket
         }
 

@@ -1,7 +1,14 @@
 import Foundation
 
-/// Bowling: one lane, 2-4 players taking turns; every phone runs the whole game and shows it itself (no TV needed; BowlingGame.Network).
+/// Bowling: one lane, 2-8 players taking turns; every phone runs the whole game and shows it itself (no TV needed; BowlingGame.Network).
 enum MultiplayerSport: String, Codable, CaseIterable, Sendable { case tennis, golf, bowling }
+/// How many people a lobby holds (12-02, Adnan: "up to 8 ppl in lobbies"). Game Center's own real-time limit is 16 (it reports it at
+/// runtime; the app once capped it at 4 itself). Golf and bowling seat everyone; tennis seats two and the rest watch.
+enum PartyLimits {
+    static let maxPlayers = 8
+    /// Everyone in a lobby: the players, plus a phone that is the screen (phone casting).
+    static let maxParticipants = maxPlayers + 1
+}
 /// `calibrating` is tennis only: every phone is loaded and each player points their phone at the TV and taps Ready
 /// before the owner starts the match. Golf goes straight from `loading` to `playing`.
 enum MultiplayerPhase: String, Codable, Sendable { case lobby, loading, calibrating, playing, results, interrupted }
@@ -10,11 +17,14 @@ enum MultiplayerPhase: String, Codable, Sendable { case lobby, loading, calibrat
 enum MultiplayerView: String, Codable, Sendable { case near, split, controllerOnly = "none" }
 enum MultiplayerError: LocalizedError {
     case unavailable(String), invalidOperation(String), incompatible, full, localNetworkDenied
+    /// Quick play's search ran its time and nobody else turned up (golf and bowling then play with bots).
+    case nobodyFound
     var errorDescription: String? {
         switch self {
         case .unavailable(let s), .invalidOperation(let s): return s
         case .incompatible: return "Your friend has a different version of the game. Both of you update to the newest one, then try again."
-        case .full: return "The lobby already has four people, including spectators."
+        case .full: return "The lobby is full (\(PartyLimits.maxPlayers) players)."
+        case .nobodyFound: return "Nobody else is playing right now. Try again in a minute."
         case .localNetworkDenied: return "Allow Local Network access for this app in Settings, so phones in the same room can find each other."
         }
     }
@@ -40,6 +50,16 @@ struct MultiplayerParticipant: Codable, Equatable, Sendable {
     var setupStep: String? = nil
     /// Tennis setup: the owner has measured this phone's connection and found it steady enough to start (Fair or better for 1.5 s).
     var linkOK = false
+    /// 12-02: this phone's round trip to the lobby's owner in milliseconds, from its last connection report (the owner fills it; nil
+    /// for the owner, bots, guests on one phone and builds before). The lobby shows it next to the player.
+    var rttMs: Int? = nil
+    /// This build plays tennis doubles online (12-02; nil from builds before, which would play the match as singles).
+    var doublesOK: Bool? = nil
+    /// This build plays four-phone doubles (12-03): two people a side, each with their own hero (nil from builds before).
+    var doublesTeamsOK: Bool? = nil
+    /// This build plays the 12-04 party modes (elimination golf/bowling: PartyModes) and online tennis's best of 3 games (games 2);
+    /// nil from builds before, which would refuse a 2-game match and play an elimination match as a plain game.
+    var partyModesOK: Bool? = nil
     /// This phone has a TV or Mac connected (AirPlay or wired).
     var hasScreen = false
     /// Tennis, decided when the match starts: how this phone shows it (nil for spectators and for golf).
@@ -62,6 +82,11 @@ struct MultiplayerParticipant: Codable, Equatable, Sendable {
     /// seat and plays no one; the other phones are the players' controllers. Golf and bowling only (nil from older builds).
     var castScreen: Bool? = nil
     var isCastScreen: Bool { castScreen == true }
+    /// A computer player the host adds to fill a lobby (12-02). It is a guest of the host's phone (controllerID = the owner), so every
+    /// "not a phone" rule already applies; the host's game plays its turns (golf: NetworkGolfRound's bots; bowling: the CPU bowler).
+    /// Golf and bowling only (nil from older builds).
+    var bot: Bool? = nil
+    var isBot: Bool { bot == true }
 
 }
 /// Cosmetic data only. Never transmits a saved profile, calibration, mesh, or image.
@@ -84,11 +109,13 @@ struct MultiplayerLoadout: Codable, Equatable, Sendable {
     // CANDY CANE 11-30: the tennis racket and bowling ball skins (flat, for Unity's JsonUtility; nil = standard)
     var racketSkin: String? = nil
     var bowlingBallSkin: String? = nil
+    /// 12-02: the locker's HAT pick ("tennis_visor" / "none"); opponents see it on court (tennis only). nil = older builds, no hat.
+    var hat: String? = nil
 
     func valid() -> Bool {
         func hex(_ s: String) -> Bool { s.utf8.count == 6 && s.allSatisfy { $0.isHexDigit && $0.isASCII } }
         func itemID(_ s: String?) -> Bool { s == nil || (s!.utf8.count <= 64 && !s!.isEmpty && s!.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || ".-_".contains($0)) }) }
-        return itemID(clubSkin) && itemID(ballSkin) && itemID(accessorySkin) && itemID(tennisAccessorySkin) && itemID(racketSkin) && itemID(bowlingBallSkin) && (shirtHex.map(hex) ?? true) && (shortsHex.map(hex) ?? true) && (hairHex.map(hex) ?? true) && (shoesHex.map(hex) ?? true)
+        return itemID(clubSkin) && itemID(ballSkin) && itemID(accessorySkin) && itemID(tennisAccessorySkin) && itemID(racketSkin) && itemID(bowlingBallSkin) && itemID(hat) && (shirtHex.map(hex) ?? true) && (shortsHex.map(hex) ?? true) && (hairHex.map(hex) ?? true) && (shoesHex.map(hex) ?? true)
             && (haircut.map { (0..<12).contains($0) } ?? true) && (emotes.map(EmoteCatalog.valid) ?? true) && hex(skinHex) && colours.count <= 4 && colours.allSatisfy {
             ["shirt", "shorts", "accent", "racket"].contains($0.key) && hex($0.value)
         } && gear.count <= 3 && gear.allSatisfy { sport, slots in
@@ -125,6 +152,23 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     var games = 3
     /// Golf's match settings: optional round twists and challenges. Automatic weather uses the versioned session seed.
     var twistsOff: Bool? = nil
+    /// Tennis: two a side (12-02, online doubles): each player swings for whichever of their team is up, a partner beside them.
+    /// The leader's choice; played only when every player's build can (`canPlayDoubles`), else singles.
+    var doubles: Bool? = nil
+    /// Every player in the match can play tennis doubles (builds from 12-02 say so in `doublesOK`).
+    var canPlayDoubles: Bool {
+        sport == .tennis && !competitors.isEmpty && competitors.allSatisfy { $0.doublesOK == true }
+        && (competitors.count <= 2 || canPlayTeams)
+    }
+    /// Four-phone doubles (12-03): more than two people play (seats 0-3, team = seat % 2, seats 0 and 1 the team leads), and every
+    /// build in it can (`doublesTeamsOK`). Each phone shows its own end on its own TV, or (nearby) one phone's TV is split, each half
+    /// behind its team, and the others are controllers. A missing fourth is the CPU partner.
+    var canPlayTeams: Bool {
+        sport == .tennis && (3...4).contains(competitors.count) && competitors.allSatisfy { $0.doublesTeamsOK == true }
+        && competitors.contains { $0.seat == 0 } && competitors.contains { $0.seat == 1 }
+    }
+    /// The match being set up is tennis doubles.
+    var playsDoubles: Bool { doubles == true && canPlayDoubles }   // (12-03: one shared TV too, each half of the split behind its team)
     var phase: MultiplayerPhase = .lobby
     var participants: [MultiplayerParticipant]
     var queue: [String] = []
@@ -135,8 +179,14 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     /// A friends' party: the leader picked a game and pressed Start. Everyone playing taps Ready on their phone, and the match starts
     /// the moment the last one does. Nil otherwise (older builds leave it out).
     var readyCheck: Bool? = nil
+    /// 12-04: the party mode the leader picked for this game (PartyMode raw value: elimination golf / bowling); nil the usual game.
+    /// Played only when every player's build can (`canPlayPartyModes`).
+    var mode: String? = nil
+    /// Every player in the match runs a build with the 12-04 party modes and best-of-3-games tennis.
+    var canPlayPartyModes: Bool { !competitors.isEmpty && competitors.filter { !$0.isBot && !$0.isGuest }.allSatisfy { $0.partyModesOK == true } }
     var competitors: [MultiplayerParticipant] { participants.filter { $0.seat >= 0 && $0.connected }.sorted { $0.seat < $1.seat } }
-    var capacity: Int { sport == .tennis ? 2 : 4 }
+    /// Tennis: two, or four in doubles (12-03: two people a side).
+    var capacity: Int { sport == .tennis ? (doubles == true ? 4 : 2) : PartyLimits.maxPlayers }
     /// Phone casting: the phone that is the screen (it hosts, holds no seat and plays no one). Golf and bowling only.
     var castScreen: MultiplayerParticipant? { participants.first(where: \.isCastScreen) }
     var hasCastScreen: Bool { castScreen != nil }
@@ -145,7 +195,7 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     /// How many seated players a match needs: two, or one when a phone is the screen (one controller and its screen is a game).
     var minimumCompetitors: Int { hasCastScreen ? 1 : 2 }
     var canStart: Bool {
-        phase == .lobby && competitors.count >= minimumCompetitors && (sport != .tennis || competitors.count == 2)
+        phase == .lobby && competitors.count >= minimumCompetitors && (sport != .tennis || competitors.count == 2 || playsDoubles && canPlayTeams)
         && participants.filter { $0.seat >= 0 }.allSatisfy(\.connected)
         && competitors.allSatisfy(\.ready)
         && hasScreenForSport
@@ -193,12 +243,47 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     }
     mutating func add(_ player: MultiplayerParticipant) throws {
         guard !participants.contains(where: { $0.id == player.id }) else { return }
-        guard participants.count < 4 else { throw MultiplayerError.full }
+        // (a person coming in takes a bot's place: bots only fill what people leave empty)
+        if !player.isBot, participants.count >= PartyLimits.maxParticipants || (phase == .lobby && !player.isCastScreen && freeSeat == nil),
+           let bot = participants.lastIndex(where: \.isBot) { participants.remove(at: bot) }
+        guard participants.count < PartyLimits.maxParticipants else { throw MultiplayerError.full }
         var p = player
-        if phase == .lobby && !p.isCastScreen { p.seat = (0..<capacity).first { n in !participants.contains { $0.seat == n } } ?? -1 }
+        if phase == .lobby && !p.isCastScreen { p.seat = freeSeat ?? -1 }
         else { p.seat = -1 }
         participants.append(p); revision += 1
     }
+    /// Tennis doubles on or off (12-03): off, the third and fourth players watch; on, people watching take the free seats (two a side).
+    mutating func setDoubles(_ on: Bool) {
+        doubles = on ? true : nil
+        if on {
+            for i in participants.indices where participants[i].seat < 0 && participants[i].connected && !participants[i].isCastScreen && !participants[i].isBot {
+                guard let seat = freeSeat else { break }
+                participants[i].seat = seat; participants[i].ready = false; queue.removeAll { $0 == participants[i].id }
+            }
+        } else {
+            for i in participants.indices where participants[i].seat >= 2 { participants[i].seat = -1; participants[i].ready = false }
+        }
+        readyCheck = nil; revision += 1
+    }
+    /// The lowest seat nobody holds (nil: every seat of the sport is taken).
+    var freeSeat: Int? { (0..<capacity).first { n in !participants.contains { $0.seat == n } } }
+    var bots: [MultiplayerParticipant] { participants.filter(\.isBot) }
+    /// After the people take their seats (a party's game, quick play): each guest or bot keeps its seat while nobody else has it, or
+    /// takes the next free one; a bot left with no seat goes.
+    mutating func reseatGuests() {
+        for i in participants.indices where participants[i].isGuest {
+            let seat = participants[i].seat
+            let clash = seat < 0 || seat >= capacity || participants.indices.contains { j in
+                j != i && participants[j].seat == seat && (!participants[j].isGuest || j < i)
+            }
+            if clash { participants[i].seat = -1; participants[i].seat = freeSeat ?? -1 }
+        }
+        let count = participants.count
+        participants.removeAll { $0.isBot && $0.seat < 0 }
+        if participants.count != count { revision += 1 }
+    }
+    /// The sports bots play (tennis has its own CPU opponent in solo play).
+    static let botSports: Set<MultiplayerSport> = [.golf, .bowling]
     /// 11-26 (Adnan: "it also identifies both ppl as player 1 to the other person"): two phones still on the default name both read as
     /// "Player 1", so "Waiting for Player 1" could mean either. What the setup shows: a name no one else in the lobby has, as it is; a
     /// shared default "Player N" as "Player <seat>"; any other shared name with its seat after it. Display only: the lobby keeps the names
@@ -223,13 +308,17 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     }
     func valid() -> Bool {
         let seats = participants.filter { $0.seat >= 0 }.map(\.seat)
-        return participants.count <= 4 && !participants.isEmpty && participants.contains { $0.id == ownerID }
+        return participants.count <= PartyLimits.maxParticipants && !participants.isEmpty && participants.contains { $0.id == ownerID }
             && Set(participants.map(\.id)).count == participants.count && Set(seats).count == seats.count
-            && participants.allSatisfy { $0.controllerID.map { sport == .golf && guestController($0) } ?? true }
+            && participants.allSatisfy { p in
+                // a bot belongs to the owner's phone (golf or bowling); a pass-the-phone guest is golf's
+                guard let c = p.controllerID else { return !p.isBot }
+                return p.isBot ? Self.botSports.contains(sport) && c == ownerID : sport == .golf && guestController(c)
+            }
             && participants.allSatisfy { !$0.id.isEmpty && (-1..<capacity).contains($0.seat) }
             && viewsAreConsistent && screenDelaysAreSane && castScreenIsConsistent
             && participants.allSatisfy { $0.id.utf8.count <= 128 && $0.name.count <= 40 && ($0.loadout?.valid() ?? true) }
-            && (1...3).contains(sets) && [1,3,6].contains(games) && Self.validVenue(venue, sport: sport)
+            && (1...3).contains(sets) && [1,2,3,6].contains(games) && Self.validVenue(venue, sport: sport)   // (12-04: 2 = best of 3 games)
     }
     /// The phone a pass-the-phone guest may play on (golf): the owner's, or with a phone as the screen, a player's own phone (never
     /// the screen, never another guest).
@@ -242,7 +331,7 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
         let screens = participants.filter(\.isCastScreen)
         guard let screen = screens.first else { return true }
         return screens.count == 1 && screen.id == ownerID && screen.seat == -1 && !screen.isGuest && Self.castSports.contains(sport)
-            && !participants.contains { $0.controllerID == screen.id }
+            && !participants.contains { $0.controllerID == screen.id && !$0.isBot }
     }
     private var screenDelaysAreSane: Bool { participants.allSatisfy { ($0.screenDelay ?? 0).isFinite && ($0.screenDelay ?? 0) >= 0 && ($0.screenDelay ?? 0) <= 1 } }
     /// Views exist only in tennis. At most one phone is `split`, and when one is, the other competitor is controller-only.
@@ -282,6 +371,11 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
         if let p = participants.first(where: { $0.seat >= 0 && !$0.connected }) { return "Waiting for \(displayName(of: p)) to reconnect" }
         if hasCastScreen && competitors.isEmpty { return "Join from a phone to play: this phone is the screen" }
         if competitors.count < minimumCompetitors { return "Invite another player to play" }
+        if sport == .tennis && competitors.count > 2 && !(playsDoubles && canPlayTeams) {
+            if doubles != true { return "Tennis singles is for two: pick Doubles to play four" }
+            if let old = competitors.first(where: { $0.doublesTeamsOK != true }) { return "\(displayName(of: old)) must update the app to play four-player doubles" }
+            return "Waiting for a player on each team"
+        }
         if !hasScreenForSport {
             if sharedScreen == true { return "Connect one phone to a TV (AirPlay) to play" }
             let names = competitors.filter { !$0.hasScreen }.map { displayName(of: $0) }.joined(separator: " and ")
@@ -304,6 +398,12 @@ struct MultiplayerMatchConfiguration: Codable, Sendable {
     var participants: [MultiplayerParticipant]
     /// The lobby's golf match settings (Unity's NetworkConfiguration reads them; nil: on).
     var twistsOff: Bool? = nil
+    /// Golf: everyone plays each hole at once (12-02, quick play online; Unity's NetworkConfiguration.together). Nil: turns.
+    var together: Bool? = nil
+    /// Tennis two a side (12-02; Unity's NetworkConfiguration.doubles). Nil: singles.
+    var doubles: Bool? = nil
+    /// 12-04 party mode (Unity's NetworkConfiguration.mode: "eliminationGolf" / "eliminationBowling"). Nil: the usual game.
+    var mode: String? = nil
     var environmentVersion: Int = 5
     var environmentUtc: Double = Date().timeIntervalSince1970
     var usesHostGolfDisplay: Bool { sport == "golf" && localID != hostID }
@@ -323,7 +423,9 @@ struct MultiplayerMatchConfiguration: Codable, Sendable {
     func valid() -> Bool {
         guard let mode = MultiplayerSport(rawValue: sport), !lobbyID.isEmpty, !matchID.isEmpty,
               participants.contains(where: { $0.id == localID }), participants.filter({ $0.seat >= 0 }).count >= (hasCastScreen ? 1 : 2) else { return false }
-        return MultiplayerLobby(id: lobbyID, ownerID: hostID, sport: mode, venue: venue, sets: sets, games: games, participants: participants).valid()
+        var lobby = MultiplayerLobby(id: lobbyID, ownerID: hostID, sport: mode, venue: venue, sets: sets, games: games, participants: participants)
+        lobby.doubles = doubles   // (12-03: four-phone doubles seats 2 and 3)
+        return lobby.valid()
     }
 }
 /// The transport's actual sender overrides the packet's claimed sender before delivery.
@@ -342,14 +444,17 @@ struct MultiplayerPacket: Codable, Sendable {
     /// The sender app's launch (a new id each time the app starts). A new one means that phone's app was closed and opened again: it
     /// numbers its packets from 1, knows no lobby and runs no match, and the receiver starts over with it (MultiplayerService).
     var launch: String? = nil
+    /// A nearby host passing on one guest's game move to the other guests (12-03: nearby links are a star, guests only reach the
+    /// host, so with three or four phones in a tennis match the host relays). The guest whose move it is; nil for a phone's own.
+    var origin: String? = nil
 }
 /// Game moves ("peer" packets: tennis versus, bowling) in and out of this phone during a match, and why any were dropped.
 struct MoveStats: Equatable {
-    var sent = 0, sendFailed = 0, received = 0
+    var sent = 0, sendFailed = 0, received = 0, relayed = 0
     var dropped: [String: Int] = [:]
     mutating func drop(_ why: String) { dropped[why, default: 0] += 1 }
     var line: String {
-        "sent \(sent) (failed \(sendFailed)), received \(received), dropped " + (dropped.isEmpty ? "none" : dropped.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", "))
+        "sent \(sent) (failed \(sendFailed)), received \(received)" + (relayed > 0 ? ", relayed \(relayed)" : "") + ", dropped " + (dropped.isEmpty ? "none" : dropped.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", "))
     }
 }
 @MainActor
@@ -507,6 +612,92 @@ struct LinkWindow {
         guard parts.count == 4, let raw = Int(parts[0]), let grade = LinkGrade(rawValue: raw), let rtt = Double(parts[1]), rtt.isFinite else { return nil }
         return (grade, rtt)
     }
+    /// The whole report: grade, round trip, jitter (seconds) and loss (percent).
+    static func parseFull(report: String) -> (grade: LinkGrade, rtt: Double, jitter: Double, loss: Double)? {
+        let parts = report.split(separator: "|")
+        guard parts.count == 4, let (grade, rtt) = parse(report: report), let jitter = Double(parts[2]), let loss = Double(parts[3]),
+              jitter.isFinite, loss.isFinite else { return nil }
+        return (grade, rtt, jitter, loss)
+    }
+}
+
+// MARK: quick play: who it pairs (12-02)
+
+/// 12-02 (Adnan: "we are making sure ppl are targeting ppl as close to them as possible, and within their country"): where quick play
+/// looks for players. Game Center pairs only requests with the same `playerGroup`, so the group names the country, and at first also
+/// the phone's time zone band within it: the nearest players are looked for first, then anyone in the country, never abroad.
+/// Friends' parties, invites and phones in the same room are not affected (they never use these groups).
+struct QuickRegion: Equatable, Sendable {
+    /// ISO 3166 code from the phone's Region setting ("US"); "ZZ" when it has none.
+    var country: String
+    /// The phone's standard (non-daylight-saving) offset from UTC in half hours: New York -10, London 0, India 11, Sydney 20.
+    var band: Int
+
+    static var current: QuickRegion { make(region: Locale.current.region?.identifier, timeZone: .current) }
+    static func make(region: String?, timeZone: TimeZone, at date: Date = Date()) -> QuickRegion {
+        let code = (region ?? "").uppercased()
+        let standard = timeZone.secondsFromGMT(for: date) - Int(timeZone.daylightSavingTimeOffset(for: date))
+        return QuickRegion(country: code.count == 2 && code.allSatisfy({ $0.isASCII && $0.isLetter }) ? code : "ZZ",
+                           band: Int((Double(standard) / 1800).rounded()))
+    }
+    /// The Game Center group for `sport`: this phone's band within its country (`near`), or the whole country. 0x30000000–0x3FFFFFFF:
+    /// apart from the friends' party groups (0x60000000–0x6FFFFFFF) and the older builds' quick play groups (0x4d5002xx), which
+    /// paired anyone anywhere.
+    func group(_ sport: MultiplayerSport, near: Bool) -> UInt32 {
+        let key = "motionclub-quick-v3|\(sport.rawValue)|\(country)" + (near ? "|\(band)" : "")
+        var hash: UInt32 = 2_166_136_261   // FNV-1a: the same number on every phone and every launch (Hasher is seeded per launch)
+        for byte in key.utf8 { hash = (hash ^ UInt32(byte)) &* 16_777_619 }
+        return 0x3000_0000 | (hash & 0x0FFF_FFFF)
+    }
+}
+
+/// One quick play search, stage by stage: the phone's own time zone band in its country first, then the whole country.
+struct QuickSearchPlan: Equatable, Sendable {
+    struct Stage: Equatable, Sendable {
+        var group: UInt32
+        /// How long this stage looks before the next one (nil: until someone is found or the player cancels).
+        var seconds: Double?
+        var near: Bool
+    }
+    var stages: [Stage]
+    /// Seconds spent looking near before the whole country: tennis waits for its one opponent; golf and bowling fill with bots after
+    /// `flexible` seconds in all, so their near stage is a third of that.
+    static let nearTennis = 10.0
+    static func make(_ sport: MultiplayerSport, region: QuickRegion, flexible: Double?) -> QuickSearchPlan {
+        let near: Double = flexible.map { max(2, min(6, $0 / 3)) } ?? nearTennis
+        return QuickSearchPlan(stages: [
+            Stage(group: region.group(sport, near: true), seconds: near, near: true),
+            Stage(group: region.group(sport, near: false), seconds: flexible.map { max(2, $0 - near) }, near: false),
+        ])
+    }
+}
+
+/// 12-02 (Adnan: "make sure no one is playing on an unbearable delay unless they are specifically inviting ppl"): quick play's connection
+/// check. A stranger's phone measures its round trip to the match's owner (LinkWindow: pings 10 times a second) before the match starts;
+/// over the sport's limit it leaves and looks again, and the owner never starts with a phone that has not passed. Friends' parties,
+/// invites and phones in the same room are never checked.
+enum QuickDelayGate {
+    /// Tennis is played live (a shot crosses the court in about a second); golf and bowling take turns, so they bear more.
+    static func roundTripLimit(_ sport: MultiplayerSport) -> Double { sport == .tennis ? 0.22 : 0.45 }
+    static func jitterLimit(_ sport: MultiplayerSport) -> Double { sport == .tennis ? 0.07 : 0.2 }
+    static let lossLimitPercent = 20.0
+    /// Seconds a phone measures at most: no answer by then (a link that does not carry pings) is too slow.
+    static let patience = 6.0
+    /// After a match was turned down, the next search waits this long (two slow phones alone in a country do not spin).
+    static let retryPause = 2.0
+    /// A player turned down for a slow link is not paired with this phone again for this long.
+    static let avoidSeconds = 300.0
+    enum Verdict: Equatable { case measuring, ok, tooSlow }
+    static func verdict(grade: LinkGrade, rtt: Double, jitter: Double, loss: Double, sport: MultiplayerSport) -> Verdict {
+        guard grade != .unknown else { return .measuring }
+        if loss > lossLimitPercent || rtt > roundTripLimit(sport) || jitter > jitterLimit(sport) { return .tooSlow }
+        return .ok
+    }
+    static func verdict(_ window: LinkWindow, sport: MultiplayerSport) -> Verdict {
+        verdict(grade: window.grade, rtt: window.medianRTT, jitter: window.jitter, loss: window.lossPercent, sport: sport)
+    }
+    /// What the lobby shows for a round trip: "80 ms" (to the nearest 10).
+    static func label(_ ms: Int) -> String { "\(max(10, (ms + 5) / 10 * 10)) ms" }
 }
 
 /// Local statistics for tuning once the app is live. Nothing is uploaded: the line goes to SportsDiagnostics.log when a match ends.

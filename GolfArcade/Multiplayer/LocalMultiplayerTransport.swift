@@ -5,7 +5,10 @@ import Network
 final class LocalMultiplayerTransport: RejoiningTransport {
     /// `screen`: phone casting, the host is the game's screen (it plays no one, so `players` counts it too).
     /// `open`: the lobby is still gathering players (no match under way); an older host that says nothing counts as open.
-    struct DiscoveredLobby: Identifiable { var id: String; var name: String; var endpoint: NWEndpoint; var sport: String = "tennis"; var players: Int = 1; var screen = false; var open = true }
+    struct DiscoveredLobby: Identifiable { var id: String; var name: String; var endpoint: NWEndpoint; var sport: String = "tennis"; var players: Int = 1; var screen = false; var open = true
+        /// How many can play in it (12-03: tennis doubles takes four); nil from older builds (tennis: two).
+        var room: Int? = nil
+    }
     let localID = UUID().uuidString
     var peers: [String] { Array(connections.keys) }
     var onData: ((Data, String) -> Void)?
@@ -24,6 +27,8 @@ final class LocalMultiplayerTransport: RejoiningTransport {
     private var advertisedMetadata = ""
     private var registered = false
     private var pendingMetadata: (String,Int,Bool,Bool)?
+    /// The advertised room (DiscoveredLobby.room), kept with the metadata above.
+    private var advertisedRoom: Int?
     /// What the lobby last advertised (a listener started again advertises the same).
     private var lastMetadata: (String,Int,Bool,Bool) = ("tennis",1,false,true)
     private var host = false
@@ -134,7 +139,7 @@ final class LocalMultiplayerTransport: RejoiningTransport {
         listener.serviceRegistrationUpdateHandler = { [weak self] change in
             Task { @MainActor in
                 guard let self, self.generation == epoch else { return }
-                if case .add = change { self.registered = true; if let (sport,players,screen,open) = self.pendingMetadata { self.pendingMetadata = nil; self.advertise(sport:sport,players:players,screen:screen,open:open) } }
+                if case .add = change { self.registered = true; if let (sport,players,screen,open) = self.pendingMetadata { self.pendingMetadata = nil; self.advertise(sport:sport,players:players,screen:screen,open:open,room:self.advertisedRoom) } }
                 #if DEBUG
                 OnlineLobbyProofDriver.event("advertisement",String(describing:change))
                 #endif
@@ -199,12 +204,13 @@ final class LocalMultiplayerTransport: RejoiningTransport {
         udpListener = udp; udp.start(queue: queue)
     }
     /// `open`: false once the match is under way, so phones nearby stop offering "Join …?" for it.
-    func advertise(sport: String, players: Int, screen: Bool = false, open: Bool = true) {
-        guard host, let listener else { return }; let key = "\(sport)-\(players)-\(screen)-\(open)"
-        lastMetadata = (sport,players,screen,open)
+    func advertise(sport: String, players: Int, screen: Bool = false, open: Bool = true, room: Int? = nil) {
+        guard host, let listener else { return }; let key = "\(sport)-\(players)-\(screen)-\(open)-\(room ?? 0)"
+        lastMetadata = (sport,players,screen,open); advertisedRoom = room
         guard key != advertisedMetadata else { return }
         guard registered else { pendingMetadata = (sport,players,screen,open); return }; advertisedMetadata = key
         var txt = ["sport":sport,"players":String(players),"version":String(MultiplayerPacket.version)]
+        if let room { txt["room"] = String(room) }
         if screen { txt["screen"] = "1" }
         if !open { txt["open"] = "0" }
         listener.service = NWListener.Service(name: Self.advertisedName(advertisedHost, token: token), type: service, txtRecord: NWTXTRecord(txt).data)
@@ -216,7 +222,7 @@ final class LocalMultiplayerTransport: RejoiningTransport {
             let lobbies = results.compactMap { result -> DiscoveredLobby? in
                 guard case .service(let name, _, _, _) = result.endpoint else { return nil }
                 let txt: NWTXTRecord? = { if case .bonjour(let txt) = result.metadata { return txt }; return nil }()
-                return DiscoveredLobby(id: name, name: name.components(separatedBy: "~").first ?? name, endpoint: result.endpoint, sport: txt?["sport"] ?? "tennis", players: max(1,min(4,Int(txt?["players"] ?? "1") ?? 1)), screen: txt?["screen"] == "1", open: txt?["open"] != "0")
+                return DiscoveredLobby(id: name, name: name.components(separatedBy: "~").first ?? name, endpoint: result.endpoint, sport: txt?["sport"] ?? "tennis", players: max(1,min(PartyLimits.maxParticipants,Int(txt?["players"] ?? "1") ?? 1)), screen: txt?["screen"] == "1", open: txt?["open"] != "0", room: txt?["room"].flatMap { Int($0) })
             }.sorted { $0.name < $1.name }
             Task { @MainActor in self?.onDiscovery?(lobbies) }
         }

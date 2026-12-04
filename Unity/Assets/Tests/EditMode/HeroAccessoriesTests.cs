@@ -37,7 +37,45 @@ namespace GolfArcade.Tests
             }
         }
         // racket_back has no item data: it is built from the hero's own racket (RacketOnTheBackSwapsWithTheBag)
-        static string[] Ids => HeroAccessories.Catalog.Select(d => d.id).Where(id => id != "racket_back").ToArray();
+        // (cigar is built by HeroCigar; tennis_visor has per-hero data for the six heroes: SixHeroesHaveAVisorFit)
+        static string[] Ids => HeroAccessories.Catalog.Select(d => d.id).Where(id => id != "racket_back" && id != "cigar" && id != HeroVisor.Item).ToArray();
+
+        /// TENNIS VISOR 12-02: every one of the six heroes has its own visor fit (Resources/Accessories/Hero1130/tennis_visor/<id>.bytes), one Head-skinned
+        /// piece in two submeshes, light enough for a phone, and its hair squeeze (if any) was made against the installed body mesh.
+        [Test]
+        public void SixHeroesHaveAVisorFit([ValueSource(typeof(Hero1130Body), nameof(Hero1130Body.Ids))] string id)
+        {
+            var d = HeroVisor.Load(id);
+            Assert.IsNotNull(d, id);
+            Assert.AreEqual(2, d.mesh.subMeshCount, "base + trim");
+            Assert.AreEqual(1, d.mesh.bindposes.Length, "Head only");
+            int tris = d.mesh.triangles.Length / 3;
+            Assert.That(tris, Is.InRange(2000, 20000), "visor triangles");
+            var body = Resources.Load<Mesh>($"Hero1130/{id}/Hero1130_{id}_Mesh");
+            Assert.IsNotNull(body, id + " body");
+            Assert.AreEqual(body.vertexCount, d.bodyVertices, "the fit was made on the installed body (refit with work/tennis-visor-1202 after a body change)");
+            var v = body.vertices;
+            for (int i = 0; i < d.hairIndex.Length; i += 97) Assert.Less((v[d.hairIndex[i]] - d.hairFrom[i]).magnitude, 1e-3f, "hair vertex " + d.hairIndex[i]);
+        }
+
+        /// TENNIS VISOR 12-02: the locker's hat pick per kit: no hat unless the visor is picked (12-02 later: no default visor), the old cap saves map
+        /// to the visor / none, and the classic heroes (no visor fit) wear the tennis cap where a six hero would wear the visor.
+        [TestCase(false, "", null)]
+        [TestCase(false, "tennis_visor", "tennis_cap")]
+        [TestCase(false, "tennis_cap", "tennis_cap")]
+        [TestCase(false, "golf_cap", null)]
+        [TestCase(false, "none", null)]
+        [TestCase(true, "", null)]
+        [TestCase(true, "golf_cap", null)]
+        [TestCase(true, "tennis_visor", null)]   // 12-02: the visor is for tennis only (Adnan: "visor can only play for tennis")
+        [TestCase(true, "tennis_cap", null)]
+        [TestCase(true, "none", null)]
+        public void HatPicksResolvePerKit(bool golf, string pick, string expected)
+        {
+            var go = Hero("Male", golf);
+            try { Assert.AreEqual(expected, HeroAccessories.ResolveHat(go.GetComponent<MatchHeroLook>(), pick)); }
+            finally { Object.DestroyImmediate(go); }
+        }
 
         /// MENU HERO (work/menu-hero): the locker's back pick. racket_back is the hero's own racket on the Back_Racket socket under UpperChest, the hand
         /// racket is untouched, and the bag and the racket replace each other in the BackCarry slot.
@@ -78,11 +116,10 @@ namespace GolfArcade.Tests
         [System.Serializable] class PieceProbe { public string name, mesh, maps; public string[] bones; }
         [System.Serializable] class ItemProbe { public string item, sex; public PieceProbe[] pieces; }
 
+        /// 12-02: nobody wears a hat by default; a picked cap sits on its socket and nothing else changes.
         [TestCase("Male", false, "tennis_cap")]
         [TestCase("Female", false, "tennis_cap")]
-        [TestCase("Male", true, "golf_cap")]
-        [TestCase("Female", true, "golf_cap")]
-        public void TheDefaultCapSitsOnItsSocketAndNothingElseChanges(string sex, bool golf, string expected)
+        public void APickedCapSitsOnItsSocketAndNothingElseChanges(string sex, bool golf, string expected)
         {
             var go = Hero(sex, golf);
             try
@@ -91,6 +128,8 @@ namespace GolfArcade.Tests
                 var bodyMesh = look.body.sharedMesh; int kitCount = look.kit.Length; var kitMeshes = look.kit.Select(k => k.sharedMesh).ToArray();
                 HeroAccessories.Setup(look);
                 var acc = HeroAccessories.For(look);
+                Assert.IsNull(acc.Item(AccessorySlot.Headwear), "no hat by default");
+                Assert.IsTrue(acc.Equip(AccessorySlot.Headwear, expected));
                 Assert.AreEqual(expected, acc.Item(AccessorySlot.Headwear));
                 var cap = acc.Renderers(AccessorySlot.Headwear).Single();
                 Assert.AreEqual("Acc_Cap", cap.name);
@@ -118,6 +157,22 @@ namespace GolfArcade.Tests
             finally { Object.DestroyImmediate(go); }
         }
 
+        /// TENNIS VISOR 12-02 (Adnan: "get rid of the golf hats"): a golf kit hero is bare-headed by default.
+        [TestCase("Male")]
+        [TestCase("Female")]
+        public void GolfKitHeroesWearNoHatByDefault(string sex)
+        {
+            var go = Hero(sex, true);
+            try
+            {
+                var look = go.GetComponent<MatchHeroLook>();
+                HeroAccessories.Setup(look);
+                Assert.IsNull(HeroAccessories.For(look).Item(AccessorySlot.Headwear));
+                Assert.AreEqual(0, go.GetComponentsInChildren<SkinnedMeshRenderer>(true).Count(r => r.name == "Acc_Cap" || r.name == HeroVisor.Renderer));
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
         [Test]
         public void ASlotTakesItsOwnColoursAndCanBeHidden()
         {
@@ -127,6 +182,7 @@ namespace GolfArcade.Tests
                 var look = go.GetComponent<MatchHeroLook>();
                 HeroAccessories.Setup(look);
                 var acc = HeroAccessories.For(look);
+                acc.Equip(AccessorySlot.Headwear, "tennis_cap");   // (12-02: no hat by default)
                 var cap = acc.Renderers(AccessorySlot.Headwear).Single();
                 var cloth = cap.sharedMaterials.First(m => m.shader.name.EndsWith("TennisCloth"));
                 var before = cloth.GetColor("_BaseColor");

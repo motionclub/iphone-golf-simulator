@@ -38,6 +38,9 @@ namespace GolfArcade.Tennis {
             d.matchLook.SetKit(l.shirtHex,l.shortsHex,null);
             HeroAccessories.For(d.matchLook).SetFinish(l.tennisAccessorySkin ?? l.accessorySkin);
             HeroRacketSkin.Apply(d.matchLook, l.racketSkin);
+            // 12-02 (Adnan: "opponents should see it if equipped"): the locker's hat, as on the player's own phone
+            var acc = HeroAccessories.For(d.matchLook); var hat = HeroAccessories.ResolveHat(d.matchLook, l.hat);
+            if (hat == null || !acc.Equip(AccessorySlot.Headwear, hat)) acc.Unequip(AccessorySlot.Headwear);
         }
         public void BeginSharedPresentation() { if(presentation) presentation.RestartShared(); }
         public void PredictNetworkSwing(float power) {
@@ -140,7 +143,7 @@ namespace GolfArcade.Tennis {
                 var camera=GameplayCamera;if(camera){camera.transform.position=new Vector3(0,9,-18);camera.transform.LookAt(new Vector3(0,.8f,0));camera.fieldOfView=48;}
             } else if(UsesSplit) UpdateSplit();
             else if(networkView!=NetworkConfiguration.ViewNone) UpdateCamera(false);   // a controller-only phone draws nothing
-            if(landingRing)landingRing.enabled=false;if(aimRing)aimRing.enabled=false;
+            if(aimRing)aimRing.enabled=false;
             UpdateHud();return true;
         }
     }

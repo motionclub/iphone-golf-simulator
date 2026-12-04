@@ -25,9 +25,40 @@ namespace GolfArcade.Hub
         /// Ground speeds where the legs hand over from the walk to the run (both clips at their matched rate in between).
         public const float WalkTop = 1.75f, RunFrom = 2.55f;
 
-        enum Slot { Idle, Walk, Run, Action }
+        enum Slot { Idle, Walk, Run, Action, HugIdle, HugRun, SideL, SideR, Trans }
         PlayableGraph graph; AnimationMixerPlayable mixer;
         AnimationClipPlayable idle, walk, run, action;
+        // ---- OG MOVES 12-02 (OgMoves; OG_MOVES=0 = the shipped clips): the hand-built OG-style set. Idle / Walk / Jog by ground speed (each
+        // at its authored speed), side-steps, the ball-hug hold (bowling carry), start / stop / 90-degree step-turns as one-shots on the legs
+        // (OG_MOVES_TRANSITIONS=0 off), and the Og_* one-shots (react_*). The clips carry their own arms and hands, so the plaza's arm passes
+        // (relaxed stand, run pump, elbow / wrist ease, walking finger curl, empty-hand emote pass) stay off on them.
+        OgMoves.Set og;
+        public bool OgActive => og != null;
+        AnimationClipPlayable hugIdle, hugRun, sideL, sideR, trans;
+        float hugLen = 1, hugRunLen = 1, sideLen = 1, sideSpeed = 1.4f, hugW, sideW, sideSign = 1; double hugT, hugRunT, sideT;
+        /// OG: the hero carries the bowling ball in both arms (idle_hug / jog_hug), eased over a quarter second.
+        public bool HoldBall;
+        /// OG: the owner moves the hero sideways, facing ahead (-1 = to its left, 1 = to its right, 0 = forward); the side-step clips play.
+        public float Sideways;
+        /// OG: the owner is heading off at a jog (bowling trips): leaving the stand plays `start`, coming in plays `stop`.
+        public bool JogIntent;
+        string transName; float transLen, transW; double transT; float transYaw;
+        float prevSpeed, fastAt = -10, clock;
+        static readonly bool TransitionsOn = System.Environment.GetEnvironmentVariable("OG_MOVES_TRANSITIONS") != "0";
+        /// Diagnostics: the transition one-shot playing ("start", "stop", "turn_l", "turn_r") or null, and the body's lag behind the owner's facing (deg).
+        public string Transition => transName;
+        public float BodyLag => bodyOff;
+        public int TurnsPlayed { get; private set; }
+        /// OG: metres the owner still has to go to its stop (-1 = not heading for a stop): the `stop` one-shot starts when it equals the stop's own travel.
+        public float RemainingHint = -1;
+        /// OG: while `start` / `stop` play, the ground speed their feet show (m/s; the owner moves the hero at it so nothing skates), else -1.
+        public float TransSpeed => og == null ? -1 : transName == "start" ? Prof(startProf, (float)transT) : transName == "stop" ? Prof(stopProf, (float)transT) : -1;
+        /// OG: the stop one-shot is armed (the owner brakes to StopEntrySpeed at StopTravel metres out instead of to zero).
+        public bool WillStop => og != null && TransitionsOn && stopProf != null && !HoldBall && Mathf.Abs(Sideways) < .1f && playing == null && !Seated;
+        public float StopTravel { get; private set; }
+        public float StopEntrySpeed => stopProf != null && stopProf.Length > 0 ? stopProf[0] : 0;
+        float[] startProf, stopProf; const float ProfStep = 1 / 60f;
+        static float Prof(float[] p, float t) { if (p == null || p.Length == 0) return -1; float x = t / ProfStep; int i = Mathf.Clamp((int)x, 0, p.Length - 1), j = Mathf.Min(i + 1, p.Length - 1); return Mathf.Lerp(p[i], p[j], x - i); }
         float idleLen, walkLen, runLen, actionLen; double idleT, walkT, runT, actionT;
         float wIdle = 1, wWalk, wRun, wAction, actionFade;
         readonly Dictionary<string, AnimationClip> clips = new Dictionary<string, AnimationClip>();
@@ -91,6 +122,16 @@ namespace GolfArcade.Hub
                 else if (c.name == "Run") { runClip = c; a.runClipSpeed = StandardRunSpeed; }
                 else if (c.name.StartsWith("Emote_")) a.clips[c.name.Replace("_", "")] = c;
                 else if (c.name.StartsWith("Bowl_")) a.clips[c.name.Replace("_", "")] = c;   // BOWLING ANIMATION: authored bowling set (BowlingClips)
+            }
+            if (OgMoves.On)
+            {
+                var set = OgMoves.For(look.female);
+                if (set.Clip("idle") && set.Clip("walk") && set.Clip("jog"))
+                {
+                    a.og = set; idleClip = set.Clip("idle"); walkClip = set.Clip("walk"); runClip = set.Clip("jog");
+                    a.walkClipSpeed = set.Speed("walk", 1.3f); a.runClipSpeed = set.Speed("jog", 3.2f); tennisRun = false;
+                    foreach (var kv in set.clips) a.clips["Og_" + kv.Key] = kv.Value;
+                }
             }
             if (tennisRun && tennisRunClip) { runClip = tennisRunClip; a.runClipSpeed = tennisRunSpeed; a.mirrorRunArm = true; }
             a.Build(idleClip, walkClip, runClip);
@@ -748,7 +789,8 @@ namespace GolfArcade.Hub
             float b = breatheHz, s = shiftHz, h = headHz;
             float Round(float hz) => Mathf.Max(1, Mathf.Round(hz * loop)) / loop;
             breatheHz = Round(b); shiftHz = Round(s); headHz = Round(h);
-            Relax(1, time);
+            var keepOg = og; og = null;   // OG MOVES: the phone menu's baked "relaxed" clip stays the shipped stand (the export samples this pose)
+            try { Relax(1, time); } finally { og = keepOg; }
             breatheHz = b; shiftHz = s; headHz = h;
         }
 
@@ -758,6 +800,7 @@ namespace GolfArcade.Hub
         float FingerWeight(float w) => Mathf.Max(w, 1 - actionFade);
         void Relax(float w, float time)
         {
+            if (og != null) { RelaxOg(w); return; }
             float wf = FingerWeight(w);
             RelaxWeight = w; if (w <= .001f && wf <= .001f) return;
             var held = stanceWeight > .001f && stanceShown >= 0 && stanceShown < stances.Count ? stances[stanceShown] : default;
@@ -776,6 +819,18 @@ namespace GolfArcade.Hub
             if (headBone) headBone.rotation = Quaternion.AngleAxis(Mathf.Sin(time * Mathf.PI * 2 * headHz) * 3f * w, Vector3.up) * headBone.rotation;
         }
         float relaxTime; int stanceShown = -1;
+        /// OG: the OG idle is the stand (RelaxWeight stays 0); a menu stance (built from the relaxed stand) blends over it by its own weight.
+        void RelaxOg(float w)
+        {
+            RelaxWeight = 0;
+            float k = w * stanceWeight; if (k <= .001f || stanceShown < 0 || stanceShown >= stances.Count) return;
+            var held = stances[stanceShown];
+            foreach (var r in rest)
+            {
+                r.bone.localRotation = Quaternion.Slerp(r.bone.localRotation, held.pose[r.bone], k);
+                if (r.bone == hipsBone) r.bone.localPosition = Vector3.Lerp(r.bone.localPosition, held.hips, k);
+            }
+        }
 
         void Build(AnimationClip idleClip, AnimationClip walkClip, AnimationClip runClip)
         {
@@ -783,7 +838,7 @@ namespace GolfArcade.Hub
             look.animator.applyRootMotion = false;
             graph = PlayableGraph.Create(name + " plaza");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-            mixer = AnimationMixerPlayable.Create(graph, 4);
+            mixer = AnimationMixerPlayable.Create(graph, 9);
             AnimationClipPlayable Make(AnimationClip c, Slot slot, out float len)
             {
                 len = c ? Mathf.Max(.01f, c.length) : 1;
@@ -791,9 +846,25 @@ namespace GolfArcade.Hub
                 var p = AnimationClipPlayable.Create(graph, c); p.SetApplyFootIK(false); p.SetSpeed(0);
                 graph.Connect(p, 0, mixer, (int)slot); return p;
             }
+            // OG MOVES: each loop's planted-foot speed measured on THIS hero (the json speeds were authored on the v17 skeleton: the jog
+            // played ~3 % off the ground speed and the foot pin sat at its 30 cm limit)
+            if (og != null)
+            {
+                walkClipSpeed = MeasureFootSpeed(walkClip, walkClipSpeed); runClipSpeed = MeasureFootSpeed(runClip, runClipSpeed);
+                sideSpeed = MeasureFootSpeed(og.Clip("side_l"), og.Speed("side_l", 1.4f), true);
+                startProf = MeasureProfile(og.Clip("start")); stopProf = MeasureProfile(og.Clip("stop"));
+                StopTravel = 0; if (stopProf != null) foreach (var v in stopProf) StopTravel += v * ProfStep;
+                Debug.Log($"[OgMoves] {(look.female ? "F" : "M")} start speed {Prof(startProf, 0):0.00}->{Prof(startProf, 9):0.00} m/s, stop {StopEntrySpeed:0.00}->0 over {StopTravel:0.00} m");
+                Debug.Log($"[OgMoves] {(look.female ? "F" : "M")} measured foot speeds walk {walkClipSpeed:0.000} jog {runClipSpeed:0.000} side {sideSpeed:0.000} m/s");
+            }
             idle = Make(idleClip, Slot.Idle, out idleLen);
             walk = Make(walkClip ? walkClip : idleClip, Slot.Walk, out walkLen);
             run = Make(runClip ? runClip : walkClip, Slot.Run, out runLen);
+            if (og != null)
+            {
+                hugIdle = Make(og.Clip("idle_hug"), Slot.HugIdle, out hugLen); hugRun = Make(og.Clip("jog_hug"), Slot.HugRun, out hugRunLen);
+                sideL = Make(og.Clip("side_l"), Slot.SideL, out sideLen); sideR = Make(og.Clip("side_r"), Slot.SideR, out _); sideSpeed = og.Speed("side_l", 1.4f);
+            }
             AnimationPlayableOutput.Create(graph, "Hub hero", look.animator).SetSourcePlayable(mixer);
             mixer.SetInputWeight(0, 1);
             toes[0] = look.Bone(HumanBodyBones.LeftToes) ?? look.Bone(HumanBodyBones.LeftFoot);
@@ -801,7 +872,61 @@ namespace GolfArcade.Hub
             // rest height of a planted toe: evaluate the idle pose once
             graph.Evaluate(0);
             toeRest = Mathf.Min(Local(toes[0]).y, Local(toes[1]).y);
+            idleLegsYaw = LegsYaw();
             foreach (var smr in look.GetComponentsInChildren<SkinnedMeshRenderer>(true)) { smr.updateWhenOffscreen = true; smr.quality = SkinQuality.Bone4; }
+        }
+        /// The speed the planted foot moves at (m/s, model space, horizontal) when the clip plays at 1x: the median over the frames where the
+        /// same toe is the lower one and on the floor. Falls back to `fallback` when the clip shows no clean stance.
+        float MeasureFootSpeed(AnimationClip c, float fallback, bool sideways = false)
+        {
+            if (!c) return fallback;
+            var lt = look.Bone(HumanBodyBones.LeftToes) ?? look.Bone(HumanBodyBones.LeftFoot); var rt = look.Bone(HumanBodyBones.RightToes) ?? look.Bone(HumanBodyBones.RightFoot);
+            if (!lt || !rt) return fallback;
+            const float step = 1 / 60f; int n = Mathf.Max(4, Mathf.RoundToInt(c.length / step));
+            var speeds = new List<float>(); Vector3 prevL = default, prevR = default; float floor = float.MaxValue;
+            var ly = new float[n + 1]; var ry = new float[n + 1]; var lp = new Vector3[n + 1]; var rp = new Vector3[n + 1];
+            for (int i = 0; i <= n; i++)
+            {
+                c.SampleAnimation(look.animator.gameObject, Mathf.Min(i * step, c.length));
+                lp[i] = transform.InverseTransformPoint(lt.position); rp[i] = transform.InverseTransformPoint(rt.position);
+                ly[i] = lp[i].y; ry[i] = rp[i].y; floor = Mathf.Min(floor, Mathf.Min(ly[i], ry[i]));
+            }
+            for (int i = 1; i <= n; i++)
+            {
+                bool left = ly[i] <= ry[i]; float h = left ? ly[i] : ry[i], h0 = left ? ly[i - 1] : ry[i - 1];
+                if (h > floor + .01f || h0 > floor + .01f) continue;
+                var d = left ? lp[i] - lp[i - 1] : rp[i] - rp[i - 1]; d.y = 0;
+                speeds.Add(d.magnitude / step);
+            }
+            if (speeds.Count < 3) return fallback;
+            speeds.Sort(); float med = speeds[speeds.Count / 2];
+            return med > .2f ? med : fallback;
+        }
+        /// The ground speed a one-shot's planted foot implies, per 1/60 s (gaps with no planted foot held from the last), lightly smoothed.
+        float[] MeasureProfile(AnimationClip c)
+        {
+            if (!c) return null;
+            var lt = look.Bone(HumanBodyBones.LeftToes) ?? look.Bone(HumanBodyBones.LeftFoot); var rt = look.Bone(HumanBodyBones.RightToes) ?? look.Bone(HumanBodyBones.RightFoot);
+            if (!lt || !rt) return null;
+            int n = Mathf.Max(2, Mathf.CeilToInt(c.length / ProfStep));
+            var lp = new Vector3[n + 1]; var rp = new Vector3[n + 1]; float floor = float.MaxValue;
+            for (int i = 0; i <= n; i++)
+            {
+                c.SampleAnimation(look.animator.gameObject, Mathf.Min(i * ProfStep, c.length));
+                lp[i] = transform.InverseTransformPoint(lt.position); rp[i] = transform.InverseTransformPoint(rt.position);
+                floor = Mathf.Min(floor, Mathf.Min(lp[i].y, rp[i].y));
+            }
+            var raw = new float[n + 1]; float last = 0;
+            for (int i = 1; i <= n; i++)
+            {
+                bool left = lp[i].y <= rp[i].y; var a = left ? lp : rp;
+                if (a[i].y <= floor + .012f && a[i - 1].y <= floor + .012f) { var d = a[i] - a[i - 1]; d.y = 0; last = d.magnitude / ProfStep; }
+                raw[i] = last;
+            }
+            raw[0] = raw.Length > 1 ? raw[1] : 0;
+            var p = new float[n + 1];
+            for (int i = 0; i <= n; i++) { float s = 0; int k = 0; for (int j = i - 2; j <= i + 2; j++) if (j >= 0 && j <= n) { s += raw[j]; k++; } p[i] = s / k; }
+            return p;
         }
         Vector3 Local(Transform t) => t ? transform.InverseTransformPoint(t.position) : Vector3.zero;
 
@@ -816,13 +941,14 @@ namespace GolfArcade.Hub
             held = false;
             action = AnimationClipPlayable.Create(graph, clip); action.SetApplyFootIK(false); action.SetSpeed(0);
             graph.Connect(action, 0, mixer, (int)Slot.Action);
-            actionLen = Mathf.Max(.05f, clip.length); actionT = Mathf.Clamp(startAt, 0, actionLen); playing = clipId; actionLoops = loop; actionFade = keepFade;
+            actionLen = Mathf.Max(.05f, clip.length); actionT = Mathf.Clamp(startAt, 0, actionLen); playing = clipId; actionLoops = loop; actionFade = keepFade; lastAction = clipId;
             // EMOTE ENDS 2026-11-13: these hands are empty, so an emote skips its tennis READY lead-in and fades back to the idle as the
             // hands head home to READY (no invisible racket before or after). See EmoteEnds.
             actionEnd = 0;
             if (!loop && startAt <= 0 && EmoteEnds.Window(clipId, look && look.female, out var emoteStart, out var emoteEnd)) { actionT = emoteStart; actionEnd = emoteEnd; }
             return true;
         }
+        string lastAction;   // OG MOVES: the action fading out (its hands are its own when it is an Og_ clip)
         float actionEnd;   // EMOTE ENDS: the trimmed end of the playing emote (0 = the clip's own end)
         /// MENU POSE: hold one frame of a clip (`at` seconds in) as a standing pose, with a slow breath on top, until Stop or another Play.
         /// The menu's line-up holds these instead of idling and emoting (Adnan 10-26: "give each character a pose to hold").
@@ -837,6 +963,10 @@ namespace GolfArcade.Hub
 
         /// True when this hero has the clip with that id ("EmoteSpike", "BowlShot"...).
         public bool Has(string clipId) => clips.ContainsKey(clipId);
+        /// MENU POSES 12-04 (work/menu-poses-1204): register an extra clip under an id (the menu sport pose: ReadyIdle, a match serve...).
+        public void AddClip(string id, AnimationClip c) { if (c) clips[id] = c; }
+        /// MENU POSES 12-04: a held action pose places the body itself (MenuSportPose re-centres it): no planted-foot pin.
+        public bool NoFootPin;
         /// Seconds in that clip (0 when this hero has no such clip).
         public float ClipLength(string clipId) => clips.TryGetValue(clipId, out var c) ? c.length : 0;
         /// Seconds into the playing action (0 when none).
@@ -874,6 +1004,7 @@ namespace GolfArcade.Hub
             if (walk.IsValid()) { walk.SetTime(walkT); mixer.SetInputWeight((int)Slot.Walk, legs * wWalk / sum); }
             if (run.IsValid()) { run.SetTime(runT); mixer.SetInputWeight((int)Slot.Run, legs * wRun / sum); }
             if (action.IsValid()) { action.SetTime(actionT); mixer.SetInputWeight((int)Slot.Action, actionFade); }
+            if (og != null) OgLayer(dt, speed, legs, sum);
             graph.Evaluate(0);
             GolfArcade.Tennis.HeroFingerRig.Apply(look);   // NATURAL FINGERS 11-23: her finger joints (the clips key the old ones)
             relaxTime += dt;
@@ -899,8 +1030,8 @@ namespace GolfArcade.Hub
             }
             // BOWLING ANIMATION: the authored bowling clips carry their own foot plants and the slide (the hips travel inside the clip), so the pin stays out of them
             bool bowlClip = playing != null && playing.StartsWith("Bowl");
-            if (bowlClip) { var lp = transform.localPosition; transform.localPosition = new Vector3(0, lp.y, 0); }
-            else if (SeatWeight < .001f) PinPlantedFoot(dt); else { var lp = transform.localPosition; transform.localPosition = Vector3.MoveTowards(lp, new Vector3(0, lp.y, 0), dt); }
+            if (bowlClip || NoFootPin) { var lp = transform.localPosition; transform.localPosition = new Vector3(0, lp.y, 0); }
+            else if (SeatWeight < .001f) { if (og != null) TurnLayer(dt, speed); PinPlantedFoot(dt); } else { var lp = transform.localPosition; transform.localPosition = Vector3.MoveTowards(lp, new Vector3(0, lp.y, 0), dt); }
             // HAND CLEARANCE (work/hand-clearance): hands and forearms out of the body and the clothes, as in tennis and golf
             if (safety == null) { safety = new HeroPoseSafety(look); safety.UseGraph(graph); if (safety.Tracks != null) safety.Tracks.freeArmShare = HeroClearanceTracks.FreeArmShare; }   // + the baked corrections of the clips playing (a free arm: its plaza share)
             // MENU HERO: standing still, the relaxed stand replaces the Idle clip's arms, so the Idle clip's baked racket-arm correction must not
@@ -913,13 +1044,13 @@ namespace GolfArcade.Hub
             skipSafety = System.Environment.GetEnvironmentVariable("HUB_SAFETY") == "0";   // A/B: the clips' own arms, no clearance pass
 #endif
             try { if (!skipSafety) safety.Apply(false); } finally { HeroClearanceTracks.Enabled = keepTracks; }
-            PumpRunArms();
+            if (og == null) PumpRunArms(); else pumpW = 0;   // OG MOVES: the jog's own arms
             // THE ELBOW 2026-11-12 (Adnan: "there's a clear break where her arm is bending downwards"): the Walk and Run clips carry the
             // arms like a jogger's, the elbow bent about 52 degrees the whole way round (46 to 61). His baked clearance happens to
             // straighten his to about 30; hers stays near 50, and on a slim arm that reads as a break. A free arm's elbow is eased
             // into a walking range (about 18 on the back swing, 29 at the front; his a little straighter) by turning the forearm about the elbow's own hinge.
             // PLAZA_ELBOW=0 (Editor) switches it off.
-            if (!bowlClip && System.Environment.GetEnvironmentVariable("PLAZA_ELBOW") != "0")
+            if (!bowlClip && og == null && System.Environment.GetEnvironmentVariable("PLAZA_ELBOW") != "0")
             {
                 float ease = Mathf.Clamp01(1 - RelaxWeight) * Mathf.Clamp01(1 - actionFade) * (SeatWeight < .001f ? 1 : 0) * (1 - pumpW);   // (EVERYDAY 11-23: the run's arm pump owns its elbows; this walking range flattened its swing)
                 for (int s = 0; s < 2 && ease > .001f; s++)
@@ -948,7 +1079,7 @@ namespace GolfArcade.Hub
             // EVERYDAY 11-23 (audit A4/A8): both heroes (his walking fingers kept the clip's frozen racket curl), blended by how much of the
             // walk / run shows instead of switched at RelaxWeight .5 and actionFade .01 (the fingers popped as the hero started, stopped or emoted)
             float walkHands = (1 - RelaxWeight) * (1 - actionFade) * (1 - SeatWeight) * (1 - stanceWeight);
-            if (walkHands > .001f && !bowlClip)
+            if (walkHands > .001f && !bowlClip && og == null)
             {
                 float curl = float.TryParse(System.Environment.GetEnvironmentVariable("FEMALE_WALK_CURL"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fc) ? fc : 1f;
                 if (curl > 0) foreach (bool lf in new[] { true, false })
@@ -965,7 +1096,7 @@ namespace GolfArcade.Hub
                 Debug.Log($"[Stance] {(look.female ? "F" : "M")} {StanceNames[stanceShown]} after safety L {Local3(look.Bone(HumanBodyBones.LeftHand).position)} R {Local3(look.Bone(HumanBodyBones.RightHand).position)}");
             // a sport's own pose on top (bowling: the two-handed carry, palms in, the follow-through turn), before the skin and garment passes
             // EMPTY HANDS 2026-11-12: an emote here is played empty-handed, so its READY racket-grip fingers and wrist relax (HeroHands)
-            if (actionFade > .001f && !bowlClip && SeatWeight < .001f) HeroHands.Empty(look, actionFade);
+            if (actionFade > .001f && !bowlClip && SeatWeight < .001f && !OgMoves.IsOg(lastAction)) HeroHands.Empty(look, actionFade);
             AfterPose?.Invoke();
             // the same garment passes the match driver runs after every pose
             look.body?.GetComponent<HeroArmSkinning>()?.Apply();
@@ -981,6 +1112,7 @@ namespace GolfArcade.Hub
         public const float PinDrain = .10f, PinDrainAirborne = .9f, PinMax = .3f;
         void PinPlantedFoot(float dt)
         {
+            // (OG MOVES: the shipped pin stays on the loops too: switched off there, every speed the clips cannot match showed as a skate)
             int foot = -1; float lowest = .015f;
             for (int f = 0; f < 2; f++)
             {
@@ -1018,7 +1150,103 @@ namespace GolfArcade.Hub
         /// After a teleport (door, quick travel) the toes jumped: forget their last positions.
         /// Jump straight to the seated pose (a respawn on a bench).
         public void SnapSeat() { SeatWeight = Seated ? 1 : 0; }
-        public void ResetFootTracking() { lastToe[0] = lastToe[1] = Vector3.zero; pinned[0] = pinned[1] = false; var lp = transform.localPosition; transform.localPosition = new Vector3(0, lp.y, 0); }
+        public void ResetFootTracking() { lastToe[0] = lastToe[1] = Vector3.zero; pinned[0] = pinned[1] = false; var lp = transform.localPosition; transform.localPosition = new Vector3(0, lp.y, 0); bodyOff = 0; prevOwnerYaw = float.NaN; }
+
+        // ---- OG MOVES: the legs' extra sources (hold, side-steps, start / stop / turn one-shots), set after the idle / walk / jog weights
+        void OgLayer(float dt, float speed, float legs, float sum)
+        {
+            clock += dt;
+            bool free = TransitionsOn && playing == null && SeatWeight < .01f && !Seated && hugW < .5f && Mathf.Abs(Sideways) < .1f;
+            if (speed > 2f) fastAt = clock;
+            if (transName == null && free && JogIntent)
+            {
+                if (prevSpeed < .12f && speed >= .12f && wIdle / sum > .6f) StartTrans("start");
+                else if (stopProf != null && RemainingHint >= 0 && RemainingHint <= StopTravel + speed * dt && (wRun + wWalk) / sum > .5f && clock - fastAt < 1.5f) StartTrans("stop");
+            }
+            prevSpeed = speed;
+            if (transName != null)
+            {
+                transT += dt;
+                bool abort = playing != null || Seated || (transName == "start" && !JogIntent) || (transName == "stop" && speed > 2.2f) || (IsTurn(transName) && speed > .3f);
+                if (transT >= transLen || abort) EndTrans(abort);
+            }
+            transW = transName != null ? Mathf.MoveTowards(transW, 1, dt / .08f) : Mathf.MoveTowards(transW, 0, dt / .12f);
+            if (trans.IsValid()) trans.SetTime(Mathf.Min((float)transT, transLen));
+            float body = legs * (1 - transW);
+            float iw = body * wIdle / sum, ww = body * wWalk / sum, rw = body * wRun / sum;
+            // side-steps take the moving share while the owner moves the hero sideways
+            if (Mathf.Abs(Sideways) > .1f) sideSign = Mathf.Sign(Sideways);
+            sideW = Mathf.MoveTowards(sideW, Mathf.Abs(Sideways) > .1f && sideL.IsValid() ? 1 : 0, dt / .12f);
+            float sw = (ww + rw) * sideW; ww *= 1 - sideW; rw *= 1 - sideW;
+            // the ball hug: the stand and the jog with the ball held to the chest
+            hugW = Mathf.MoveTowards(hugW, HoldBall && hugIdle.IsValid() ? 1 : 0, dt / (HoldBall ? .35f : .5f));   // (the hug turns the wrists a long way: over a third of a second it stays under 30 deg a frame)
+            float hi = iw * hugW, hr = (ww + rw + sw) * hugW; iw *= 1 - hugW; ww *= 1 - hugW; rw *= 1 - hugW; sw *= 1 - hugW;
+            hugT = (hugT + dt) % hugLen; hugRunT = (hugRunT + dt * Mathf.Clamp(speed / runClipSpeed, .2f, 1.45f)) % hugRunLen;   // (its own clock: braking with the ball slows the cadence instead of skating)
+            sideT = (sideT + dt * Mathf.Clamp(speed / sideSpeed, .5f, 1.8f)) % sideLen;
+            if (idle.IsValid()) mixer.SetInputWeight((int)Slot.Idle, iw);
+            if (walk.IsValid()) mixer.SetInputWeight((int)Slot.Walk, ww);
+            if (run.IsValid()) mixer.SetInputWeight((int)Slot.Run, rw);
+            if (hugIdle.IsValid()) { hugIdle.SetTime(hugT); mixer.SetInputWeight((int)Slot.HugIdle, hi); }
+            if (hugRun.IsValid()) { hugRun.SetTime(hugRunT); mixer.SetInputWeight((int)Slot.HugRun, hr); }
+            if (sideL.IsValid()) { sideL.SetTime(sideT); mixer.SetInputWeight((int)Slot.SideL, sideSign < 0 ? sw : 0); }
+            if (sideR.IsValid()) { sideR.SetTime(sideT); mixer.SetInputWeight((int)Slot.SideR, sideSign < 0 ? 0 : sw); }
+            if (trans.IsValid()) mixer.SetInputWeight((int)Slot.Trans, legs * transW);
+        }
+        static bool IsTurn(string n) => n == "turn_l" || n == "turn_r";
+        void StartTrans(string name)
+        {
+            var c = og?.Clip(name); if (!c) return;
+            if (trans.IsValid()) { graph.Disconnect(mixer, (int)Slot.Trans); trans.Destroy(); }
+            trans = AnimationClipPlayable.Create(graph, c); trans.SetApplyFootIK(false); trans.SetSpeed(0);
+            graph.Connect(trans, 0, mixer, (int)Slot.Trans);
+            transName = name; transT = 0; transLen = Mathf.Max(.05f, c.length); transYaw = og.Yaw(name);
+            if (IsTurn(name)) TurnsPlayed++;
+        }
+        void EndTrans(bool abort)
+        {
+            if (!abort && IsTurn(transName))
+            {
+                // the step-turn ends facing about 90 degrees round: the body takes the turn the legs actually show (hips line measured on the
+                // last pose against the idle's own, not the json's nominal 90: that left a 37-degree jump) and the stand goes on from there
+                float turned = LegsYaw() - idleLegsYaw;
+                bodyOff += Mathf.Abs(turned) > 20f && Mathf.Abs(turned) < 160f ? turned : -transYaw; transW = 0; idleT = 0;
+                ApplyBodyYaw();
+            }
+            if (!abort && transName == "start") runT = og.ExitPhase("start") * runLen;
+            transName = null;
+        }
+        // ---- OG MOVES step-turns: standing, the body keeps its feet planted while the owner's facing turns (the body lags it); past 50 degrees
+        // it takes a 90-degree step-turn toward it. Moving, the lag drains away within a stride. bodyOff = body yaw - owner yaw (Unity degrees).
+        float bodyOff, prevOwnerYaw = float.NaN; Quaternion ownerLocal = Quaternion.identity, lastApplied; bool ownerKnown;
+        void TurnLayer(float dt, float speed)
+        {
+            var cur = transform.localRotation;
+            if (!ownerKnown || Quaternion.Angle(cur, lastApplied) > .01f) ownerLocal = cur;   // the owner set the facing this frame (HubPlayer) or never touches it (bowling turns the parent)
+            ownerKnown = true;
+            float ownerYaw = (transform.parent ? transform.parent.rotation * ownerLocal : ownerLocal).eulerAngles.y;
+            bool standing = speed < .15f && playing == null && SeatWeight < .01f && !Seated;
+            float d = float.IsNaN(prevOwnerYaw) ? 0 : Mathf.DeltaAngle(prevOwnerYaw, ownerYaw); prevOwnerYaw = ownerYaw;
+            if (Mathf.Abs(d) > 45f || !TransitionsOn) { bodyOff = 0; d = 0; }   // a snap / teleport: no lag
+            if (standing || IsTurn(transName)) bodyOff -= d;
+            if (!standing && !IsTurn(transName)) bodyOff = Mathf.Lerp(bodyOff, 0, 1 - Mathf.Exp(-dt / (playing != null ? .1f : .15f)));
+            else if (transName == null)
+            {
+                if (bodyOff < -50f) StartTrans("turn_r");
+                else if (bodyOff > 50f) StartTrans("turn_l");
+                else if (Mathf.Abs(bodyOff) > 6f) bodyOff = Mathf.MoveTowards(bodyOff, 0, 30f * dt);   // a small remainder: settle on the spot
+            }
+            ApplyBodyYaw();
+        }
+        float idleLegsYaw;
+        /// The way the legs face (the hips line, flattened) against the model's forward, degrees (+ = to the right).
+        float LegsYaw()
+        {
+            var l = look.Bone(HumanBodyBones.LeftUpperLeg); var r = look.Bone(HumanBodyBones.RightUpperLeg); if (!l || !r) return 0;
+            var f = Vector3.Cross(r.position - l.position, Vector3.up); f.y = 0; if (f.sqrMagnitude < 1e-8f) return 0;
+            var m = transform.forward; m.y = 0;
+            return Vector3.SignedAngle(m, f, Vector3.up);
+        }
+        void ApplyBodyYaw() { lastApplied = transform.localRotation = Quaternion.AngleAxis(bodyOff, Vector3.up) * ownerLocal; }
 
         void OnDestroy() { if (graph.IsValid()) graph.Destroy(); }
     }

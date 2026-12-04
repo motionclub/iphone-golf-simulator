@@ -166,8 +166,8 @@ final class OnboardingFlow {
         case .goPlay where screen == "home", .how where screen == "home":
             return Coach(id: "goPlay", kicker: "", title: "Learn to play", body: "\(choose) on PLAY to start a short tutorial.", target: "play", action: "press")
         case .goPlay, .customize, .how, .welcome:
-            // the intro waits on the Plaza: from the Locker or the Clubhouse, back there first
-            return screen == "locker" || screen == "clubhouse"
+            // the intro waits on the Plaza: from the Locker or the Shop, back there first
+            return screen == "locker" || screen == "shop"
                 ? Coach(id: "home-\(step.key)", kicker: "", title: "Back to the Plaza", body: "", target: "tab-home", action: "press") : nil
         case .tutorial:
             // the Tutorial was put off ("Not now" / "Later"): each sport asks for its lesson, or a skip, when picked

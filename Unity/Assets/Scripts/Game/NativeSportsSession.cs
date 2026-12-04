@@ -24,13 +24,15 @@ namespace GolfArcade.Game
             public string mode,opponent,opponentName,round; public int ultimate;
             // The match format (sets to win, games per set) and the coach's changeover lines, "|"-separated.
             public int sets=1,games=3; public string coach;
+            // 12-02 DOUBLES: two a side (you and a CPU partner against two CPUs; offline only), and the partners' looks (TennisRoster keys, "" = default).
+            public bool doubles; public string partner, rivalPartner;
             // The player's kit colours (hex, "" = the kit's own), coaching tips, TV edge margin.
             public int hairStyle=1,hairColor=1,faceShape,heightChoice=2,buildChoice=2,haircut=-1;
             public float bodySize=-1;
             public string tennisCamera; public string shirt,shorts,accent,racket,skinHex,hairHex; public bool tips=true; public float overscan;
             public string clubSkin, ballSkin, accessorySkin;
             public string racketSkin, bowlingBallSkin;   // CANDY CANE 11-30: the tennis racket / bowling ball skins (PartyCosmetics), "standard" = none
-            public string hat;    // 11-25 LOCKER: "" = the kit's own cap, "tennis_cap" | "golf_cap", "none"
+            public string hat;    // 11-25 LOCKER, 12-02: the locker's HAT pick, "tennis_visor" or "none" ("" = none; old "tennis_cap" / "golf_cap" saves map in HeroAccessories.ResolveHat); the menu hero and the tennis match hero wear it
             public string face;   // COSMETICS 11-29: the locker's face pick, "cigar" | "" / "none" = nothing
             public string back;   // MENU HERO: the locker's back pick (HeroAccessories golf_bag | racket_back; "" = the bag)
             // The tennis court: "" / "resort", "skyscraper" or "volcano"; and a court colour (hex, "" = the venue's own).
@@ -190,6 +192,7 @@ namespace GolfArcade.Game
             if (Time.realtimeSinceStartup - lastLowMemory < 10) return;
             lastLowMemory = Time.realtimeSinceStartup;
             Debug.Log("[NativeSportsSession] low memory: unloading unused assets");
+            GolfArcade.Tennis.HeroMeshCache.Purge();   // 12-02: hero meshes nothing draws any more
             Resources.UnloadUnusedAssets(); System.GC.Collect();
         }
         void AimLanding(bool player, bool legal, Vector3 at, bool serve) {
@@ -381,9 +384,10 @@ namespace GolfArcade.Game
                   if(!string.IsNullOrEmpty(m.skinHex)) look.SkinTint=HeroKit.Hex(m.skinHex);
                   if(!string.IsNullOrEmpty(m.hairHex)) look.HairTint=HeroKit.Hex(m.hairHex);
                   look.BodySize=Mathf.Clamp01(m.bodySize<0?m.buildChoice/4f:m.bodySize);
-                  look.AccessoryFinish=m.accessorySkin; look.RacketSkin=PartyCosmetics.RacketSkin; tennis.SetPlayerLook(look); }   // kept and re-applied on every rebuild
+                  look.AccessoryFinish=m.accessorySkin; look.RacketSkin=PartyCosmetics.RacketSkin; look.Hat=m.hat; tennis.SetPlayerLook(look); }   // kept and re-applied on every rebuild
                 var mode=m.mode=="campaign" ? TennisGame.Mode.Campaign : m.mode=="training" ? TennisGame.Mode.Training : m.mode=="lesson" ? TennisGame.Mode.Tutorial
                     : TennisGame.Mode.Exhibition;
+                tennis.SetDoubles(m.doubles && mode==TennisGame.Mode.Exhibition, m.partner, m.rivalPartner);
                 tennis.ConfigureMatch(mode,m.opponent,m.opponentName,m.round,m.sets,m.games,
                     string.IsNullOrEmpty(m.coach) ? null : m.coach.Split('|')); }
             // the in-game setup holds the court while the phone scans and times the TV: online too, as in solo (2026-10-28); the phone
@@ -414,6 +418,8 @@ namespace GolfArcade.Game
             // weather's shader variant (it switches on mid-round: its first frame compiled a dozen world shaders).
             if(golf) GameVoice.Preload();
             if(GolfArcade.Majestic.MajesticWeather.Current) RenderWarmup.Keyword(gameplayCamera,"MAJESTIC_WEATHER_ON");
+            // 12-02: every world shader the hole uses, compiled under the cover (it cost 2.4 s, then 1.7 s mid-hole, on the Magma Open)
+            if(golf) golf.WarmShaders();
             SetPaused(true);
             yield return behindPlaza ? HandOff(m) : Present(m.external,"ready");
             loading=false;

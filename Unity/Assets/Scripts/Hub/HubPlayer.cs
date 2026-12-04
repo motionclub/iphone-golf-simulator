@@ -42,7 +42,7 @@ namespace GolfArcade.Hub
             go.transform.localPosition = Vector3.zero; go.transform.localRotation = Quaternion.Euler(0, yaw, 0);
             HubWorld.SetLayer(go.transform);
             look = go.GetComponent<MatchHeroLook>();
-            if (look) HeroAccessories.For(look).SetCarry(backItem != "none", backItem == "none" ? null : backItem);   // ACCESSORIES: the golf bag, the racket or nothing on the back
+            if (look) ApplyCarry();   // ACCESSORIES: the golf bag, the racket or nothing on the back
             if (look) ApplyHat();
             if (look) ApplyFace();
             // the menu hero stands empty-handed: the racket stays in the bag until a match
@@ -55,17 +55,21 @@ namespace GolfArcade.Hub
         public void SetBackCarry(string item)
         {
             backItem = item == "none" ? "none" : System.Array.IndexOf(HeroAccessories.BackCarryItems, item) >= 0 ? item : "golf_bag";
-            if (look) HeroAccessories.For(look).SetCarry(backItem != "none", backItem == "none" ? null : backItem);
+            if (look) ApplyCarry();
         }
-        /// 11-25 LOCKER: the hat, "" = the kit's own cap, "tennis_cap" | "golf_cap", "none" = bare-headed.
+        /// MENU POSES 12-04: the sport pose holds the equipment in the hands, so the back carry is hidden meanwhile (the locker's pick is kept).
+        bool carryHidden;
+        public void HideCarry(bool hide) { if (carryHidden == hide) return; carryHidden = hide; if (look) ApplyCarry(); }
+        void ApplyCarry() { bool on = backItem != "none" && !carryHidden; HeroAccessories.For(look).SetCarry(on, on ? backItem : null); }
+        /// 11-25 LOCKER: the hat. 12-02: "tennis_visor" = the visor whatever the kit; "" / "none" = bare-headed (old saves: "tennis_cap" = the
+        /// visor, "golf_cap" = none).
         string hatItem = "";
         public void SetHat(string item) { hatItem = item ?? ""; if (look) ApplyHat(); }
         void ApplyHat()
         {
             var acc = HeroAccessories.For(look);
-            if (hatItem == "none") acc.Unequip(AccessorySlot.Headwear);
-            else if (hatItem == "tennis_cap" || hatItem == "golf_cap") acc.Equip(hatItem);
-            else acc.Equip(look.golfKit ? "golf_cap" : "tennis_cap");
+            var item = HeroAccessories.ResolveHat(look, hatItem);
+            if (item == null || !acc.Equip(AccessorySlot.Headwear, item)) acc.Unequip(AccessorySlot.Headwear);
         }
         /// COSMETICS 11-29: the face item, HeroAccessories.FaceItems ("cigar") or "" / "none" = nothing.
         string faceItem = "";
@@ -100,5 +104,14 @@ namespace GolfArcade.Hub
         }
 
         public bool PlayEmote(string clip) => hero && hero.Play(clip);
+        /// MENU POSES 12-04: the sport whose kit the hero wears (tennis | golf | bowling).
+        public string KitSport => kitSport;
+        /// MENU POSES 12-04: build the hero again now (tests: another Hero1130Body.ForceId, or the other sex).
+        public void Rebuild(bool female) { if (hero) { Destroy(hero.gameObject); hero = null; } look = null; SetHero(female); }
+        /// MENU POSES 12-04: turn to face `facingYaw` (a friend's line-up slot) without moving.
+        public void Face(float facingYaw) { yaw = facingYaw; }
+        /// MENU POSES 12-04: the look last put on this hero (skin + kit hexes), so a figure built in its place (the golfer) wears it too.
+        public Color SkinTone = new Color(0, 0, 0, 0); public string ShirtHex, ShortsHex, ShoesHex;
+        public void RememberLook(Color skin, string shirt, string shorts, string shoes) { SkinTone = skin; ShirtHex = shirt; ShortsHex = shorts; ShoesHex = shoes; }
     }
 }

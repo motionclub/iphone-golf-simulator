@@ -1104,8 +1104,10 @@ namespace GolfArcade.Game
             if (holeView) DestroyImmediate(holeView.gameObject);
             var build = HoleView.BuildSteps(hole, transform, built => holeView = built);
             while (build.MoveNext()) yield return build.Current * 0.85f;
-            // (the Daily Hole in One plays from the day's spawn, a chip, ~100 yd then 150–175 yd out, picked once the built hole's ground and trees are known)
-            ballAt = HoleInOne ? DailyHoleInOne.StartFor(HoleInOneDay, index, hole, HoleView.GroundNameAt) : hole.Tee;
+            // (the Daily Hole in One plays from the day's random spawn, 100–175 yd out, picked once the built hole's ground, trees and
+            // colliders are known, with the camera's view of the flag and the ball's flight clear of them)
+            if (HoleInOne) Physics.SyncTransforms();
+            ballAt = HoleInOne ? DailyHoleInOne.StartFor(HoleInOneDay, index, hole, HoleView.GroundNameAt, DailyLinesClear) : hole.Tee;
             // (the opening's address beat frames the camera from `heading` while the golfer stands on the tee line: a heading left
             // over from the last hole's final stroke turned the shot sideways to the golfer until the aim began)
             heading = HoleInOne ? ballAt.HeadingTo(hole.Pin) : hole.Tee.HeadingTo(hole.RecommendedTarget(hole.Tee)); aimedByPlayer = false;
@@ -1114,6 +1116,7 @@ namespace GolfArcade.Game
             // everyone on a hole gets its wind, from the round's seed (the same on every phone online)
             Wind = Match != null ? Match.WindFor(index) : Wind.Random(rng);
             Wind = events.WindFor(index, Wind, weather);   // a gusty day, a storm, a hurricane round
+            if (HoleInOne) Wind = DailyHoleInOne.Calmer(Wind);   // the daily challenge's gentler wind, whatever the weather (12-04)
             StartHoleEvents(index);
             holeView.ShowFlag(true);
             if (!Wind.IsCalm) holeView.SetFlagWind(Wind.DirectionDegrees);
@@ -1189,7 +1192,7 @@ namespace GolfArcade.Game
             // GOLF ADDRESS 12-01: after the cut the golfer stands at address at the new ball from the first frame (the last shot's finish no
             // longer crosses over into the stance there, its shoes shuffling and its hands jumping on the grip)
             if (cut) golfer.Snap();
-            effects.ClearTracer();
+            effects.ClearTracer(); FrostbiteClear();
             rig.RestoreFov();
             hud.FlightMode(false); hud.HideShotStats(); hud.SetBallTag(null, default, null); flightHud = false;
             hud.Map.Trace.Clear(); hud.Map.Changed();
@@ -1483,7 +1486,7 @@ namespace GolfArcade.Game
             if (!signaturePlaying && !overviewPlaying) return;
             rig.RestoreFov(); signaturePlaying = overviewPlaying = false;
             cinematic?.Show(false);
-            effects.ClearTracer();
+            effects.ClearTracer(); FrostbiteClear();
             ball.gameObject.SetActive(true); PlaceBall(ballAt, 0);
         }
 
@@ -2276,7 +2279,7 @@ namespace GolfArcade.Game
                     if (resultWorldBeat && stateTime >= .3f) FrameResult();
                     // the same wait in a multiplayer round: the phone that swung moves play on when it is over (NetworkResultDone)
                     float resultWait = ResultWaitSeconds;
-                    shotResultPanel?.SetCountdown(Mathf.Max(0, resultWait - stateTime), networkConfigured ? "NEXT PLAYER" : "NEXT SHOT");
+                    shotResultPanel?.SetCountdown(Mathf.Max(0, resultWait - stateTime), networkConfigured && !TogetherRound ? "NEXT PLAYER" : "NEXT SHOT");
                     if (HoleOutShowing) holeOutCard.SetCountdown(Mathf.Max(0, resultWait - stateTime), resultWait);
                     if (!resultWorldBeat) {
                         if (LastShot.IsHoled) rig.FrameShotResult(); else rig.HoldOnRest(ball.position);
@@ -2336,7 +2339,7 @@ namespace GolfArcade.Game
             if (LastShot.Lie == CourseLie.Water && flightTime >= land && y - (under + p.h) > 0.05 && driftX * driftX + driftD * driftD < 100)
             { driftX += rollVx * dt; driftD += rollVd * dt; }
             var pos = ClearOfGround(new Vector3((float)(p.x + driftX), (float)(y + 0.06), (float)(p.d + driftD)));
-            if (club != GolfClub.Putter && !trailing) { effects.BeginFlight(povShot); trailing = true; }
+            if (club != GolfClub.Putter && !trailing) { effects.BeginFlight(povShot); trailing = true; FrostbiteLaunch(); }
 
             // The landing and every bounce after it: the turf it hit puffs up and thuds.
             bool firstDown = !touchedDown && land > 0 && flightTime >= land;
@@ -2354,7 +2357,7 @@ namespace GolfArcade.Game
                     if (firstDown) Haptics.Tick();
                     if (WetLandingRules(lie)) effects.WetLanding(new Vector3(pos.x, (float)under, pos.z));
                 }
-                if (firstDown) { touchedDown = true; effects.Land(); sounds.EndFlight(); }
+                if (firstDown) { touchedDown = true; effects.Land(); sounds.EndFlight(); FrostbiteLand(new Vector3(pos.x, (float)under, pos.z)); }
                 Bounces++;
             }
             // what it hit on the way: leaves out of a crown, chips off a trunk or a rock, and the sound

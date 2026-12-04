@@ -151,7 +151,7 @@ struct IslandLadderScreen: View {
                 VStack(alignment: .leading, spacing: 18) {
                     IslandSelector(label: "Opponent", value: TennisCampaign.draw[menu.quickOpponent].name, focused: menu.isFocused("quickOpponent"), compact: compact) { _ = menu.adjust("quickOpponent", by: $0) }
                     IslandSelector(label: "Difficulty", value: TennisMenu.trainingLevels[menu.quickDifficulty].name, focused: menu.isFocused("quickDifficulty"), compact: compact) { _ = menu.adjust("quickDifficulty", by: $0) }
-                    IslandSelector(label: "Match length", value: ["3 games", "1 set", "Best of 3"][menu.quickLength], focused: menu.isFocused("quickLength"), compact: compact) { _ = menu.adjust("quickLength", by: $0) }
+                    IslandSelector(label: "Match length", value: TennisMenu.matchLength(menu.quickLength).title, focused: menu.isFocused("quickLength"), compact: compact) { _ = menu.adjust("quickLength", by: $0) }
                     IslandAction(title: "Start Match", focused: menu.isFocused("quickStart"), primary: true, compact: compact) { menu.tap("quickStart") }.padding(.top, 20)
                     if !menu.notice.isEmpty { IslandMenuNotice(menu: menu, compact: compact) }
                     Spacer(minLength: 12)

@@ -27,9 +27,9 @@ struct Player: Codable, Identifiable, Equatable, Sendable {
     /// MENU HERO: what the hero carries on the back in the menus and the plaza (the locker's "On your back" pick). Optional like the fields above.
     var backCarryValue: String?
     var backCarry: BackCarry { get { backCarryValue.flatMap(BackCarry.init(rawValue:)) ?? .bag } set { backCarryValue = newValue.rawValue } }
-    /// 11-25 LOCKER: the hat (the kit's own cap, a chosen cap, or none). Optional like the fields above.
+    /// 11-25 LOCKER: the hat (12-02: the sport default, the tennis visor, or none). Optional like the fields above; old cap saves map in HatChoice(saved:).
     var hatValue: String?
-    var hat: HatChoice { get { hatValue.flatMap(HatChoice.init(rawValue:)) ?? .sport } set { hatValue = newValue.rawValue } }
+    var hat: HatChoice { get { hatValue.flatMap(HatChoice.init(saved:)) ?? .bare } set { hatValue = newValue.rawValue } }
     /// COSMETICS 11-29: what the hero has in the mouth (the lit cigar, or nothing). Optional like the fields above.
     var faceValue: String?
     var face: FaceChoice { get { faceValue.flatMap(FaceChoice.init(rawValue:)) ?? .nothing } set { faceValue = newValue == .nothing ? nil : newValue.rawValue } }
@@ -79,14 +79,24 @@ enum BackCarry: String, CaseIterable, Codable, Sendable {
     var title: String { switch self { case .bag: "Golf bag"; case .racket: "Racket"; case .nothing: "None" } }
 }
 
-/// 11-25 (Adnan: "need to be able to customize hat as well, or remove the hat"): the kit's own cap (tennis cap with tennis and bowling
-/// kit, golf cap with golf), either cap whatever the kit, or bare-headed.
+/// 11-25 (Adnan: "need to be able to customize hat as well, or remove the hat"); 12-02 TENNIS VISOR (Adnan: "get rid of the golf hats or
+/// bowling hats"): the tennis and golf caps are gone. 12-02 later (Adnan: the visor by default "was just for a build i was running, set it
+/// to be equippable like it should be in the locker"): nobody wears a hat until they pick the visor in the locker's HAT section.
 enum HatChoice: String, CaseIterable, Codable, Sendable {
-    case sport, tennis, golf
     case bare = "none"
-    /// The HeroAccessories item id on the Unity side ("" = the kit's own, "none" = no hat).
-    var accessoryID: String { switch self { case .sport: ""; case .tennis: "tennis_cap"; case .golf: "golf_cap"; case .bare: "none" } }
-    var title: String { switch self { case .sport: "Sport cap"; case .tennis: "Tennis cap"; case .golf: "Golf cap"; case .bare: "No hat" } }
+    case visor
+    /// A saved pick, old ones included: "tennis" (the old tennis cap) is the visor; "sport" (the old sport default) and "golf" (the old golf
+    /// cap) are no hat.
+    init?(saved: String) {
+        switch saved {
+        case "tennis", "tennis_visor": self = .visor
+        case "sport", "golf": self = .bare
+        default: self.init(rawValue: saved)
+        }
+    }
+    /// The HeroAccessories item id on the Unity side ("none" = no hat).
+    var accessoryID: String { switch self { case .visor: "tennis_visor"; case .bare: "none" } }
+    var title: String { switch self { case .visor: "Tennis visor"; case .bare: "No hat" } }
 }
 
 /// COSMETICS 11-29 (Adnan: "an equippable cigar that smokes"): the face item, worn on the menu hero.

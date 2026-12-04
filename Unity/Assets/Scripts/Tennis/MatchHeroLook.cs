@@ -485,7 +485,8 @@ namespace GolfArcade.Tennis
         {
             if (m.shader != ClothShader) return m;
             string clothSides = System.Environment.GetEnvironmentVariable("VISUAL_CLOTH_TWO_SIDED");
-            bool v2 = IsKitV2(mesh);
+            var h1130 = Hero1130Body.MapsFor(mesh);   // ROUND 3: the six heroes' outfit garments carry their own construction maps
+            bool v2 = IsKitV2(mesh) || h1130.normal;
             if (tag == "Top" && !v2 && (clothSides == "1" || (golfKit && clothSides != "0")))
                 m.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
             var look = golfKit ? GolfClothFor(role) : ClothFor(role);
@@ -499,8 +500,8 @@ namespace GolfArcade.Tennis
             if (!female && tag == "Top" && role == RoleShirt) m.SetFloat("_WeaveAngle", MaleShirtWeaveAngle);
             string garment = v2 ? $"{KitSportFolder}/KitsV2/{(female ? "Female" : "Male")}/KitV2_{KitSportFolder}_{(female ? "Female" : "Male")}_{tag}"
                 : golfKit ? $"Golf/HeroDetail/Golf_{(female ? "Female" : "Male")}_{tag}" : $"Tennis/HeroDetail/Kit_{(female ? "Female" : "Male")}_{tag}";
-            var normal = Resources.Load<Texture2D>(garment + "_N");
-            var mask = Resources.Load<Texture2D>(garment + "_M");
+            var normal = h1130.normal ? h1130.normal : Resources.Load<Texture2D>(garment + "_N");
+            var mask = h1130.mask ? h1130.mask : Resources.Load<Texture2D>(garment + "_M");
             if (normal && mask)
             {
                 m.SetTexture("_NormalMap", normal); m.SetTexture("_MaskMap", mask);
@@ -565,7 +566,7 @@ namespace GolfArcade.Tennis
                         }
                         m.SetFloat("_RimStrength", .40f); m.SetFloat("_FabricDetail", .12f); m.SetFloat("_Mottle", .01f); m.SetFloat("_FibreShine", .4f); m.SetFloat("_Exposure", golfKit ? 1.0f : .92f);
                         // CLOTH JIGGLE: inertia wobble from each top's looseness map (Resources/<sport>/KitsV2/<sex>/KitV2_<sport>_<sex>_Top_J) + per-hero springs
-                        var jig = top ? Resources.Load<Texture2D>($"{sportDir}/KitsV2/{sexDir}/KitV2_{sportDir}_{sexDir}_Top_J") : null;
+                        var jig = top && !h1130.normal ? Resources.Load<Texture2D>($"{sportDir}/KitsV2/{sexDir}/KitV2_{sportDir}_{sexDir}_Top_J") : null;   // (looseness map in the classic kit's UVs)
                         if (jig && System.Environment.GetEnvironmentVariable("CLOTH_JIGGLE") != "0")
                         {
                             m.SetTexture("_JiggleMap", jig); m.SetFloat("_JigOn", 1);
@@ -596,6 +597,7 @@ namespace GolfArcade.Tennis
                 m.SetFloat("_Wrap", .26f); m.SetFloat("_RimStrength", .035f);
             }
             if (golfKit) HeroGolfSurfaceFinish.Cloth(m, tag);
+            if (h1130.normal) m.SetFloat("_FabricVersion", 3);   // the six heroes' masks: fabric id = alpha x 15 (V3 atlas ids)
             return m;
         }
 
@@ -640,7 +642,7 @@ namespace GolfArcade.Tennis
             var unwrap = new System.Collections.Generic.List<Vector2>(); src.GetUVs(1, unwrap);
             if (unwrap.Count == src.vertexCount && src.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.TexCoord1) == 2) copy.SetUVs(4, unwrap);
             copy.SetUVs(1, new System.Collections.Generic.List<Vector3>(src.vertices));
-            bindPoseMeshes[src] = copy; return copy;
+            bindPoseMeshes[src] = HeroMeshCache.Track(copy, src); return copy;
         }
 
         /// CHARACTER QUALITY 10-24: the baked skin set (Resources/Tennis/SkinMaps/<Sex>_skin_pigment / _mask) on a body that carries the
@@ -723,10 +725,17 @@ namespace GolfArcade.Tennis
                 if (gameShaders && role != null)
                 {
                     // tag "H1130_*": no classic detail maps (they are cut for the classic garment UVs)
-                    m = ClothSurface(OnShader(m, ClothShader, role + " (hero)"), role, "H1130_" + part, r.sharedMesh, 0, r.transform.lossyScale.x);
+                    // ROUND 3: outfit garments with their own construction maps take the shirt / bottom finish (FN7) like the classic kit
+                    string ctag = Hero1130Body.MapsFor(r.sharedMesh).normal && (part == "Top" || part == "Bottom") ? part : "H1130_" + part;
+                    m = ClothSurface(OnShader(m, ClothShader, role + " (hero)"), role, ctag, r.sharedMesh, 0, r.transform.lossyScale.x);
                     if (StarterColour(role, out var starter)) { if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", starter); if (m.HasProperty("_Color")) m.SetColor("_Color", starter); }
+                    // ROUND 3: the outfit's trim (collar / cuffs / armholes) starts on the starter shade, not black; SetKit derives it from the pick
+                    if (ctag == part && kitSport != "Bowling" && m.HasProperty("_TrimColor")) m.SetColor("_TrimColor", KitTint(StarterTrim(role)));
                     r.sharedMaterial = m;
                 }
+                // SPORT OUTFITS 12-02: the sport Top/Bottom are single cloth sheets (no inner shell): both sides drawn, so a sleeve, collar or
+                // skirt opening shows cloth, not the hidden skin under it (the material is this hero's own copy, Hero1130Body.Apply)
+                if (Hero1130Body.Worn(this) != null && (part == "Top" || part == "Bottom") && m.HasProperty("_Cull")) m.SetFloat("_Cull", 0);
                 owned.Add(m);
                 if (role == null || role == RoleSock) continue;   // socks keep their starter colour (SetKit has no sock pick)
                 if (!kitMaterials.TryGetValue(role, out var list)) kitMaterials[role] = list = new System.Collections.Generic.List<Material>();

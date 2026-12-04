@@ -409,7 +409,7 @@ final class ClubHub {
         let c = context()
         let state: HubPresenceState = c.background ? .away : doNotDisturb ? .dnd : c.inMatch ? .match : room.inLobby ? .lobby : .plaza
         var lobby: HubLobbyInfo?
-        if let party, room.inLobby, room.isHost { lobby = HubLobbyInfo(code: party.code, sport: room.sport, size: room.partySize, capacity: 4, open: !c.inMatch && !c.background && !doNotDisturb && room.partySize < 4, group: party.group) }
+        if let party, room.inLobby, room.isHost { lobby = HubLobbyInfo(code: party.code, sport: room.sport, size: room.partySize, capacity: PartyLimits.maxPlayers, open: !c.inMatch && !c.background && !doNotDisturb && room.partySize < PartyLimits.maxPlayers, group: party.group) }
         return HubPresence(state: state, lobby: lobby, invisible: invisible)
     }
 

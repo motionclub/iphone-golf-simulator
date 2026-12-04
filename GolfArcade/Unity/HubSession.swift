@@ -76,7 +76,7 @@ final class HubSession {
 
     // MARK: the pointer menu (PLAN_PointerMenu.md): the phone points at the TV
 
-    /// The TV's screen: home, sport, modes:tennis, modes:golf, locker, clubhouse, loading.
+    /// The TV's screen: home, sport, modes:tennis, modes:golf, locker, shop, loading.
     private(set) var menuScreen = "home"
     /// The mode the TV's match setup is open for (MenuSetup), nil before the first.
     private(set) var menuSetupMode: String?
@@ -273,6 +273,12 @@ final class HubSession {
             if session.haptics { UISelectionFeedbackGenerator().selectionChanged() }
             LockerTV.set(f[0], f[1])
             if let json = LockerTV.json(sport: lockerTVSport, section: lockerTVSection) { menuCommand("menuLockerState", mode: json) }
+        // the TV's ITEM SHOP (12-03): describe it, and CLAIM (free) puts an item on this phone's locker shelves
+        case "menuShop":
+            if let json = ItemShop.json() { menuCommand("menuShopState", mode: json) }
+        case "menuShopClaim":
+            if ItemShop.claim(message), session.haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            if let json = ItemShop.json() { menuCommand("menuShopState", mode: json) }
         case "menuStart": if session.haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         // the TV's match setup (MenuSetup): describe the screen, apply a change, start
         case "menuSetup":
@@ -774,7 +780,7 @@ final class HubSession {
                 self.searching = false; self.notice = Self.friendJoiningMessage; return
             }
             if self.partyService.isParty { ClubHub.shared.leaveParty() } else if self.partyService.lobby != nil { self.partyService.leave() }
-            do { try await self.partyService.quickMatch(sport, golfPlayers: 2) }
+            do { try await self.partyService.quickMatch(sport) }
             catch is CancellationError {}
             catch {
                 guard self.searching, self.onlineBench == sport else { return }
@@ -845,7 +851,10 @@ final class HubSession {
     private func lookFields(_ p: Player) -> [String: Any] {
         ["female": p.standardFemale, "skin": p.standardSkin, "skinHex": p.skinHex,
          "shirt": p.outfitHex("shirt") ?? "", "shorts": p.outfitHex("shorts") ?? "", "accent": p.outfitHex("accent") ?? "", "racket": p.outfitHex("racket") ?? "",
-         "back": p.backCarry.accessoryID, "hat": p.hat.accessoryID, "face": p.face.accessoryID, "accessorySkin": p.equipped(.accessory, sport: .tennis).id]   // MENU HERO: the locker's back pick (HeroAccessories golf_bag | racket_back)
+         "back": p.backCarry.accessoryID, "hat": p.hat.accessoryID, "face": p.face.accessoryID, "accessorySkin": p.equipped(.accessory, sport: .tennis).id,
+         // LOCKER 12-04: the equipment the menu hero holds on the locker's EQUIPMENT page
+         "clubSkin": p.equipped(.club, sport: .golf).id, "ballSkin": p.equipped(.ball, sport: .golf).id,
+         "racketSkin": p.equipped(.racket, sport: .tennis).id, "bowlingBallSkin": p.equipped(.ball, sport: .bowling).id]   // MENU HERO: the locker's back pick (HeroAccessories golf_bag | racket_back)
     }
 
     private func sendStart() {
@@ -1085,6 +1094,17 @@ final class HubSession {
     // nearbyTick.
 
     static let nearbyBay = "bay-tennis-nearby"
+    /// 12-03: nearby tennis as doubles (you each swing for whichever of your team is up), remembered between launches. Put on the
+    /// hosted game as it is hosted and whenever it changes; a friend on an older build plays singles (MultiplayerLobby.playsDoubles).
+    var nearbyDoubles: Bool = UserDefaults.standard.bool(forKey: "tennis.nearbyDoubles") {
+        didSet { UserDefaults.standard.set(nearbyDoubles, forKey: "tennis.nearbyDoubles") }
+    }
+    func setNearbyDoubles(_ on: Bool) { nearbyDoubles = on; applyNearbyDoubles() }
+    /// The pick on the hosted nearby tennis game (only while it is this phone's, in the lobby, and tennis).
+    func applyNearbyDoubles() {
+        guard nearbyHosting, let lobby = partyService.lobby, lobby.sport == .tennis, (lobby.doubles == true) != nearbyDoubles else { return }
+        try? partyService.setTennisDoubles(nearbyDoubles)
+    }
     /// Hosting a nearby tennis game from the menu (Bonjour, peer-to-peer Wi-Fi: no shared network needed). It starts by itself as
     /// soon as a friend's phone has joined.
     private(set) var nearbyHosting = false
@@ -1121,7 +1141,7 @@ final class HubSession {
         guard !session.active, ClubHub.shared.canJoinNow, nearbyJoining == nil, !nearbyHosting, partyService.lobby == nil else { return nil }
         return partyService.discoveredLobbies.first {
             guard $0.open, !nearbyDismissed.contains($0.id), let sport = MultiplayerSport(rawValue: $0.sport) else { return false }
-            return $0.players < (sport == .tennis && !$0.screen ? 2 : 4)
+            return $0.players < (sport == .tennis && !$0.screen ? $0.room ?? 2 : PartyLimits.maxPlayers)   // (12-03: four in doubles)
         }
     }
 
@@ -1145,7 +1165,7 @@ final class HubSession {
         nearbyHosting = false; castHosting = sport
         if partyService.isParty { ClubHub.shared.leaveParty() } else if partyService.lobby != nil { partyService.leave() }
         nearbyIdentity()
-        do { try nearbyHost(self); nearbyHosting = true; notice = "" }
+        do { try nearbyHost(self); nearbyHosting = true; notice = ""; applyNearbyDoubles() }
         catch { notice = error.localizedDescription; castHosting = nil }
         SportsDiagnostics.write("cast screen \(sport.rawValue): hosting=\(nearbyHosting)\(notice.isEmpty ? "" : " (\(notice))")")
     }
@@ -1173,14 +1193,14 @@ final class HubSession {
         endNearbyBrowse(); stopLocalPlay()
         if nearbyHosting, partyService.lobby != nil { return }   // (already hosting; a hosted game that went is hosted again)
         if ownsNearbyGroup {   // (12-01: the group from the last game plays tennis next)
-            do { try partyService.adoptNearbyGroup(for: .tennis); nearbyHosting = true; notice = "" } catch { notice = error.localizedDescription }
+            do { try partyService.adoptNearbyGroup(for: .tennis); nearbyHosting = true; notice = ""; applyNearbyDoubles() } catch { notice = error.localizedDescription }
             return
         }
         nearbyHosting = false
         // a party of one waiting on an invite, or a stale lobby, gives way to the nearby game
         if partyService.isParty { ClubHub.shared.leaveParty() } else if partyService.lobby != nil { partyService.leave() }
         nearbyIdentity()
-        do { try nearbyHost(self); nearbyHosting = true; notice = "" }
+        do { try nearbyHost(self); nearbyHosting = true; notice = ""; applyNearbyDoubles() }
         catch { notice = error.localizedDescription }
         SportsDiagnostics.write("nearby bench: hosting=\(nearbyHosting)\(notice.isEmpty ? "" : " (\(notice))")")
     }
@@ -1295,6 +1315,7 @@ final class HubSession {
         relookTick(now)
         if nearbyLookingSince != nil { nearbyLookTick(dt); return }
         if station == Self.nearbyBay, nearbyHosting, partyService.localNetworkDenied, permissions.request == nil { nearbyRefused() }
+        if station == Self.nearbyBay { applyNearbyDoubles() }   // (the hosted game can arrive a moment after hosting starts)
         let want = wantsNearbyBrowse
         if want != nearbyBrowsing { nearbyBrowsing = want; nearbyBrowse(self, want) }
         if let joining = nearbyJoining {
@@ -1635,7 +1656,7 @@ final class HubSession {
         // 11-26 (casual-player run): looking before hosting. A friend's game of this sport nearby is joined; after a moment with none,
         // this phone hosts. So two friends who both pick LOCAL PLAY end up in one game, not two.
         if let until = localPlayLookUntil, !nearbyHosting {
-            if let friend = partyService.discoveredLobbies.first(where: { $0.open && $0.sport == sport.rawValue && $0.players < 4 }) {
+            if let friend = partyService.discoveredLobbies.first(where: { $0.open && $0.sport == sport.rawValue && $0.players < PartyLimits.maxPlayers }) {
                 localPlayLookUntil = nil; localPlaySport = nil
                 SportsDiagnostics.write("local play \(sport.rawValue): joining \(friend.name)'s game")
                 joinNearby(friend); return
@@ -1675,7 +1696,7 @@ final class HubSession {
         // golf: more players picked than phones in, the rest take turns on this phone (guests)
         if sport == .golf {
             let seated = partyService.lobby?.participants.filter { $0.seat >= 0 }.count ?? 0
-            for _ in 0..<max(0, min(players, 4) - seated) { try? partyService.addLocalGuest() }
+            for _ in 0..<max(0, min(players, PartyLimits.maxPlayers) - seated) { try? partyService.addLocalGuest() }
         }
         try? partyService.setReady(true)
         localPlayStartAt = ProcessInfo.processInfo.systemUptime

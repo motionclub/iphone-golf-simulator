@@ -23,12 +23,22 @@ enum MenuSetup {
         set { UserDefaults.standard.set(newValue, forKey: "localPlay.everyonesPhone") }
     }
     static func phonesRow() -> Row { Row(key: "phones", label: "Play on", choices: phonesChoices, value: everyonesPhone ? 1 : 0) }
+    /// 12-04 PLAY flow: LOCAL PLAY opens straight on its setup (no players screen first), so one phone passed round picks how many here.
+    static let passCounts = [2, 3, 4]
+    static func passCountRow() -> Row { Row(key: "passCount", label: "Players", choices: passCounts.map { "\($0) players" }, value: max(0, min(passCounts.count - 1, passPlayers - 2))) }
+    /// LOCAL PLAY's rows: Play on, and (one phone) how many pass it.
+    static func localRows() -> [Row] { everyonesPhone ? [phonesRow()] : [phonesRow(), passCountRow()] }
     /// The setup's second line for LOCAL PLAY: what the phone choice means right now.
     static func localLine(_ pick: String) -> String {
         guard everyonesPhone else { return "Pass this phone round · " + pick.lowercased() }
         return HubSession.shared.localPlayNames.isEmpty ? "Friends: open Local play on your phones to join" : pick
     }
-    static let lengths = ["3 games", "1 set", "Best of 3"]
+    /// The TV's Match length row, shortest first (12-04: "Bo3 games" = first to 2 games, the online length, D's TennisMatchLength), as
+    /// TennisMenu.quickLength indices; short labels, four segments fit the row.
+    static let lengthOrder = [3, 0, 1, 2]
+    static let lengths = ["Bo3 games", "3 games", "1 set", "Bo3 sets"]
+    /// 12-02 DOUBLES: the exhibition's format (doubles: you and a CPU partner against two CPUs).
+    static let formats = ["Singles", "Doubles"]
     /// The court badges' colours (TennisVenueChoice.tint: Club.sky / violet / coral).
     static let tagHex: [TennisVenueChoice: String] = [.resort: "3FA9F5", .skyscraper: "8A4FFF", .volcano: "FF6B4A"]
 
@@ -50,14 +60,15 @@ enum MenuSetup {
             return State(mode: mode, sport: "tennis", title: "Exhibition", line2: "Pick a court", start: "START MATCH", map: session.tennisVenue, maps: tennisMaps, rows: [
                 Row(key: "opponent", label: "CPU opponent", choices: TennisCampaign.draw.map { "\($0.name) · \($0.nickname)" }, value: menu.quickOpponent),
                 Row(key: "difficulty", label: "Difficulty", choices: levels, value: menu.quickDifficulty),
-                Row(key: "length", label: "Match length", choices: lengths, value: menu.quickLength)])
+                Row(key: "length", label: "Match length", choices: lengths, value: lengthOrder.firstIndex(of: menu.quickLength) ?? 0),
+                Row(key: "format", label: "Format", choices: formats, value: menu.quickDoubles ? 1 : 0)])
         case "bay-tennis-training":
             return State(mode: mode, sport: "tennis", title: "Training", line2: "Pick a court", start: "START TRAINING", map: session.tennisVenue, maps: tennisMaps, rows: [
                 Row(key: "level", label: "Coach level", choices: levels, value: menu.trainingLevel)])
         case "bay-golf-round", "bay-golf-pass":
             let pass = mode == "bay-golf-pass"
             return State(mode: mode, sport: "golf", title: pass ? localTitle : "Golf", line2: pass ? localLine("Pick a course") : "Pick a course", start: "TEE OFF",
-                         map: session.golfCourse, maps: golfMaps, rows: (pass ? [phonesRow()] : []) + [
+                         map: session.golfCourse, maps: golfMaps, rows: (pass ? localRows() : []) + [
                 Row(key: "holes", label: "Holes", choices: holes, value: holeIndex)])
         case "bay-bowling-play":
             return State(mode: mode, sport: "bowling", title: "Bowling", line2: "Pick a lane", start: "START GAME", map: session.bowlingVenue, maps: bowlingMaps, rows: [])
@@ -65,7 +76,7 @@ enum MenuSetup {
             return State(mode: mode, sport: "bowling", title: "Exhibition", line2: "Pick a lane", start: "START GAME", map: session.bowlingVenue, maps: bowlingMaps, rows: [
                 Row(key: "opponent", label: "CPU opponent", choices: BowlingOpponent.allCases.map(\.name), value: session.bowlingOpponent.rawValue)])
         case "bay-bowling-pass":
-            return State(mode: mode, sport: "bowling", title: localTitle, line2: localLine("Pick a lane"), start: "START GAME", map: session.bowlingVenue, maps: bowlingMaps, rows: [phonesRow()])
+            return State(mode: mode, sport: "bowling", title: localTitle, line2: localLine("Pick a lane"), start: "START GAME", map: session.bowlingVenue, maps: bowlingMaps, rows: localRows())
         default: return nil
         }
     }
@@ -102,12 +113,14 @@ enum MenuSetup {
             if mode.contains("bowling") { session.bowlingOpponent = BowlingOpponent(rawValue: min(max(0, index), BowlingOpponent.allCases.count - 1)) ?? .sam }
             else { menu.quickOpponent = min(max(0, index), TennisCampaign.draw.count - 1) }
         case "difficulty": menu.quickDifficulty = min(max(0, index), TennisMenu.trainingLevels.count - 1)
-        case "length": menu.quickLength = min(max(0, index), lengths.count - 1)
+        case "length": menu.quickLength = lengthOrder[min(max(0, index), lengthOrder.count - 1)]
+        case "format": menu.quickDoubles = index == 1
         case "level":
             menu.trainingLevel = min(max(0, index), TennisMenu.trainingLevels.count - 1)
             session.tennisDifficulty = TennisMenu.trainingLevels[menu.trainingLevel].difficulty
         case "holes": session.golfHoles = SportsSession.golfRoundLengths[min(max(0, index), SportsSession.golfRoundLengths.count - 1)]
         case "players": passPlayers = min(max(2, index), 4)
+        case "passCount": passPlayers = passCounts[min(max(0, index), passCounts.count - 1)]
         case "phones": everyonesPhone = index == 1   // (HubSession.localPlayTick starts or stops hosting on its next tick)
         default: break
         }
@@ -125,7 +138,8 @@ enum MenuSetup {
             case "bay-tennis-exhibition":
                 var match = MenuLaunch(mode: .exhibition, round: menu.quickOpponent)
                 match.difficulty = TennisMenu.trainingLevels[menu.quickDifficulty].difficulty
-                match.sets = menu.quickLength == 2 ? 2 : 1; match.games = menu.quickLength == 0 ? 3 : 6
+                let length = TennisMenu.matchLength(menu.quickLength); match.sets = length.sets; match.games = length.games
+                match.doubles = menu.quickDoubles
                 menu.openFromPlaza(.exhibition); menu.begin(match, skipMap: true)
             case "bay-tennis-training":
                 menu.openFromPlaza(.training); menu.begin(MenuLaunch(mode: .training), skipMap: true)

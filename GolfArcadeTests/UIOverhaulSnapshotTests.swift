@@ -182,6 +182,27 @@ final class UIOverhaulSnapshotTests: XCTestCase {
         try await save(GolfPhoneController(session: s), "golf-pad-wind-handheld")
     }
 
+    /// ITEM SHOP 12-03: the boot screen and the match loading screen say there is a new item shop with free items to claim, on the TV
+    /// and on an upright phone, until every free item is claimed.
+    func testShopNewsOnTheLoadingScreens() async throws {
+        let s = SportsSession.shared, menu = TennisMenu.shared
+        let saved = (s.sport, s.tennisVenue), shop = ItemShop.defaults.stringArray(forKey: ItemShop.key)
+        defer { s.sport = saved.0; s.tennisVenue = saved.1; s.loading.cancel(); ItemShop.defaults.set(shop, forKey: ItemShop.key) }
+        ItemShop.resetForTesting()
+        XCTAssertEqual(ItemShop.unclaimedCount, ItemShop.offers.count)
+        try await save(HubLoadingScreen(hub: .shared), "shop-news-boot-tv", size: CGSize(width: 1280, height: 720))
+        try await save(HubLoadingScreen(hub: .shared, upright: CGSize(width: 402, height: 874)), "shop-news-boot-phone")
+        s.sport = "tennis"; s.tennisVenue = "resort"
+        menu.debugShow(.loading, launch: MenuLaunch(sport: .tennis, mode: .exhibition))
+        let start = LoadingModel.clockNow
+        s.loading.begin(now: start); s.loading.reach(0.68); s.loading.tick(now: start.addingTimeInterval(LoadingModel.firstTipDelay + 0.1))
+        try await save(LoadingScreen(menu: menu, compact: false), "shop-news-match-tv", size: CGSize(width: 1280, height: 720))
+        try await save(LoadingScreen(menu: menu, compact: true), "shop-news-match-phone")
+        ItemShop.offers.forEach { ItemShop.claim($0.id) }
+        XCTAssertEqual(ItemShop.unclaimedCount, 0)
+        try await save(LoadingScreen(menu: menu, compact: false), "shop-news-match-tv-all-claimed", size: CGSize(width: 1280, height: 720))
+    }
+
     private func save<V: View>(_ view: V, _ name: String, size: CGSize = CGSize(width: 402, height: 874)) async throws {
         let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["UO_SNAP_DIR"] ?? NSTemporaryDirectory() + "ui-overhaul", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

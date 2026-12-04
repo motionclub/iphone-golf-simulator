@@ -128,7 +128,7 @@ namespace GolfArcade.Bowling
         public readonly List<(string skin, string shirt, string bottom, string shoes)> PlayerLook = new List<(string, string, string, string)>();
         /// Each player's bowling ball skin (PartyCosmetics.BowlingBalls; missing / "standard" = the club ball). The one ball wears the bowler's.
         public readonly List<string> PlayerBall = new List<string>();
-        void WearBowlersBall() => BowlingArt.Skin(ballView, Current < PlayerBall.Count ? PlayerBall[Current] : "standard");
+        void WearBowlersBall() { BowlingArt.Skin(ballView, Current < PlayerBall.Count ? PlayerBall[Current] : "standard"); FrostbiteWearCane(); }
         BowlingHero Bowler => heroes.Count > Current ? heroes[Current] : null;
         bool reacted, walkedBack, reactShot;
         readonly System.Random clipRng = new System.Random();
@@ -240,7 +240,7 @@ namespace GolfArcade.Bowling
             if (venue?.PinProbe) venue.PinProbe.RenderProbe();
         }
 
-        /// A new game for these players (1-4), taking turns frame by frame on the one lane.
+        /// A new game for these players (1-8), taking turns frame by frame on the one lane.
         public void NewGame(IList<string> players)
         {
             if (players != null && players.Count > 0 && !ReferenceEquals(players, Players)) { Players.Clear(); Players.AddRange(players); }
@@ -249,6 +249,7 @@ namespace GolfArcade.Bowling
             aims = new float[Players.Count];
             for (int i = 0; i < Players.Count; i++) { Scores[i] = new BowlingScore(); boards[i] = 20; }
             gutters = new int[Players.Count]; splitsConverted = new int[Players.Count]; bestStreak = new int[Players.Count];
+            ResetElimination();
             Current = 0; WearBowlersBall();
             ballInHand = true; pickupT = -1; pickupSkipped = false;   // the first bowler starts at the stance with the ball
             AssignWaitSlots();
@@ -380,8 +381,8 @@ namespace GolfArcade.Bowling
             hud.Speed(0); hud.Readout(null);
             for (int i = 0; i < Players.Count; i++) hud.Score(i, Scores[i], i == Current);
             if (Players.Count > 1) hud.Leader(Leader());
-            var s = Scores[Current];
-            hud.Status($"{Players[Current]} · Frame {Mathf.Min(10, s.Frame + 1)} · Ball {s.Ball + 1} · Board {Board:0.#}");
+            var s = Sheet;   // (12-04: a roll-off ball is scored on its own sheet, BowlingGame.Elimination)
+            hud.Status(RollOffActive ? RollOffStatus : $"{Players[Current]} · Frame {Mathf.Min(10, s.Frame + 1)} · Ball {s.Ball + 1} · Board {Board:0.#}");
             // a computer bowler plans its ball from the lane and the pins standing, then bowls it like the autoplay
             if (IsCpu(Current) && IsLocal(Current)) { Autoplay.Clear(); Autoplay.Enqueue(BowlingCpu.Plan(CpuSkill[Current], standing, Oil, cpuRng)); }
         }
@@ -400,7 +401,7 @@ namespace GolfArcade.Bowling
         {
             get
             {
-                var s = Scores[Current];
+                var s = Sheet;
                 return string.Join("|", Flow, Players[Current], Mathf.Min(10, s.Frame + 1), s.Ball + 1, Board.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture),
                     LastThrow.Grade, (LastThrow.Speed * 2.237f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture),
                     LastThrow.AxisDeg.ToString("0", System.Globalization.CultureInfo.InvariantCulture), LastThrow.RevRpm.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
@@ -524,7 +525,7 @@ namespace GolfArcade.Bowling
                     if (laneRecord[i].Position.z - p0.z >= 3f) { headingDeg = Mathf.Atan2(laneRecord[i].Position.x - p0.x, laneRecord[i].Position.z - p0.z) * Mathf.Rad2Deg; break; }
                 Bowler.SetFollowThrough(headingDeg, followClipTime);
             }
-            Flow = Phase.Rolling; playT = 0; ballSpin = Quaternion.identity;
+            Flow = Phase.Rolling; playT = 0; ballSpin = Quaternion.identity; FrostbiteRollStart();
             hud.Speed(th.Speed * 2.237f);
         }
 
@@ -544,7 +545,7 @@ namespace GolfArcade.Bowling
             {
                 case Phase.Setup:
                     PoseBowler(0, false);
-                    hud.Status($"{Players[Current]} · Frame {Mathf.Min(10, Scores[Current].Frame + 1)} · Ball {Scores[Current].Ball + 1} · Board {Board:0.#}");
+                    hud.Status(RollOffActive ? RollOffStatus : $"{Players[Current]} · Frame {Mathf.Min(10, Sheet.Frame + 1)} · Ball {Sheet.Ball + 1} · Board {Board:0.#}");
                     break;
                 case Phase.Hold:
                     if (!Bowler || Bowler.Arrived) holdT += dt;
@@ -616,21 +617,25 @@ namespace GolfArcade.Bowling
         public enum WaitLayouts { Lounge, Shoulder, LaneSide, BallReturn, BackRow }
         public static WaitLayouts WaitLayout = WaitLayouts.LaneSide;   // Adnan 11-22: along the lane edge, on both sides
         static bool WaitSeated => WaitLayout == WaitLayouts.Lounge;
-        /// Standing spots (x, z) per layout, player 0..3. Ball return: x .55..1.1, z -4.75..-6.3 (kit.py ball_return); the stance is
+        /// Standing spots (x, z) per layout, wait slots 0..6 (12-02: up to 8 bowlers, so 7 waiting; the first four as they were). Ball return: x .55..1.1, z -4.75..-6.3 (kit.py ball_return); the stance is
         /// x ≈ -.2, z -4.35; the approach (floor 0) runs back to z -6.4.
         static readonly Vector2[][] StandSpots =
         {
             null,
             // golf-style: off the bowler's back-left shoulder, on the next lane's approach
             // (clear of the next pair's ball return at x -2.48)
-            new[] { new Vector2(-1.35f, -4.0f), new Vector2(-1.9f, -4.4f), new Vector2(-1.4f, -4.95f), new Vector2(-1.95f, -5.3f) },
+            new[] { new Vector2(-1.35f, -4.0f), new Vector2(-1.9f, -4.4f), new Vector2(-1.4f, -4.95f), new Vector2(-1.95f, -5.3f),
+                    new Vector2(-2.0f, -3.6f), new Vector2(-1.45f, -5.75f), new Vector2(-2.05f, -6.1f) },
             // along the edges of the approach, beside the run-up, by wait slot (Adnan 11-22: "scatter them on each side, never all on one side":
             // left, right, left again; the right side stands in front of the ball return)
-            new[] { new Vector2(-1.3f, -3.3f), new Vector2(1.2f, -3.1f), new Vector2(-1.3f, -2.45f), new Vector2(1.2f, -2.3f) },
+            new[] { new Vector2(-1.3f, -3.3f), new Vector2(1.2f, -3.1f), new Vector2(-1.3f, -2.45f), new Vector2(1.2f, -2.3f),
+                    new Vector2(-1.9f, -2.9f), new Vector2(1.8f, -2.7f), new Vector2(-1.9f, -2.05f) },
             // gathered round the ball return and console, right of the stance
-            new[] { new Vector2(1.55f, -4.1f), new Vector2(2.2f, -4.45f), new Vector2(1.6f, -3.35f), new Vector2(2.3f, -3.7f) },
+            new[] { new Vector2(1.55f, -4.1f), new Vector2(2.2f, -4.45f), new Vector2(1.6f, -3.35f), new Vector2(2.3f, -3.7f),
+                    new Vector2(1.7f, -2.6f), new Vector2(2.4f, -2.95f), new Vector2(2.35f, -5.2f) },
             // a row across the back of the approach (the lane's entry), split round the camera's line to the bowler
-            new[] { new Vector2(-1.15f, -6.0f), new Vector2(1.55f, -6.05f), new Vector2(-1.7f, -5.85f), new Vector2(2.25f, -5.95f) },
+            new[] { new Vector2(-1.15f, -6.0f), new Vector2(1.55f, -6.05f), new Vector2(-1.7f, -5.85f), new Vector2(2.25f, -5.95f),
+                    new Vector2(-2.25f, -5.7f), new Vector2(2.9f, -5.85f), new Vector2(-2.75f, -5.5f) },
         };
         /// What a standing player watches: the run-up, just ahead of the stance.
         static readonly Vector3 WatchPoint = new Vector3(-.2f, 0, -3.2f);
@@ -640,7 +645,8 @@ namespace GolfArcade.Bowling
         {
             if (WaitSeated) return new Vector3(-1.1f + .75f * player, 0, BowlingClubLanes.LoungeZ + .3f);   // the lounge settee
             int slot = player >= 0 && player < waitSlot.Length && waitSlot[player] >= 0 ? waitSlot[player] : player;
-            var s = StandSpots[(int)WaitLayout][Mathf.Clamp(slot, 0, 3)];
+            var spots = StandSpots[(int)WaitLayout];
+            var s = spots[Mathf.Clamp(slot, 0, spots.Length - 1)];
             return new Vector3(s.x, 0, s.y);
         }
         /// Each player's standing spot while they wait (StandSpots index), -1 for the bowler. The waiting players fill the slots in order
@@ -663,7 +669,7 @@ namespace GolfArcade.Bowling
             for (int k = 1; k <= Players.Count; k++)
             {
                 int c = (Current + k) % Players.Count;
-                if (!Scores[c].Complete) return c;
+                if (!Scores[c].Complete && !IsOut(c)) return c;
             }
             return Current;
         }
@@ -961,6 +967,7 @@ namespace GolfArcade.Bowling
 
         void PlayBall(float dt)
         {
+            if (Flow == Phase.Pins && frostHold > 0) { frostHold -= dt; dt *= .06f; }   // FROSTBITE: the first pin hit holds for a beat
             playT += dt;
             if (Flow == Phase.Rolling)
             {
@@ -1000,13 +1007,14 @@ namespace GolfArcade.Bowling
 
             var frames = LastAction.Frames;
             int k = ShowDeckFrame(frames, playT, false);
+            FrostbitePinsStep();
             if (k >= frames.Count - 1 && !WaitingForPinfall(dt)) Score();
         }
 
         void Score()
         {
             var th = LastThrow; var act = LastAction;
-            var s = Scores[Current];
+            var s = Sheet;
             int before = s.PinsStanding;
             // network: every phone scores the ball with the bowler's own pinfall (its physics is the truth), so all the sheets agree
             int after = authAfter >= 0 ? authAfter : act.StandingAfter; authAfter = -1; ballsBowled++;
@@ -1014,8 +1022,9 @@ namespace GolfArcade.Bowling
             if (after != act.StandingAfter)
                 for (int i = 0; i < 10; i++) if (!BowlingLeave.Standing(after, i + 1) && BowlingLeave.Standing(act.StandingAfter, i + 1)) pinViews[i].SetActive(false);
             s.Roll(knocked, th.Foul);
+            EliminationScored(knocked);
             BallFinished?.Invoke(th, act);
-            hud.Score(Current, s, true);
+            hud.Score(Current, Scores[Current], true);
             hud.ShowSheet();   // the sheet opens after every ball, then folds away for the next one (BowlingHud.MiniSheet)
 
             // Brand voice: one word and a bang for the big moments, a short "you" subline.
@@ -1080,22 +1089,22 @@ namespace GolfArcade.Bowling
             Flow = Phase.Sweep; phaseT = 0;
             ballView.SetActive(false);
             sound?.Sweep();
-            var s = Scores[Current];
+            var s = Sheet;
             // the bowler turns and walks back up the approach (or, when the frame is over and a friend is up, to the ball return)
             walkedBack = true;
-            bool handOver = (s.Complete || s.Ball == 0) && Players.Count > 1;
+            bool handOver = (RollOffActive || s.Complete || s.Ball == 0) && Players.Count > 1;
             // (11-22: a bowler who stays up walks to the ball return for the next ball, not straight back to the stance)
             NeedBall();
             if (handOver)
             {
                 // the next bowler gets up as the machine resets and heads for the return, and the outgoing one takes the spot they leave
                 // (both at once: the one going never walks into the one still standing there)
-                int next = NextBowler();
+                int next = EliminationPeekNext(NextBowler());
                 HandWaitSlot(Current, next);
                 if (next != Current && next < heroes.Count && heroes[next]) Send(heroes[next], PickupSpot, PickupYaw);
             }
             if (Bowler) { Bowler.ArmDeg = float.NaN; Bowler.Balance = 0; Bowler.Ball = null; Send(Bowler, handOver ? WaitSpot(Current) : PickupSpot, handOver ? WaitYaw(Current) : PickupYaw, sit: handOver && WaitSeated); }
-            bool fresh = s.FreshRack || s.Complete || s.Ball == 0;
+            bool fresh = RollOffActive || s.FreshRack || s.Complete || s.Ball == 0;
             // The pinsetter (real machine): the deck lifts the pins that are still standing, the sweep bar drops in front of the rest and pushes the fallen pins into the pit, then
             // the bar goes back up and the standing pins are set down on their spots again (or, when the frame is over, a fresh rack is lowered). Every pin keeps its own transform until then.
             sweepFresh = fresh;
@@ -1212,10 +1221,12 @@ namespace GolfArcade.Bowling
                 pinViews[i].SetActive(true); pinViews[i].transform.SetPositionAndRotation(pinPositions[i], pinRotations[i]);
             }
 
-            var s = Scores[Current];
-            bool frameOver = s.Complete || s.Ball == 0;
+            var s = Sheet;
+            bool frameOver = RollOffActive || s.Complete || s.Ball == 0;
             if (frameOver)
             {
+                // 12-04 elimination bowling: the cut, a roll-off or the winner (BowlingGame.Elimination)
+                if (EliminationAdvance()) return;
                 int next = NextBowler();
                 if (Scores[next].Complete)
                 {
@@ -1312,6 +1323,7 @@ namespace GolfArcade.Bowling
 
         int Leader()
         {
+            if (Elimination) return EliminationLeader();
             int best = 0;
             for (int i = 1; i < Players.Count; i++) if (Scores[i].Total > Scores[best].Total) best = i;
             return best;

@@ -138,43 +138,168 @@ struct IslandTrainingScreen: View {
     }
 }
 
+/// Settings › Guide: one card of a topic at a time. 12-03 (Adnan: the cards must "fit the screen properly" and "look like it
+/// belongs"): built like the permission and lesson cards (gold-ringed icon, italic title, one navy panel of numbered steps, brand
+/// pills), the steps shrink to fit the screen before they ever scroll, and the buttons are only Previous and Next (Done on the last
+/// card). The phone's own top bar carries Back; on the TV, Back sits at the left of the same row the remote moves along.
 struct IslandGuideScreen: View {
     let menu: TennisMenu
     let compact: Bool
     let golf: Bool
     var body: some View {
+        // 12-04: How to Play Golf is the full-screen lesson set Adnan approved (GolfGuideLessons.swift).
+        if !golf && menu.guideDeck == .golf { GolfGuideScreen(menu: menu, compact: compact) } else { deck }
+    }
+
+    @ViewBuilder private var deck: some View {
         let cards = golf ? GolfLesson.cards : menu.guideDeck.cards
         let index = min(golf ? menu.lessonCard : menu.howToPage, cards.count - 1)
-        let card = cards[index]
+        let card = cards[index], last = index == cards.count - 1
+        // (the last card's primary is Done, i.e. back; the golf lesson's is Practice)
+        let primaryID = golf ? "nextCard" : last ? "back" : "nextPage"
+        let primaryTitle = golf && last ? "Practice" : last ? "Done" : "Next"
         IslandShell(title: golf ? "Golf Lesson" : menu.guideDeck.title, compact: compact) {
-            VStack(alignment: .leading, spacing: 24) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        Text("\(index + 1) / \(cards.count)").font(IslandUI.font(17)).foregroundStyle(IslandUI.muted)
-                        HStack(spacing: 14) {
-                            Image(systemName: card.icon).font(.system(size: compact ? 24 : 30, weight: .bold)).foregroundStyle(IslandUI.navy)
-                                .frame(width: compact ? 46 : 56, height: compact ? 46 : 56).background(IslandUI.lime, in: Circle()).accessibilityHidden(true)
-                            Text(card.title).font(IslandUI.font(compact ? 27 : 34, bold: true)).fixedSize(horizontal: false, vertical: true)
-                        }
-                        ForEach(Array(card.steps.enumerated()), id: \.offset) { i, text in
-                            HStack(alignment: .top, spacing: 16) {
-                                Text("\(i + 1)").font(IslandUI.font(20, bold: true)).foregroundStyle(IslandUI.navy).frame(width: 34, height: 34).background(IslandUI.lime, in: Circle())
-                                Text(text).font(IslandUI.font(compact ? 18 : 23)).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }.foregroundStyle(IslandUI.ink).padding(28).frame(maxWidth: compact ? .infinity : 800, alignment: .leading)
-                        .background(IslandUI.card.opacity(0.92), in: RoundedRectangle(cornerRadius: 20))
-                }
-                HStack {
-                    IslandAction(title: "Back", focused: menu.isFocused("back"), compact: compact) { menu.tap("back") }
-                    if index > 0 { IslandAction(title: "Previous", focused: menu.isFocused("prev"), compact: compact) { menu.tap("prev") } }
-                    let id = golf ? "nextCard" : "nextPage"
-                    if index < cards.count - 1 || golf {
-                        IslandAction(title: golf && index == cards.count - 1 ? "Practice" : "Next", focused: menu.isFocused(id), primary: true, compact: compact) { menu.tap(id) }
+            if compact {
+                VStack(spacing: 16) {
+                    GuideProgress(count: cards.count, index: index)
+                    ViewThatFits(in: .vertical) {
+                        phoneCard(card, index: index, count: cards.count, scale: 1)
+                        phoneCard(card, index: index, count: cards.count, scale: 0.9)
+                        phoneCard(card, index: index, count: cards.count, scale: 0.8)
+                        phoneCard(card, index: index, count: cards.count, scale: 0.72)
+                        // (a small phone with the longest cards: it scrolls, and the fade says there is more)
+                        ScrollView { phoneCard(card, index: index, count: cards.count, scale: 0.72).padding(.bottom, 28) }.scrollIndicators(.hidden)
+                            .mask(GuideFade())
                     }
-                }.frame(maxWidth: 780)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    HStack(spacing: 12) {
+                        GuideButton(title: "Previous", focused: menu.isFocused("prev"), identifier: "guide-prev") { menu.tap("prev") }
+                            .opacity(index == 0 ? 0.35 : 1).disabled(index == 0)
+                        GuideButton(title: primaryTitle, kind: .primary, focused: menu.isFocused(primaryID), identifier: "guide-next") { menu.tap(primaryID) }
+                    }
+                }
+            } else {
+                HStack(alignment: .top, spacing: 48) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        GuideIcon(symbol: card.icon, diameter: 108)
+                        Text("\(index + 1) OF \(cards.count)").font(MotionBrand.font(.extraBold, 18)).tracking(1.6).foregroundStyle(MotionBrand.gold)
+                        Text(card.title).font(MotionBrand.font(.extraBoldItalic, 50)).foregroundStyle(.white)
+                            .lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
+                            .shadow(color: MotionBrand.textShadow.opacity(0.5), radius: 0, y: 3)
+                        GuideProgress(count: cards.count, index: index).frame(width: 320)
+                    }.frame(width: 360, alignment: .leading)
+                    VStack(spacing: 24) {
+                        ViewThatFits(in: .vertical) {
+                            GuideSteps(steps: card.steps, size: 25)
+                            GuideSteps(steps: card.steps, size: 22)
+                            GuideSteps(steps: card.steps, size: 19)
+                            GuideSteps(steps: card.steps, size: 17)
+                            ScrollView { GuideSteps(steps: card.steps, size: 17).padding(.bottom, 28) }.scrollIndicators(.hidden).mask(GuideFade())
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        HStack(spacing: 18) {
+                            if !golf && !last {
+                                GuideButton(title: "Back", kind: .ghost, focused: menu.isFocused("back"), identifier: "guide-back") { menu.tap("back") }
+                            }
+                            Spacer(minLength: 0)
+                            GuideButton(title: "Previous", focused: menu.isFocused("prev"), identifier: "guide-prev") { menu.tap("prev") }
+                                .frame(width: 250).opacity(index == 0 ? 0.35 : 1).disabled(index == 0)
+                            GuideButton(title: primaryTitle, kind: .primary, focused: menu.isFocused(primaryID), identifier: "guide-next") { menu.tap(primaryID) }
+                                .frame(width: 270)
+                        }
+                    }
+                }
             }
         }
+        .accessibilityIdentifier("guide-card-\(card.id)")
+    }
+
+    private func phoneCard(_ card: HowToCard, index: Int, count: Int, scale s: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 16 * s) {
+            HStack(alignment: .center, spacing: 14) {
+                GuideIcon(symbol: card.icon, diameter: 60 * s)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(index + 1) OF \(count)").font(MotionBrand.font(.extraBold, 13)).tracking(1.3).foregroundStyle(MotionBrand.gold)
+                    Text(card.title).font(MotionBrand.font(.extraBoldItalic, 28 * s)).foregroundStyle(.white)
+                        .lineLimit(2).minimumScaleFactor(0.75).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            GuideSteps(steps: card.steps, size: 17 * s)
+        }
+    }
+}
+
+/// The bottom of a scrolling card fades out, so more below is plain to see.
+private struct GuideFade: View {
+    var body: some View {
+        LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.88), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// The topic's cards as a row of segments, filled up to the one shown.
+private struct GuideProgress: View {
+    let count: Int
+    let index: Int
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<count, id: \.self) { i in
+                Capsule().fill(i <= index ? MotionBrand.gold : .white.opacity(0.22)).frame(height: 6)
+            }
+        }.accessibilityElement().accessibilityLabel("Card \(index + 1) of \(count)")
+    }
+}
+
+/// The card's symbol in the gold ring the permission and lesson cards use.
+private struct GuideIcon: View {
+    let symbol: String
+    let diameter: CGFloat
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: diameter * 0.44, weight: .bold)).foregroundStyle(MotionBrand.gold)
+            .frame(width: diameter, height: diameter)
+            .background(MotionBrand.navyInk.opacity(0.55), in: Circle())
+            .overlay(Circle().strokeBorder(MotionBrand.gold, lineWidth: 2.5))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The numbered steps in one navy panel, as on the permission card; `size` is the step text's point size.
+private struct GuideSteps: View {
+    let steps: [String]
+    let size: CGFloat
+    var body: some View {
+        VStack(alignment: .leading, spacing: size * 0.8) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, line in
+                HStack(alignment: .top, spacing: 12) {
+                    Text("\(i + 1)").font(MotionBrand.font(.extraBold, size * 0.85)).foregroundStyle(MotionBrand.navyInk)
+                        .frame(width: size * 1.6, height: size * 1.6).background(MotionBrand.gold, in: Circle())
+                    Text(line).font(MotionBrand.font(.medium, size)).foregroundStyle(.white)
+                        .lineSpacing(size * 0.12).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, size * 0.18)
+                }
+            }
+        }
+        .padding(size * 0.95).frame(maxWidth: .infinity, alignment: .leading)
+        .background(MotionBrand.navyInk.opacity(0.55), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 1.5))
+    }
+}
+
+/// A brand pill (MotionButtonStyle) that also shows the TV remote's focus.
+private struct GuideButton: View {
+    let title: String
+    var kind: MotionButtonStyle.Kind = .secondary
+    var focused = false
+    var identifier = ""
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        Button(action: action) { Text(title).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, kind == .ghost ? 6 : 16) }
+            .buttonStyle(MotionButtonStyle(kind: kind))
+            .overlay(Capsule().strokeBorder(MotionBrand.glow, lineWidth: 4).padding(-6).opacity(focused ? 1 : 0))
+            .scaleEffect(focused && !reduceMotion ? 1.04 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focused)
+            .accessibilityLabel(title).accessibilityIdentifier(identifier)
+            .accessibilityAddTraits(focused ? .isSelected : [])
     }
 }
 

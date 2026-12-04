@@ -371,6 +371,14 @@ namespace GolfArcade.Game
             // EMOTE STANDARD: the empty-handed emotion set and the standard Walk / Run (they replace the borrowed tennis ones)
             foreach (var c in Resources.LoadAll<AnimationClip>("HeroMoves/" + (look.Hero.Value.Female ? "Female" : "Male")))
                 if (!c.name.StartsWith("__preview__")) clips[c.name] = c;
+            // OG MOVES 12-02 (OG_MOVES=0 off): the OG idle stands between shots ("Idle"; the shipped one stays as "IdleShipped" for the feet
+            // measure) and the Og_* one-shots are moves (the post-hole reactions, GolfGame.HoleOutReaction). No club-hold idle (Adnan 12-01).
+            if (GolfArcade.Tennis.OgMoves.On)
+            {
+                var og = GolfArcade.Tennis.OgMoves.For(look.Hero.Value.Female);
+                foreach (var kv in og.clips) clips["Og_" + kv.Key] = kv.Value;
+                if (og.Clip("idle")) { if (clips.TryGetValue("Idle", out var shipped)) clips["IdleShipped"] = shipped; clips["Idle"] = og.Clip("idle"); }
+            }
             var json = Resources.Load<TextAsset>(path + "_clips");
             if (json)
                 foreach (var info in JsonUtility.FromJson<ClipSet>(json.text).clips) landmarks[info.name] = info;
@@ -403,8 +411,14 @@ namespace GolfArcade.Game
             Head = heroFigure.Bones.TryGetValue("Head", out var head) ? head : null;
             footwork = spectator ? null : GolferFootwork.Build(model.transform, heroFigure.Bones);
             swingClearance = new GolfSwingClearance(heroFigure);
+            // GOLF FINISHES 12-03: heroes kept on install 1's finish behaviour (per-hero gate; see GolfSwingClearance.Legacy)
+            swingClearance.Legacy = LegacyFinish(heroFigure.Root);
+            // GOLF ELBOWS 12-02: the elbows kept out of the body, as the frame's last arm pass (after the late hand seat); hands and club untouched
+            heroFigure.Root.AddComponent<GolfElbowGuard>().Init(swingClearance, () => phase != 4, PastImpact, RescueScale);   // after impact (any swing: the post-shot watch turns the body under the held arms)
             poseSafety = new GolfArcade.Tennis.HeroPoseSafety(heroFigure.Root.GetComponent<GolfArcade.Tennis.MatchHeroLook>());
             heroLook = heroFigure.Root.GetComponent<GolfArcade.Tennis.MatchHeroLook>();
+            // SOFT HAIR 12-03: curls yield to the arms (heroes with a hair volume only), and the arm clearance then measures the head at the skull
+            if (!spectator) GolfSoftHair.Attach(heroLook);
             poseTransition = new GolfArcade.Tennis.HeroPoseTransition(model.transform);
             StartGraph(model);
             return true;
@@ -512,7 +526,7 @@ namespace GolfArcade.Game
         void MeasureFeet(GameObject model)
         {
             feetFix.Clear();
-            if (!clips.TryGetValue("Idle", out var idle)) return;
+            if (!clips.TryGetValue("IdleShipped", out var idle) && !clips.TryGetValue("Idle", out idle)) return;   // OG MOVES: measured on the studio's idle
             SkinnedMeshRenderer skin = null;
             foreach (var smr in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 if (!skin || smr.sharedMesh.vertexCount > skin.sharedMesh.vertexCount) skin = smr;
@@ -543,13 +557,15 @@ namespace GolfArcade.Game
             if (phase == 4 && (clipName == "Wave" || clipName == "Intro_Wave")) poseSafety?.RelaxWaveWrist();
             if (phase != 4)
             {
-                if (clipName == "Drive" && clip.IsValid())
+                // GOLF FINISHES 12-02: every full swing (driver / hybrid, irons, full wedges) wraps behind the head, each from its own impact (GolfSwingClearance.WrapFor)
+                if (clip.IsValid() && GolfSwingClearance.WrapFor(clipName, ImpactTime, out var wrap))
                 {
                     // The driver's wrap belongs to the pose on screen: while a crossfade leaves the finish behind (Settle, the next backswing) it fades
                     // out with that pose, instead of vanishing on the crossfade's first frame (the club jumped ~1.2 m back to the raw clip's finish).
-                    if (fade > 0 && ghost.IsValid() && ghost.GetTime() >= 2.5) swingClearance?.ApplyDriveFollowThrough((float)ghost.GetTime(), fade);
-                    else swingClearance?.ApplyDriveFollowThrough((float)clip.GetTime());
+                    if (fade > 0 && ghost.IsValid() && ghost.GetTime() >= wrap.start) swingClearance?.ApplyFollowThrough(clipName, (float)ghost.GetTime(), ImpactTime, fade);
+                    else swingClearance?.ApplyFollowThrough(clipName, (float)clip.GetTime(), ImpactTime);
                 }
+                if (swingClearance != null) swingClearance.ConeLimited = PastImpact();
                 swingClearance?.Apply();
                 Mannerisms();
             }
@@ -633,7 +649,18 @@ namespace GolfArcade.Game
         System.Func<Vector3?> watchBall;
         float watchClock = -1, finishClock = -1, watchFade;   // seconds since contact (-1: not watching); since then to the finish; weight
         bool watchEnding;
-        float postShotStride, postShotDrop, dropHeld = -1;
+        static readonly string[] LegacyHeroes = (System.Environment.GetEnvironmentVariable("GOLF_LEGACY_FINISH_HEROES") ?? "hispanic_female").Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries);
+        /// The Hero1130 hero this figure is (from its body mesh's name), when it is one of LegacyHeroes.
+        static bool LegacyFinish(GameObject root)
+        {
+            var look = root ? root.GetComponent<GolfArcade.Tennis.MatchHeroLook>() : null; var mesh = look && look.body ? look.body.sharedMesh : null;
+            string name = (mesh ? mesh.name : "") + "|" + (look && look.body ? look.body.name : "");
+            bool hit = false; foreach (var id in LegacyHeroes) if (name.Contains("Hero1130_" + id.Trim()) || name.Contains(id.Trim() + "|") || name.EndsWith(id.Trim())) hit = true;
+            Debug.Log($"[GolfFinish] hero body '{name}' legacy finish {hit}"); return hit;
+        }
+        bool PastImpact() { bool past = clip.IsValid() && clipName != "Putt" && landmarks.TryGetValue(clipName, out var li) && li.impact > 0 && clip.GetTime() > ImpactTime + .15f; if (!past) rescueDrop = 0; return past; }
+        float RescueScale() => 1 - .6f * Mathf.SmoothStep(0, 1, (rescueDrop = Mathf.Max(rescueDrop, postShotDrop)) / .35f);
+        float postShotStride, postShotDrop, dropHeld = -1, rescueDrop;   // (rescueDrop: the most of the lowering reached since the shot; by .35 the finish rescue may push the grip 40 % as far)
         float waggleClock, waggleWeight;
         Vector3 standBall, standAim = Vector3.forward; bool hasStand;
         /// The face's direction in the Head bone's frame, measured on the clean address pose (the clip has the eyes on the ball).
@@ -646,7 +673,7 @@ namespace GolfArcade.Game
         const float WaggleDelay = .45f, WaggleEvery = 7f, WaggleRelease = .2f;   // (GOLF ADDRESS 12-01: .08 s snapped a hinged club or a turned head back as the backswing began; eased in Waggle)
 
         /// The golfer has hit a full shot: hold the finish, watch `ball` (world position, null when gone), then drop the club.
-        public void WatchShot(System.Func<Vector3?> ball) { if (clipName == "Putt") return; swingClearance?.ResetPostShotElbows(); watchBall = ball; watchClock = 0; finishClock = -1; watchEnding = false; watchFade = 1; }
+        public void WatchShot(System.Func<Vector3?> ball) { if (clipName == "Putt") return; swingClearance?.ResetPostShotElbows(); rescueDrop = 0; watchBall = ball; watchClock = 0; finishClock = -1; watchEnding = false; watchFade = 1; }
         /// True while the post-shot watch is on the golfer (from contact until the next address).
         public bool Watching => watchClock >= 0;
         /// The address routine's share on the pose now (0 = the clip alone), for the tests and films.
@@ -891,7 +918,7 @@ namespace GolfArcade.Game
         public float FitShown => Mathf.Max(fitShift[0].magnitude, fitShift[1].magnitude);
         public float FitWanted { get; private set; }
         public int FitCapsules => poseSafety?.clearance?.proxy != null ? poseSafety.clearance.proxy.capsules.Count : -1;
-        static bool FitsClothes(string move) => move != null && (move.StartsWith("Emote_") || move is "Idle" or "Cheer" or "FistPump");
+        static bool FitsClothes(string move) => move != null && (move.StartsWith("Emote_") || move.StartsWith("Og_") || move is "Idle" or "Cheer" or "FistPump");
 
         void FitMoveToClothes()
         {
@@ -955,7 +982,7 @@ namespace GolfArcade.Game
         /// The studio's shared moves were made facing a quarter turn from its golf clips; this
         /// turns them back so every clip faces where the golfer stands.
         Quaternion BaseRot(Quaternion clipYaw) => baseRot * clipYaw;
-        static float ClipYaw(string move) => move is "Idle" or "Wave" or "Cheer" || move.StartsWith("Intro_") || move.StartsWith("Emote_") ? 90f : 0f;
+        static float ClipYaw(string move) => move is "Idle" or "Wave" or "Cheer" || move.StartsWith("Intro_") || move.StartsWith("Emote_") || move.StartsWith("Og_") ? 90f : 0f;   // (OG MOVES: the OG set faces as the standard set)
         float performTime, performLength;
         float performEnd, nextFade;   // EMOTE ENDS: the trimmed end of the playing emote (0 = its own end); the crossfade the next Perform uses
         bool heroFemale;
@@ -1401,7 +1428,10 @@ namespace GolfArcade.Game
         /// The face that goes with a move (the golfer has no tennis driver to read it from).
         static GolfArcade.Tennis.MatchHeroFacePerformance.Mood MoodOf(string move) => move switch
         {
-            "Emote_JumpJoy" or "Emote_FistPump" or "Emote_Victory" or "Cheer" or "FistPump" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Happy,
+            "Emote_JumpJoy" or "Emote_FistPump" or "Emote_Victory" or "Cheer" or "FistPump" or "Og_react_win" or "Og_react_win_double" or "Og_react_good" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Happy,
+            "Og_react_meh" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Sad,
+            "Og_react_bad" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Angry,
+            "Og_react_shock" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Shock,
             "Emote_Slump" or "Emote_Defeat" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Sad,
             "Emote_Stomp" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Angry,
             "Emote_Shock" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Shock,

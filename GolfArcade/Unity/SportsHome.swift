@@ -33,6 +33,12 @@ struct SportsHome: View {
     private var showsOnlineMatchOverlay: Bool {
         session.active && session.multiplayerMatchID != nil && !session.showsOnlineTennisSetup && hub.matchOver == nil && session.loading.finished
     }
+    @State private var playFlow = PlayFlow.shared
+    /// The PLAY flow has the phone (a station's own panel, a party's game or a failed menu still come first).
+    private var showsPlayFlow: Bool {
+        playFlow.open && hub.phase == .live && hub.menuLeader && !hub.panelOpen && hub.onlineBench == nil
+            && !(hub.party != nil && (hub.partyService.partyReadyCheck || (hub.station.map { HubSession.partyBays.contains($0) } ?? false)))
+    }
     // (the screen on its own: one long chain inside body is too much for the type checker in Xcode 26.2)
     @ViewBuilder private var screen: some View {
         // hosting tennis for a friend's phone nearby (the menu's "Tennis with a friend nearby"), over any menu
@@ -40,7 +46,8 @@ struct SportsHome: View {
         // this phone is the screen for friends' phones (phone casting): its lobby, then the game fills it
         else if !session.active, let sport = HubSession.castSport(hub.station) { HubCastScreenPanel(hub: hub, sport: sport) }
         // no match: the menu's controller, whatever else happens (invites, a party, a friend joining, the menu loading or failing)
-        else if !session.active { if hub.runtimeMissing { TennisPhoneMenu() } else { MenuControllerView() } }
+        // 12-04 PLAY flow (PlayFlow.swift): how you play → sport → mode, over the menu on this phone, or the remote for it on the TV
+        else if !session.active { if hub.runtimeMissing { TennisPhoneMenu() } else if showsPlayFlow { if hub.onPhone { PlayFlowScreen() } else { PlayFlowRemote() } } else { MenuControllerView() } }
         // an online match is over: its result is on the TV, the phone takes everyone back to the Plaza
         else if session.multiplayerMatchID != nil && hub.matchOver != nil { HubMatchOverPanel(hub: hub) }
         else if session.showsOnlineTennisSetup { TennisRacketController(session: session) }
@@ -126,7 +133,7 @@ struct SportsHome: View {
             // Not during an online match either: the bar opens Messages, and a palm on it mid-swing leaves the app, which ends the match
             // for the host and starts the guest's 15 s forfeit clock. Golf hides it for its own reasons.
             // (nor in handheld play: the deck is the bottom of the screen, level with the game above it)
-            // (nor over the menu on a phone with no TV: it fills the screen; Feedback is in the Clubhouse)
+            // (nor over the menu on a phone with no TV: it fills the screen; Feedback has its own tab)
             // (11-26: nor while tennis sets up: on a small phone the hold card ran under it)
             if (!session.active && !hub.onPhone) || (session.active && session.sport != "golf" && session.multiplayerMatchID == nil && !session.phonePlay
                 && !(session.sport == "tennis" && session.setupStage != .playing)) { BetaFeedbackBar() }
@@ -217,8 +224,20 @@ struct SportsHome: View {
         .onChange(of: session.displayConnected) { _, on in SportsDisplays.shared.phoneOrientationChanged(); if !on { RecordingService.shared.displayLost() } }
     }
 
-    var body: some View {
+    // 12-04 PLAY flow: PLAY on the menu opens it; a match, a lost menu or a guest's phone closes it; a closed station goes back to it
+    private var withPlayFlowWatches: some View {
         withLobbyWatches
+        .onChange(of: hub.menuScreen) { _, screen in playFlow.menuScreenChanged(screen, onboardingDone: onboarding.step == .done, matchActive: session.active) }
+        .onChange(of: session.active) { _, active in if active { playFlow.matchStarted() } else { PlayFlowTV.shared.sync() } }
+        .onChange(of: session.displayConnected) { _, _ in PlayFlowTV.shared.sync() }
+        .onChange(of: hub.onPhone) { _, _ in PlayFlowTV.shared.sync() }
+        .onChange(of: hub.phase) { _, phase in if phase != .live { playFlow.close() } }
+        .onChange(of: hub.menuLeader) { _, leader in if !leader { playFlow.close() } }
+        .onChange(of: hub.station) { old, now in if old != nil, now == nil { playFlow.stationClosed(matchActive: session.active) } }
+    }
+
+    var body: some View {
+        withPlayFlowWatches
         .task { await launch() }
         .background(DisplayRegistration().frame(width:0,height:0))
         .onChange(of:scenePhase) { _,phase in scenePhaseChanged(phase) }
@@ -436,8 +455,24 @@ struct GolfPartyEmoteControls: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
+            if let watching = party.watching, !watching.isEmpty {
+                // golf together, holed out: whom to watch until the hole is over (GolfGame.Together.cs)
+                HStack(spacing:12) {
+                    Button { session.command("golfSpectate", value: -1) } label: { Image(systemName:"chevron.left").font(.system(size:22,weight:.heavy)).frame(width:52,height:52) }
+                        .accessibilityIdentifier("golf-watch-previous")
+                    VStack(spacing:2) {
+                        Text("WATCHING").font(MapFont.semi(13)).opacity(0.8)
+                        Text(watching).font(MapFont.bold(24)).lineLimit(1).minimumScaleFactor(0.6)
+                    }.frame(maxWidth:.infinity)
+                    Button { session.command("golfSpectate", value: 1) } label: { Image(systemName:"chevron.right").font(.system(size:22,weight:.heavy)).frame(width:52,height:52) }
+                        .accessibilityIdentifier("golf-watch-next")
+                }.foregroundStyle(skin.cream).buttonStyle(.plain)
+            } else if party.together == true {
+                Text(party.phase == "result" ? "Your shot" : "Your ball's in the air").font(MapFont.bold(24)).foregroundStyle(skin.cream)
+            } else {
             Text(party.phase == "result" ? "Everyone can react" : "\(party.player)’s turn")
                 .font(MapFont.bold(24)).foregroundStyle(skin.cream)
+            }
             if party.shared {
                 Text(party.phase == "result" ? "Choose a player, then an emote." : "React as a guest while \(party.player) takes their shot.").font(MapFont.semi(14)).foregroundStyle(skin.cream)
             }

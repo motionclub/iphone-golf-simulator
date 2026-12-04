@@ -1,0 +1,343 @@
+{
+    "clips": [
+        {
+            "name": "back",
+            "seconds": 0.6000000238418579,
+            "loop": true,
+            "natural_speed_mps": 2.200000047683716,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                2.200000047683716
+            ]
+        },
+        {
+            "name": "back_racket",
+            "seconds": 0.6000000238418579,
+            "loop": true,
+            "natural_speed_mps": 2.200000047683716,
+            "hold": "racket",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                2.200000047683716
+            ]
+        },
+        {
+            "name": "hop",
+            "seconds": 0.8666666746139526,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "idle",
+            "seconds": 3.5999999046325685,
+            "loop": true,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "idle_hug",
+            "seconds": 3.5999999046325685,
+            "loop": true,
+            "natural_speed_mps": 0.0,
+            "hold": "ball",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "idle_racket",
+            "seconds": 3.5999999046325685,
+            "loop": true,
+            "natural_speed_mps": 0.0,
+            "hold": "racket",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "jog",
+            "seconds": 0.6666666865348816,
+            "loop": true,
+            "natural_speed_mps": 3.200000047683716,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                -2.133333444595337
+            ]
+        },
+        {
+            "name": "jog_hug",
+            "seconds": 0.6666666865348816,
+            "loop": true,
+            "natural_speed_mps": 3.200000047683716,
+            "hold": "ball",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                -2.133333444595337
+            ]
+        },
+        {
+            "name": "jog_racket",
+            "seconds": 0.6666666865348816,
+            "loop": true,
+            "natural_speed_mps": 3.200000047683716,
+            "hold": "racket",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                -3.200000047683716
+            ]
+        },
+        {
+            "name": "react_bad",
+            "seconds": 1.600000023841858,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "react_good",
+            "seconds": 1.2000000476837159,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "react_meh",
+            "seconds": 1.2000000476837159,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "react_shock",
+            "seconds": 1.2999999523162842,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "react_wave",
+            "seconds": 1.8333333730697632,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "react_win",
+            "seconds": 2.0,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "react_win_double",
+            "seconds": 1.4666666984558106,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "side_l",
+            "seconds": 0.4000000059604645,
+            "loop": true,
+            "natural_speed_mps": 1.399999976158142,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                1.399999976158142,
+                0.0
+            ]
+        },
+        {
+            "name": "side_l_racket",
+            "seconds": 0.4000000059604645,
+            "loop": true,
+            "natural_speed_mps": 1.399999976158142,
+            "hold": "racket",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                1.399999976158142,
+                0.0
+            ]
+        },
+        {
+            "name": "side_r",
+            "seconds": 0.4000000059604645,
+            "loop": true,
+            "natural_speed_mps": 1.399999976158142,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                -1.399999976158142,
+                0.0
+            ]
+        },
+        {
+            "name": "side_r_racket",
+            "seconds": 0.4000000059604645,
+            "loop": true,
+            "natural_speed_mps": 1.399999976158142,
+            "hold": "racket",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                -1.399999976158142,
+                0.0
+            ]
+        },
+        {
+            "name": "start",
+            "seconds": 0.5,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.17000000178813935,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "stop",
+            "seconds": 0.6000000238418579,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "turn_l",
+            "seconds": 0.6000000238418579,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": 90.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "turn_r",
+            "seconds": 0.6000000238418579,
+            "loop": false,
+            "natural_speed_mps": 0.0,
+            "hold": "empty",
+            "end_yaw_deg": -90.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                0.0
+            ]
+        },
+        {
+            "name": "walk",
+            "seconds": 1.0,
+            "loop": true,
+            "natural_speed_mps": 1.2999999523162842,
+            "hold": "empty",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                -1.2999999523162842
+            ]
+        },
+        {
+            "name": "walk_club",
+            "seconds": 1.0,
+            "loop": true,
+            "natural_speed_mps": 1.2999999523162842,
+            "hold": "club",
+            "end_yaw_deg": 0.0,
+            "exit_jog_phase": 0.0,
+            "travel_m": [
+                0.0,
+                -1.2999999523162842
+            ]
+        }
+    ],
+    "facing_yaw_vs_heromoves": 6.038126468658447
+}

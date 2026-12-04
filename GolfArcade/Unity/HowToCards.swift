@@ -64,7 +64,7 @@ enum GameTips {
         t(.party, "Same shots for everyone", "The whole world plays these three shots today. Your first go is the one that counts."),
         t(.strategy, "Find the flag", "The cup is cut somewhere new every day. Check the shot map before you pick your line."),
         t(.strategy, "Mind the wind", "On the long shot the wind moves the ball a lot. Read the arrow, then aim off."),
-        t(.technique, "Club up as you go", "Each shot is longer: a soft chip, a wedge from 100, then a mid iron. Pick the club for the yards."),
+        t(.technique, "Club up as you go", "Each shot is longer: a wedge from 100–125, then 125–150, then a mid iron from 150–175. Pick the club for the yards."),
         t(.strategy, "Stay dry", "Water, lava and out of bounds score nothing for that shot. A safe miss still scores."),
     ]
 
@@ -174,7 +174,7 @@ enum GuideDeck: String, CaseIterable, Identifiable {
     }
     var cards: [HowToCard] {
         switch self {
-        case .golf: HowTo.golfGuide
+        case .golf: GolfGuideLesson.cards   // 12-04: the full-screen lessons (GolfGuideLessons.swift); HowTo.golfGuide kept as reference text
         case .tennis: HowTo.tennisGuide
         case .setup: HowTo.setupGuide
         case .better: HowTo.betterGuide
@@ -227,7 +227,7 @@ extension HowTo {
             "There is no curve on a putt, so keep the face quiet and the stroke smooth.",
         ], art: .golfAim, icon: "scope"),
         HowToCard(id: "gg-party", title: "Party golf", steps: [
-            "Party golf takes 2–4 players: Pass the Phone on one phone, Nearby with phones in the same room, or Online with Game Center.",
+            "Party golf takes 2–8 players: Pass the Phone on one phone (up to 4), Nearby with phones in the same room, or Online with Game Center.",
             "Everyone tees off first. After that, whoever is farthest from the hole plays. An idle turn costs a stroke after 60 seconds.",
             "While a friend's shot is in the air, tap an emote to react.",
         ], art: .golfClubs, icon: "person.3.fill"),
@@ -299,7 +299,7 @@ extension HowTo {
         HowToCard(id: "sg-friends", title: "Playing with friends", steps: [
             "Pass the Phone: 2–4 players share one phone and one screen.",
             "Nearby: friends in the same room, each with their own phone. Online: Quick Match or Play with Friends through Game Center.",
-            "Golf has up to 4 players and tennis has 2. A lobby holds up to 4 people including spectators.",
+            "Golf and bowling have up to 8 players and tennis has 2. Quick play fills empty seats with bots, who make way when someone joins.",
         ], art: .mirror, icon: "person.3.fill"),
     ]
 

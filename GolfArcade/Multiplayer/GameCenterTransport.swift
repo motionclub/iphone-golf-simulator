@@ -31,7 +31,7 @@ struct GameCenterPartyInvitation: Codable, Equatable {
     var rejoin: Bool?
     func valid(for local: String, now: Double) -> Bool {
         kind == Self.kindV2 && recipient == local && host != local && !host.isEmpty
-        && group >= 0x60000000 && group < 0x70000000 && (2...4).contains(players.count)
+        && group >= 0x60000000 && group < 0x70000000 && (2...PartyLimits.maxPlayers).contains(players.count)
         && Set(players).count == players.count && players.contains(host) && players.contains(local)
         && expiresAt.isFinite && expiresAt > now && expiresAt <= now + Self.lifetime + Self.clockSlack
     }
@@ -150,6 +150,10 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     }
     /// The quick match (or find more) search's token; 0 when none.
     private var quickToken = 0
+    /// The quick search whose time ran out (its token): its cancel is "nobody found", not the player's Cancel.
+    private var quickTimedOut = 0
+    /// The group a quick match gathers more players from (findMore): its country's (12-02; the delay check keeps them near).
+    private(set) var quickGroup: UInt32?
     private var tickets = 0
     private var registered = false
     private var disconnected: Set<String> = []
@@ -158,7 +162,9 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     private var inviteScreen: GKMatchmakerViewController?
     var inviteScreenUp: Bool { inviteScreen != nil }
     override init() { super.init(); register() }
-    var capacity: Int { min(4, GKMatchRequest.maxPlayersAllowedForMatch(of: .peerToPeer)) }
+    /// The most phones in one match: the lobby's size (8, 12-02), or less if Game Center allows fewer on this OS (it reports 16 for
+    /// real-time peer-to-peer matches; the 4 the app used to cap at was its own choice, not Apple's).
+    var capacity: Int { min(PartyLimits.maxPlayers, GKMatchRequest.maxPlayersAllowedForMatch(of: .peerToPeer)) }
 
     private var authenticationWaiters: [CheckedContinuation<Void, Error>] = []
     private var authenticationPresenter: ((UIViewController) -> Void)?
@@ -427,7 +433,7 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     private var targetLeader: String { goal?.leader ?? party?.leader ?? localID }
     /// A leader lets in its members and whoever it invited; anyone else Game Center puts in its group is told to go.
     private func allowed(_ id: String) -> Bool {
-        guard leading, !quickLinked else { return true }   // (a quick match takes whoever Game Center pairs, find more too)
+        guard leading, !quickLinked, !partyAdmitting else { return true }   // (a quick match takes whoever Game Center pairs, find more too; so does party quick play while it searches)
         return id == localID || !barred.contains(id) && (expected[id] != nil || (party?.members.contains(id) ?? false))
     }
 
@@ -982,39 +988,95 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
         guard GKLocalPlayer.local.isAuthenticated else { throw MultiplayerError.unavailable("Sign in to Game Center first.") }
         guard capacity >= count, count >= 2 else { throw MultiplayerError.unavailable("Game Center cannot connect that many players on this OS.") }
         let request = GKMatchRequest(); request.minPlayers = 2; request.maxPlayers = count; request.defaultNumberOfPlayers = count
-        // Stable, versioned queues; private parties are sport-neutral.
-        request.playerGroup = sport == .tennis ? 0x4d500201 : sport == .golf ? 0x4d500202 : sport == .bowling ? 0x4d500203 : 0x4d500200
+        // Stable, versioned queues; private parties are sport-neutral. (12-02: new queues for golf and bowling, whose quick play now takes
+        // up to 8 and fills with bots, which builds before it would refuse; tennis stays 1v1 and keeps its queue.)
+        request.playerGroup = sport == .tennis ? 0x4d500201 : sport == .golf ? 0x4d500212 : sport == .bowling ? 0x4d500213 : 0x4d500200
         return request
     }
     // Quick match remains separate from friends' sport-neutral parties.
-    func quickMatch(sport: MultiplayerSport, count: Int = 2) async throws {
+    /// `flexible`: golf and bowling take anyone found (2 up to `count`), and after that many seconds with nobody at all the search gives up
+    /// with `MultiplayerError.nobodyFound` (the caller plays with bots). Nil: exactly `count` (tennis, 1v1).
+    func quickMatch(sport: MultiplayerSport, count: Int = 2, flexible: Double? = nil) async throws {
         // (a party remembered from before a relaunch, not back yet, gives way to the quick match)
         if party != nil, partyInLobby?() != true, match == nil { disconnect(because: "a quick match instead of the party from before") }
         guard match == nil, party == nil else { throw MultiplayerError.invalidOperation("Already connected to a lobby.") }
         guard !joining else { throw MultiplayerError.invalidOperation("Finish joining your friend first.") }
         let request = try request(sport: sport, count: sport == .tennis ? 2 : count)
-        // Programmatic matchmaking works on iOS 17 too. Use a fixed requested group size;
-        // partial-fill UI is deliberately deferred rather than pretending a timeout can start it.
-        request.minPlayers = request.maxPlayers
+        // Programmatic matchmaking works on iOS 17 too. Tennis asks for its exact size; golf and bowling start with whoever is found
+        // (bots take the seats left) and, when nobody is, give up after `flexible` seconds.
+        request.minPlayers = flexible == nil ? request.maxPlayers : 2
+        // 12-02: players in this phone's time zone band of its country first, then anyone in the country; never abroad (QuickRegion)
+        let plan = QuickSearchPlan.make(sport, region: QuickRegion.current, flexible: flexible)
         tickets += 1; let token = tickets; quickToken = token
         // (the link waits while a quick match searches: its own search, looking for invited friends, stops first)
         if linkSearch != 0 { stopLinkSearch(); try await Task.sleep(for: .milliseconds(300)) }
         guard token == quickToken else { throw CancellationError() }
-        let found: GKMatch
-        do { found = try await GKMatchmaker.shared().findMatch(for: request) }
-        catch { if token == quickToken { quickToken = 0; runLink() }; throw Self.friendly(error, "Couldn't find a match. Try again.") }
+        var found: GKMatch?
+        for (index, stage) in plan.stages.enumerated() {
+            request.playerGroup = Int(stage.group)
+            let timer = stage.seconds.map { seconds in Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled, let self, self.quickToken == token else { return }
+                self.quickTimedOut = token; GKMatchmaker.shared().cancel()
+            } }
+            quickTimedOut = 0
+            SportsDiagnostics.write("quick match: looking \(stage.near ? "near (time zone band)" : "in the whole country") for \(sport.rawValue)\(stage.seconds.map { " for \(Int($0)) s" } ?? "")")
+            do { found = try await GKMatchmaker.shared().findMatch(for: request); timer?.cancel(); quickGroup = plan.stages.last?.group; break }
+            catch {
+                timer?.cancel()
+                let timedOut = quickTimedOut == token
+                if timedOut, token == quickToken, index + 1 < plan.stages.count { continue }   // nobody near: the whole country next
+                if timedOut { if token == quickToken { quickToken = 0; runLink() }; throw MultiplayerError.nobodyFound }
+                if token == quickToken { quickToken = 0; runLink() }; throw Self.friendly(error, "Couldn't find a match. Try again.")
+            }
+        }
+        guard let found else { if token == quickToken { quickToken = 0; runLink() }; throw MultiplayerError.nobodyFound }
         guard token == quickToken else { drop(GameKitMatchLink(found), "quick match cancelled"); throw CancellationError() }
         quickToken = 0
         attach(GameKitMatchLink(found))
     }
     func findMore(sport: MultiplayerSport) async throws {
         guard let match = (match as? GameKitMatchLink)?.gk, party == nil || quickLinked, peers.count + 1 < capacity else { throw MultiplayerError.full }
-        let request = try request(sport: sport, count: 4)
+        let request = try request(sport: sport, count: capacity)
+        // more players from the group this match was found in (12-02: this phone's region), never from elsewhere
+        request.playerGroup = Int(quickGroup ?? QuickRegion.current.group(sport, near: false))
         tickets += 1; let token = tickets; quickToken = token
         defer { if quickToken == token { quickToken = 0 } }
         do { try await GKMatchmaker.shared().addPlayers(to: match, matchRequest: request) }
         catch { throw Self.friendly(error, "Couldn't find more players. Try again.") }
         GKMatchmaker.shared().finishMatchmaking(for: match)
+    }
+    // 12-04 party quick play (additive; nothing changes while it is not used): the party's leader asks Game Center to add players searching
+    // the sport's quick queue to the party's own match, so the party stays one group. While it searches (and a short grace after, for the
+    // ones still connecting) the leader's admission filter lets strangers in; they then count as members of this party's match.
+    private var partySearch = 0
+    private var partyAdmitting: Bool { partySearch != 0 }
+    func partyFindMore(sport: MultiplayerSport) async throws {
+        guard let match = (match as? GameKitMatchLink)?.gk, party != nil, leading else {
+            throw MultiplayerError.invalidOperation("Only your party's leader can search for players.")
+        }
+        let count = sport == .tennis ? 2 : capacity
+        guard peers.count + 1 < count else { throw MultiplayerError.full }
+        let request = try request(sport: sport, count: count)
+        request.minPlayers = min(count, peers.count + 2)   // (the party plus at least one more)
+        request.playerGroup = Int(QuickRegion.current.group(sport, near: false))   // (the queue solo quick play ends up searching)
+        tickets += 1; let token = tickets; quickToken = token; partySearch = token
+        defer {
+            if quickToken == token { quickToken = 0 }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(8))
+                if self?.partySearch == token { self?.partySearch = 0 }
+            }
+        }
+        // (the party link's own search for missing members stops first, as for a quick match)
+        let linkWasSearching = linkSearch != 0
+        if linkWasSearching { stopLinkSearch(); try await Task.sleep(for: .milliseconds(300)) }
+        guard token == quickToken else { throw CancellationError() }
+        SportsDiagnostics.write("party quick play: looking for \(count - peers.count - 1) more for \(sport.rawValue)")
+        do { try await GKMatchmaker.shared().addPlayers(to: match, matchRequest: request) }
+        catch { if linkWasSearching { runLink() }; throw Self.friendly(error, "Couldn't find more players. Try again.") }
+        GKMatchmaker.shared().finishMatchmaking(for: match)
+        if linkWasSearching { runLink() }
     }
     /// Stops a quick match (or find more) search. Invitations already sent stay out (they wait for the friend's Join).
     func cancelSearch() {
@@ -1064,7 +1126,7 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
         }
         let quick = quickLinked
         let leavingParty = !quick && (party != nil || goal != nil || matchIsParty)
-        match = nil; matchIsParty = false; pendingMatch = nil
+        match = nil; matchIsParty = false; pendingMatch = nil; quickGroup = nil
         // (a quick match left: its link goes, and invitations sent before it stay out)
         if quick { SportsDiagnostics.write("party link: quick match off — \(why)"); party = nil; missingSince.removeAll(); departed.removeAll() }
         if leavingParty {

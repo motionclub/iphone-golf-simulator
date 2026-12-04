@@ -41,7 +41,7 @@ namespace GolfArcade.Tennis {
     }
     Debug.Log("[HeroHandWeights] "+(female?"Female":"Male")+" "+side+" thumb-root vertices="+sideChanged+" radius="+radius);
    }
-   copy=UnityEngine.Object.Instantiate(source);copy.name=source.name+" (thumb root weights)";copy.hideFlags=HideFlags.DontSave;copy.boneWeights=weights;cache[source]=copy;
+   copy=UnityEngine.Object.Instantiate(source);copy.name=source.name+" (thumb root weights)";copy.hideFlags=HideFlags.DontSave;copy.boneWeights=weights;cache[source]=HeroMeshCache.Track(copy,source);
    Debug.Log("[HeroHandWeights] exact geometry/rest retained; changed="+changed+" maxWeightL1="+maximum);return copy;
   }
  }

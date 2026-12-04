@@ -27,6 +27,21 @@ namespace GolfArcade.EditorTools
                 // HERO_IDS = the six bases_6 heroes (Assets/Characters/Hero1130/<id>/Hero1130_<id>.fbx); HERO_SEX = the 11-30 Male/Female build
                 var ids = Environment.GetEnvironmentVariable("HERO_IDS") ?? Environment.GetEnvironmentVariable("HERO_SEX") ?? "Male,Female";
                 foreach (var sex in ids.Split(',')) Debug.Log(Install(sex.Trim()));
+                // SPORT OUTFITS 12-02: the hidden-skin masks index this body mesh, so a reinstall refreshes them too (HERO_OUTFITS=0 skips)
+                if (Environment.GetEnvironmentVariable("HERO_OUTFITS") != "0")
+                    foreach (var id in ids.Split(',').Select(x => x.Trim()).OrderBy(x => x.StartsWith("white_") ? 0 : 1)) Debug.Log(InstallOutfits(id));
+                if (Application.isBatchMode) EditorApplication.Exit(0);
+            }
+            catch (Exception e) { Debug.LogException(e); if (Application.isBatchMode) EditorApplication.Exit(1); }
+        }
+
+        /// SPORT OUTFITS 12-02: only the outfits (the base bodies as installed). HERO_IDS as Run; white heroes first (they write the shared garments).
+        public static void RunOutfits()
+        {
+            try
+            {
+                var ids = Environment.GetEnvironmentVariable("HERO_IDS") ?? string.Join(",", GolfArcade.Tennis.Hero1130Body.Ids);
+                foreach (var id in ids.Split(',').Select(x => x.Trim()).OrderBy(x => x.StartsWith("white_") ? 0 : 1)) Debug.Log(InstallOutfits(id));
                 if (Application.isBatchMode) EditorApplication.Exit(0);
             }
             catch (Exception e) { Debug.LogException(e); if (Application.isBatchMode) EditorApplication.Exit(1); }
@@ -89,7 +104,7 @@ namespace GolfArcade.EditorTools
                 File.Copy(src, dst, true); AssetDatabase.ImportAsset(dst);
                 var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
                 ti.textureType = TextureImporterType.Default; ti.sRGBTexture = srgb; ti.alphaIsTransparency = false; ti.mipmapEnabled = true; ti.wrapMode = TextureWrapMode.Clamp;
-                ti.maxTextureSize = 4096   /* face maps are 2480x1536 (+-115 deg) */; ti.textureCompression = TextureImporterCompression.CompressedHQ; ti.anisoLevel = 4; ti.mipMapBias = -0.2f; ti.npotScale = TextureImporterNPOTScale.None;
+                ti.maxTextureSize = 4096   /* face maps are 2480x1536 (+-115 deg) */; ti.textureCompression = TextureImporterCompression.CompressedHQ; ti.anisoLevel = 8 /* FACE DETAIL 12-02: was 4 */; ti.mipMapBias = -0.2f; ti.npotScale = TextureImporterNPOTScale.None;
                 foreach (var plat in new[] { "Standalone", "iPhone" })
                 { var ps = ti.GetPlatformTextureSettings(plat); ps.overridden = true; ps.maxTextureSize = 4096; ps.textureCompression = TextureImporterCompression.CompressedHQ; if (plat == "iPhone") ps.format = TextureImporterFormat.ASTC_4x4; ti.SetPlatformTextureSettings(ps); }
                 ti.SaveAndReimport();
@@ -98,66 +113,13 @@ namespace GolfArcade.EditorTools
             return $", face map frame matched (axes {bestM.GetRow(0)}/{bestM.GetRow(1)}/{bestM.GetRow(2)}, scale {bestS:F4}, residual {resid * unitMm:F2} mm)";
         }
 
-        public static string Install(string sex)
+        /// The fitted FBX's skeleton laid onto the game's hero prefab (shared by the body install and the sport outfits).
+        sealed class Aligned
         {
-            bool female = sex == "Female" || sex.EndsWith("_female");
-            string dirSrc = $"Assets/Characters/Hero1130/{sex}";
-            string src = $"{dirSrc}/Hero1130_{sex}.fbx";
-            var imp = (ModelImporter)AssetImporter.GetAtPath(src);
-            if (imp == null) throw new FileNotFoundException(src);
-            imp.animationType = ModelImporterAnimationType.Generic; imp.importAnimation = false; imp.maxBonesPerVertex = 4;
-            imp.optimizeGameObjects = false; imp.isReadable = true; imp.materialImportMode = ModelImporterMaterialImportMode.None;
-            imp.importNormals = ModelImporterNormals.Import; imp.importTangents = ModelImporterTangents.CalculateMikk;
-            imp.SaveAndReimport();
-            var ti = (TextureImporter)AssetImporter.GetAtPath($"{dirSrc}/Hero1130_{sex}_BaseColor.png");
-            ti.sRGBTexture = true; ti.maxTextureSize = 4096; /* six heroes: atlas heroes bake 4K (head = right half) */ ti.mipmapEnabled = true; ti.textureCompression = TextureImporterCompression.CompressedHQ;
-            ti.mipMapBias = -0.3f; ti.anisoLevel = 4;
-            // the project's Standalone/iOS overrides capped these at 2048 (the 4K atlas halved, the head at ~1K): 4096 on every platform
-            foreach (var plat in new[] { "Standalone", "iPhone" })
-            { var ps = ti.GetPlatformTextureSettings(plat); ps.overridden = true; ps.maxTextureSize = 4096; ps.textureCompression = TextureImporterCompression.CompressedHQ; if (plat == "iPhone") ps.format = TextureImporterFormat.ASTC_4x4; ti.SetPlatformTextureSettings(ps); }
-            ti.SaveAndReimport();
-
-            var prefab = Resources.Load<GameObject>(GolfArcade.Game.HeroAssets.Match(female));
-            var fittedGo = AssetDatabase.LoadAssetAtPath<GameObject>(src);
-            var fitted = fittedGo.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name.StartsWith("HeroBody"));
-            var fm = fitted.sharedMesh;
-            var fittedBones = fittedGo.GetComponentsInChildren<Transform>(true).GroupBy(t => t.name).ToDictionary(g => g.Key, g => g.First());
-
-            var go = UnityEngine.Object.Instantiate(prefab); go.name = "Hero1130Ref"; go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-            foreach (var mb in go.GetComponentsInChildren<MonoBehaviour>(true)) mb.enabled = false;
-            var look = go.GetComponentInChildren<GolfArcade.Tennis.MatchHeroLook>(true);
-            var body = look.body;
-            var classicT = go.GetComponentsInChildren<Transform>(true);
-            var bindOf = new Dictionary<string, Matrix4x4>();
-            for (int i = 0; i < body.bones.Length; i++) if (body.bones[i]) bindOf[body.bones[i].name] = body.sharedMesh.bindposes[i];
-            foreach (var t in classicT)
-                if (bindOf.TryGetValue(t.name, out var bp)) { var W = body.transform.localToWorldMatrix * bp.inverse; t.SetPositionAndRotation(W.GetPosition(), W.rotation); }
-            var hips = classicT.First(t => t.name == "Hips");
-            var classicHips = hips.localPosition;
-            float maxMove = 0; int moved = 0; string far = "";
-            foreach (var t in classicT)   // parents first
-            {
-                if (!bindOf.ContainsKey(t.name) || t.name == "Root") continue;
-                if (!fittedBones.TryGetValue(t.name, out var ft)) throw new Exception($"{sex}: bone {t.name} missing in {src}");
-                var rot = t.rotation;
-                var p = go.transform.TransformPoint(fittedGo.transform.InverseTransformPoint(ft.position));
-                float d = (p - t.position).magnitude; if (d > maxMove) { maxMove = d; far = t.name; }
-                t.position = p; t.rotation = rot; moved++;
-            }
-            if (maxMove > .25f) throw new Exception($"{sex}: a joint moved {maxMove:F3} m ({far}): export not in the hero root space");
-            // orientation check: each fitted bone's world rotation should equal the classic bind rotation (fix_rig in Blender)
-            float maxAng = 0; string angName = "";
-            foreach (var t in classicT)
-                if (bindOf.ContainsKey(t.name) && fittedBones.TryGetValue(t.name, out var ft2))
-                {
-                    var q = go.transform.rotation * Quaternion.Inverse(fittedGo.transform.rotation) * ft2.rotation;
-                    float a = Quaternion.Angle(q, t.rotation); if (a > maxAng) { maxAng = a; angName = t.name; }
-                }
-
-            var classicIndex = new Dictionary<string, int>();
-            for (int i = 0; i < body.bones.Length; i++) if (body.bones[i]) classicIndex[body.bones[i].name] = i;
-            var bindposes = body.bones.Select(b => b.worldToLocalMatrix * body.transform.localToWorldMatrix).ToArray();
-            Mesh Convert(SkinnedMeshRenderer src, string name)
+            public GameObject go, fittedGo; public SkinnedMeshRenderer body, fitted; public Transform hips; public Vector3 classicHips;
+            public Transform[] classicT; public Dictionary<string, Matrix4x4> bindOf; public Dictionary<string, int> classicIndex; public Matrix4x4[] bindposes;
+            public float maxMove, maxAng; public int moved; public string far = "", angName = "", sex;
+            public Mesh Convert(SkinnedMeshRenderer src, string name)
             {
                 var sm = src.sharedMesh;
                 var toBody = body.transform.worldToLocalMatrix * go.transform.localToWorldMatrix * fittedGo.transform.worldToLocalMatrix * src.transform.localToWorldMatrix;
@@ -176,6 +138,71 @@ namespace GolfArcade.EditorTools
                 m.RecalculateBounds();
                 return m;
             }
+        }
+
+        static Aligned Align(string sex, string src, bool female)
+        {
+            var imp = (ModelImporter)AssetImporter.GetAtPath(src);
+            if (imp == null) throw new FileNotFoundException(src);
+            imp.animationType = ModelImporterAnimationType.Generic; imp.importAnimation = false; imp.maxBonesPerVertex = 4;
+            imp.optimizeGameObjects = false; imp.isReadable = true; imp.materialImportMode = ModelImporterMaterialImportMode.None;
+            imp.importNormals = ModelImporterNormals.Import; imp.importTangents = ModelImporterTangents.CalculateMikk;
+            imp.SaveAndReimport();
+            var a = new Aligned { sex = sex };
+            var prefab = Resources.Load<GameObject>(GolfArcade.Game.HeroAssets.Match(female));
+            a.fittedGo = AssetDatabase.LoadAssetAtPath<GameObject>(src);
+            a.fitted = a.fittedGo.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name.StartsWith("HeroBody"));
+            var fittedBones = a.fittedGo.GetComponentsInChildren<Transform>(true).GroupBy(t => t.name).ToDictionary(g => g.Key, g => g.First());
+            var go = a.go = UnityEngine.Object.Instantiate(prefab); go.name = "Hero1130Ref"; go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            foreach (var mb in go.GetComponentsInChildren<MonoBehaviour>(true)) mb.enabled = false;
+            var look = go.GetComponentInChildren<GolfArcade.Tennis.MatchHeroLook>(true);
+            var body = a.body = look.body;
+            var classicT = a.classicT = go.GetComponentsInChildren<Transform>(true);
+            var bindOf = a.bindOf = new Dictionary<string, Matrix4x4>();
+            for (int i = 0; i < body.bones.Length; i++) if (body.bones[i]) bindOf[body.bones[i].name] = body.sharedMesh.bindposes[i];
+            foreach (var t in classicT)
+                if (bindOf.TryGetValue(t.name, out var bp)) { var W = body.transform.localToWorldMatrix * bp.inverse; t.SetPositionAndRotation(W.GetPosition(), W.rotation); }
+            a.hips = classicT.First(t => t.name == "Hips");
+            a.classicHips = a.hips.localPosition;
+            foreach (var t in classicT)   // parents first
+            {
+                if (!bindOf.ContainsKey(t.name) || t.name == "Root") continue;
+                if (!fittedBones.TryGetValue(t.name, out var ft)) throw new Exception($"{sex}: bone {t.name} missing in {src}");
+                var rot = t.rotation;
+                var p = go.transform.TransformPoint(a.fittedGo.transform.InverseTransformPoint(ft.position));
+                float d = (p - t.position).magnitude; if (d > a.maxMove) { a.maxMove = d; a.far = t.name; }
+                t.position = p; t.rotation = rot; a.moved++;
+            }
+            if (a.maxMove > .25f) throw new Exception($"{sex}: a joint moved {a.maxMove:F3} m ({a.far}): export not in the hero root space");
+            // orientation check: each fitted bone's world rotation should equal the classic bind rotation (fix_rig in Blender)
+            foreach (var t in classicT)
+                if (bindOf.ContainsKey(t.name) && fittedBones.TryGetValue(t.name, out var ft2))
+                {
+                    var q = go.transform.rotation * Quaternion.Inverse(a.fittedGo.transform.rotation) * ft2.rotation;
+                    float ang = Quaternion.Angle(q, t.rotation); if (ang > a.maxAng) { a.maxAng = ang; a.angName = t.name; }
+                }
+            a.classicIndex = new Dictionary<string, int>();
+            for (int i = 0; i < body.bones.Length; i++) if (body.bones[i]) a.classicIndex[body.bones[i].name] = i;
+            a.bindposes = body.bones.Select(b => b.worldToLocalMatrix * body.transform.localToWorldMatrix).ToArray();
+            return a;
+        }
+
+        public static string Install(string sex)
+        {
+            bool female = sex == "Female" || sex.EndsWith("_female");
+            string dirSrc = $"Assets/Characters/Hero1130/{sex}";
+            string src = $"{dirSrc}/Hero1130_{sex}.fbx";
+            var ti = (TextureImporter)AssetImporter.GetAtPath($"{dirSrc}/Hero1130_{sex}_BaseColor.png");
+            ti.sRGBTexture = true; ti.maxTextureSize = 4096; /* six heroes: atlas heroes bake 4K (head = right half) */ ti.mipmapEnabled = true; ti.textureCompression = TextureImporterCompression.CompressedHQ;
+            ti.mipMapBias = -0.3f; ti.anisoLevel = 4;
+            // the project's Standalone/iOS overrides capped these at 2048 (the 4K atlas halved, the head at ~1K): 4096 on every platform
+            foreach (var plat in new[] { "Standalone", "iPhone" })
+            { var ps = ti.GetPlatformTextureSettings(plat); ps.overridden = true; ps.maxTextureSize = 4096; ps.textureCompression = TextureImporterCompression.CompressedHQ; if (plat == "iPhone") ps.format = TextureImporterFormat.ASTC_4x4; ti.SetPlatformTextureSettings(ps); }
+            ti.SaveAndReimport();
+            var a = Align(sex, src, female);
+            var go = a.go; var body = a.body; var fittedGo = a.fittedGo; var fitted = a.fitted; var hips = a.hips; var classicHips = a.classicHips;
+            var classicT = a.classicT; var bindOf = a.bindOf; float maxMove = a.maxMove, maxAng = a.maxAng; int moved = a.moved; string far = a.far, angName = a.angName;
+            Mesh Convert(SkinnedMeshRenderer s2, string name) => a.Convert(s2, name);
             var mesh = Convert(fitted, $"Hero1130_{sex}");
             // SIX HEROES 12-01: UV0 also in channel 1, so MatchHeroLook.WithBindPose moves it to channel 4 (HeroSkinV2's skin-map layout = UV0 here)
             { var uv0 = new List<Vector2>(); mesh.GetUVs(0, uv0); mesh.SetUVs(1, uv0); }
@@ -232,6 +259,109 @@ namespace GolfArcade.EditorTools
             AssetDatabase.SaveAssets(); AssetDatabase.Refresh();
             return $"[Hero1130Install] {sex}: {mesh.vertexCount} verts, {mesh.triangles.Length / 3} tris, {moved} joints placed (max move {maxMove * 1000:F0} mm at {far}), " +
                    $"max orientation error {maxAng:F2} deg ({angName}), hips {hipsNow} vs classic {classicHips}, bounds {nb} (classic {cb}){faceNote}";
+        }
+
+        /// SPORT OUTFITS 12-02 (work/sport-outfits-install-1202): Assets/Characters/Hero1130/<id>/Hero1130_<id>_<sport>.fbx = the hero's own rig +
+        /// HeroBody (colour R = 1: skin under that outfit) + the sport Top/Bottom (+ the hero's kit Shoes, and Socks unless trousers).
+        ///   Resources/Hero1130/Outfits/<sex>/Hero1130_<sex>_<sport>_<Top|Bottom>_Mesh.asset + .mat  one garment set per sex (the white, black and
+        ///       hispanic hero of a sex share the joints and the body below the neck; written from the white hero's FBX)
+        ///   Resources/Hero1130/<id>/Hero1130_<id>_<sport>_Outfit.json  parts worn + the body vertices hidden under the outfit (this hero's mesh)
+        /// Colours stay the kit roles' (MatchHeroLook tints Top = shirt, Bottom = shorts, Shoes, Socks as for the plain kit).
+        public static readonly string[] Sports = { "tennis", "golf", "bowling", "kit" };   // ROUND 3: "kit" = the plain kit as an outfit (no sport)
+        [Serializable] public class OutfitData { public string sport; public string[] parts; public string shared; public string[] sharedParts; public int[] hidden; public int hiddenTris, bodyTris, unmatched; public int[] tuckIdx; public float[] tuck; }
+        public static string InstallOutfits(string id)
+        {
+            bool female = id.EndsWith("_female"); string sexName = female ? "female" : "male";
+            string dirSrc = $"Assets/Characters/Hero1130/{id}", dir = $"Assets/Resources/Hero1130/{id}";
+            var baseMesh = AssetDatabase.LoadAssetAtPath<Mesh>($"{dir}/Hero1130_{id}_Mesh.asset");
+            if (!baseMesh) throw new FileNotFoundException($"{dir}/Hero1130_{id}_Mesh.asset (install the body first)");
+            string sdir = $"Assets/Resources/Hero1130/Outfits/{sexName}", tdir = "Assets/Characters/Hero1130/Outfits";
+            Directory.CreateDirectory(sdir);
+            var notes = new List<string>();
+            foreach (var sport in Sports)
+            {
+                string src = $"{dirSrc}/Hero1130_{id}_{sport}.fbx", jsPath = $"{dir}/Hero1130_{id}_{sport}_Outfit.json";
+                if (!File.Exists(src)) { AssetDatabase.DeleteAsset(jsPath); notes.Add($"{sport}: no outfit"); continue; }
+                var a = Align(id, src, female);
+                try
+                {
+                    string shared = $"{sdir}/Hero1130_{sexName}_{sport}";
+                    bool writeShared = id.StartsWith("white_") || !File.Exists($"{shared}_Top_Mesh.asset");
+                    string texPath = $"{tdir}/Hero1130_{sexName}_{sport}.png";
+                    var parts = new List<string>(); var sharedParts = new List<string>();
+                    foreach (var g in a.fittedGo.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(r => r != a.fitted))
+                    {
+                        string part = g.name; parts.Add(part);
+                        if (part != "Top" && part != "Bottom") continue;   // Shoes / Socks: the hero's own kit pieces (Resources/Hero1130/<id>)
+                        sharedParts.Add(part);
+                        if (!writeShared) continue;
+                        var gm = a.Convert(g, $"Hero1130_{sexName}_{sport}_{part}");
+                        string gp = $"{shared}_{part}_Mesh.asset"; AssetDatabase.DeleteAsset(gp); AssetDatabase.CreateAsset(gm, gp);
+                        var gti = (TextureImporter)AssetImporter.GetAtPath(texPath);
+                        if (gti == null) throw new FileNotFoundException(texPath);
+                        gti.sRGBTexture = true; gti.mipmapEnabled = true; gti.maxTextureSize = 2048; gti.textureCompression = TextureImporterCompression.CompressedHQ; gti.anisoLevel = 4;
+                        foreach (var plat in new[] { "Standalone", "iPhone" })
+                        { var ps = gti.GetPlatformTextureSettings(plat); ps.overridden = true; ps.maxTextureSize = plat == "iPhone" ? 1024 : 2048; ps.textureCompression = TextureImporterCompression.CompressedHQ; if (plat == "iPhone") ps.format = TextureImporterFormat.ASTC_6x6; gti.SetPlatformTextureSettings(ps); }
+                        gti.SaveAndReimport();
+                        string gmPath = $"{shared}_{part}.mat";
+                        var gmat = AssetDatabase.LoadAssetAtPath<Material>(gmPath);
+                        if (!gmat) { gmat = new Material(Shader.Find("Universal Render Pipeline/Lit")); AssetDatabase.CreateAsset(gmat, gmPath); }
+                        gmat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(texPath)); gmat.SetColor("_BaseColor", Color.white);
+                        gmat.SetFloat("_Metallic", 0); gmat.SetFloat("_Smoothness", .15f); EditorUtility.SetDirty(gmat);
+                        // ROUND 3: construction maps baked on the garment's own unwrap (tools/bake_garment_maps.py) -> MatchHeroLook.ClothSurface
+                        foreach (var (kind, normal) in new[] { ("Normal", true), ("Mask", false) })
+                        {
+                            string mp = $"{shared}_{part}_{kind}.png"; var mi = (TextureImporter)AssetImporter.GetAtPath(mp); if (mi == null) continue;
+                            mi.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default; mi.sRGBTexture = false; mi.alphaIsTransparency = false;
+                            mi.mipmapEnabled = true; mi.maxTextureSize = 2048; mi.textureCompression = TextureImporterCompression.CompressedHQ; mi.anisoLevel = 4;
+                            foreach (var plat in new[] { "Standalone", "iPhone" })
+                            { var ps = mi.GetPlatformTextureSettings(plat); ps.overridden = true; ps.maxTextureSize = plat == "iPhone" ? 1024 : 2048; ps.textureCompression = TextureImporterCompression.CompressedHQ; if (plat == "iPhone") ps.format = TextureImporterFormat.ASTC_4x4; mi.SetPlatformTextureSettings(ps); }
+                            mi.SaveAndReimport();
+                        }
+                    }
+                    // hidden skin: the outfit FBX's body (same mesh as the installed one) carries the mask as vertex colour; matched by position
+                    var cm = a.Convert(a.fitted, "mask");
+                    var col = a.fitted.sharedMesh.colors;
+                    if (col.Length != cm.vertexCount) throw new Exception($"{id} {sport}: the outfit body has no hide colours");
+                    float q = baseMesh.bounds.size.magnitude * 1e-5f;
+                    Vector3Int Key(Vector3 v) => new Vector3Int(Mathf.RoundToInt(v.x / q), Mathf.RoundToInt(v.y / q), Mathf.RoundToInt(v.z / q));
+                    var flag = new Dictionary<Vector3Int, int>(); var cv = cm.vertices;
+                    for (int i = 0; i < cv.Length; i++) { var k = Key(cv[i]); if (!flag.TryGetValue(k, out var j0) || col[i].r > col[j0].r) flag[k] = i; }
+                    var bv = baseMesh.vertices; var hid = new bool[bv.Length]; var tk = new float[bv.Length]; int unmatched = 0;
+                    // ROUND 3 skin tuck: colour G = tuck / 0.02 m; the hero body mesh is in metres (the FBX node scale cancels in Convert)
+                    float h = baseMesh.bounds.size.y > baseMesh.bounds.size.z ? baseMesh.bounds.size.y : baseMesh.bounds.size.z, unitsPerMetre = 1f;
+                    if (h < 1.4f || h > 2.0f) throw new Exception($"{id}: body mesh is {h:F2} units tall, expected metres (tuck units)");
+                    for (int i = 0; i < bv.Length; i++)
+                    {
+                        if (!flag.TryGetValue(Key(bv[i]), out var bj))
+                        {
+                            unmatched++; float best = float.MaxValue; bj = 0;   // rounding seam: nearest outfit-body vertex
+                            for (int j = 0; j < cv.Length; j++) { float d = (cv[j] - bv[i]).sqrMagnitude; if (d < best) { best = d; bj = j; } }
+                        }
+                        hid[i] = col[bj].r > .5f; tk[i] = hid[i] ? 0 : col[bj].g * .02f * unitsPerMetre;
+                    }
+                    UnityEngine.Object.DestroyImmediate(cm);
+                    int tris = 0, hiddenTris = 0;
+                    for (int s = 0; s < baseMesh.subMeshCount; s++)
+                    {
+                        var t = baseMesh.GetTriangles(s); tris += t.Length / 3;
+                        for (int k = 0; k < t.Length; k += 3) if (hid[t[k]] && hid[t[k + 1]] && hid[t[k + 2]]) hiddenTris++;
+                    }
+                    var data = new OutfitData
+                    {
+                        sport = sport, parts = parts.ToArray(), shared = $"Hero1130/Outfits/{sexName}/Hero1130_{sexName}_{sport}", sharedParts = sharedParts.ToArray(),
+                        hidden = Enumerable.Range(0, hid.Length).Where(i => hid[i]).ToArray(), hiddenTris = hiddenTris, bodyTris = tris, unmatched = unmatched,
+                        tuckIdx = Enumerable.Range(0, tk.Length).Where(i => tk[i] > 0).ToArray(),
+                    };
+                    data.tuck = data.tuckIdx.Select(i => tk[i]).ToArray();
+                    if (unmatched > bv.Length / 100) throw new Exception($"{id} {sport}: {unmatched} body vertices not matched to the outfit body (different mesh?)");
+                    File.WriteAllText(jsPath, JsonUtility.ToJson(data)); AssetDatabase.ImportAsset(jsPath);
+                    notes.Add($"{sport}: [{string.Join(",", parts)}] shared {(writeShared ? "written" : "reused")}, hidden {hiddenTris}/{tris} tris ({data.hidden.Length} verts, {unmatched} matched by nearest), tuck {data.tuckIdx.Length} verts max {(data.tuck.Length > 0 ? data.tuck.Max() / unitsPerMetre * 1000 : 0):F1} mm");
+                }
+                finally { UnityEngine.Object.DestroyImmediate(a.go); }
+            }
+            AssetDatabase.SaveAssets(); AssetDatabase.Refresh();
+            return $"[Hero1130Install] {id} outfits: " + string.Join("; ", notes);
         }
     }
 }

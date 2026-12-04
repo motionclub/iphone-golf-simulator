@@ -35,7 +35,7 @@ namespace GolfArcade.Tennis
         // EXAGGERATED (Adnan 11-29: "make the cigar way bigger and exaggerated"): the sheet's proportions blown up 1.7x, a cartoon stogie,
         // 184 mm long and 41 mm across; the tapered bite end still sits in the lip corner.
         public const float Scale = 1.7f;
-        public const float Length = .108f * Scale, Radius = .012f * Scale, Tuck = .013f, CornerMale = .017f, CornerFemale = .015f, YawOut = 34f, PitchDown = 14f;   // angled well out and down (gangster): it reads side-on from the front, not end-on
+        public const float Length = .108f * Scale, Radius = .012f * Scale, Tuck = .013f, CornerMale = .017f, CornerFemale = .015f, FemaleSize = .84f, YawOut = 34f, PitchDown = 14f;   // angled well out and down (gangster): it reads side-on from the front, not end-on
         const float TipR = .0032f * Scale, TaperLen = .026f * Scale, BandFrom = .029f * Scale, BandTo = .046f * Scale, EmberLen = .0025f * Scale, AshLen = .010f * Scale, CharLen = .008f * Scale;
         const int Segments = 24;
         static float BodyEnd => Length - AshLen - EmberLen;
@@ -155,24 +155,45 @@ namespace GolfArcade.Tennis
             }
             else
             {
-                f = head.InverseTransformDirection(look.transform.forward).normalized;
-                u = head.InverseTransformDirection(look.transform.up).normalized;
+                // CIGAR ALL HEROES 12-04: no face mesh (the six Hero1130 heroes have the face in the body). Take the hero's forward/up in the
+                // BIND pose (mesh space through the head's bindpose), not the current pose: an idle head turn tilted the old frame.
+                var bodyT = body.transform;
+                f = toHead.MultiplyVector(bodyT.InverseTransformDirection(look.transform.forward)).normalized;
+                u = toHead.MultiplyVector(bodyT.InverseTransformDirection(look.transform.up)).normalized;
             }
             f = (f - u * Vector3.Dot(f, u)).normalized; r = Vector3.Cross(u, f).normalized; u = Vector3.Cross(f, r).normalized;
 
             // the body's vertices in the face frame (x right, y up, z forward), around the head
-            var src = bm.vertices; var q = new List<Vector3>(4096);
-            foreach (var v in src)
+            var src = bm.vertices; var q = new List<Vector3>(4096); var onHead = new List<bool>(4096);
+            // which vertices ride the head (the head bone or a bone under it: jaw, eyes): the face, never the chest or the shoulders
+            var headBones = new bool[body.bones.Length];
+            for (int b = 0; b < body.bones.Length; b++) headBones[b] = body.bones[b] && (body.bones[b] == head || body.bones[b].IsChildOf(head));
+            var bw = bm.boneWeights; bool weights = bw.Length == src.Length;
+            for (int vi = 0; vi < src.Length; vi++)
             {
-                var p = toHead.MultiplyPoint3x4(v);
+                var p = toHead.MultiplyPoint3x4(src[vi]);
                 if (p.sqrMagnitude > .25f * .25f) continue;
                 q.Add(new Vector3(Vector3.Dot(p, r), Vector3.Dot(p, u), Vector3.Dot(p, f)));
+                bool h = true;
+                if (weights)
+                {
+                    var w = bw[vi]; float hw = 0;
+                    if (w.boneIndex0 < headBones.Length && headBones[w.boneIndex0]) hw += w.weight0;
+                    if (w.boneIndex1 < headBones.Length && headBones[w.boneIndex1]) hw += w.weight1;
+                    if (w.boneIndex2 < headBones.Length && headBones[w.boneIndex2]) hw += w.weight2;
+                    if (w.boneIndex3 < headBones.Length && headBones[w.boneIndex3]) hw += w.weight3;
+                    h = hw > .5f;
+                }
+                onHead.Add(h);
             }
             if (q.Count < 50) return false;
             Vector3 e = eye.HasValue ? new Vector3(Vector3.Dot(eye.Value, r), Vector3.Dot(eye.Value, u), Vector3.Dot(eye.Value, f)) : Vector3.zero;
             if (!eye.HasValue)
-            {   // no eyes to anchor to: the frontmost midline point is the nose; eyes ~4 cm above it
-                float best = float.MinValue; foreach (var p in q) if (Mathf.Abs(p.x) < .008f && p.z > best) { best = p.z; e = new Vector3(0, p.y + .04f, p.z); }
+            {   // no eyes to anchor to: the frontmost midline point OF THE HEAD is the nose; eyes ~4 cm above it.
+                // CIGAR ALL HEROES 12-04: over every vertex within 25 cm this found a woman's bust (the cigar sat on her chest).
+                float best = float.MinValue;
+                for (int k = 0; k < q.Count; k++) { var p = q[k]; if (onHead[k] && (weights || p.y > -.02f) && Mathf.Abs(p.x) < .008f && p.z > best) { best = p.z; e = new Vector3(0, p.y + .04f, p.z); } }
+                if (best == float.MinValue) return false;
             }
 
             // midline profile: the frontmost point per 1.5 mm of height
@@ -235,7 +256,9 @@ namespace GolfArcade.Tennis
             transform.localPosition = H(at);
             transform.localRotation = Quaternion.LookRotation(dir, u);
             float unit = Mathf.Abs(head.lossyScale.x) > 1e-6f ? Mathf.Abs(look.transform.lossyScale.x) / Mathf.Abs(head.lossyScale.x) : 1;
-            transform.localScale = Vector3.one * unit;
+            // FINGER HOLD 12-04: her cigar is a little smaller, in proportion to her hands (held between her fingers the full 41 mm cigar fanned
+            // them ~42 degrees and the skin between them folded; his ~33 is clean). Every size below (lips, tuck) follows the socket's scale.
+            transform.localScale = Vector3.one * unit * (look.female ? FemaleSize : 1f);
             // the nostrils: under the nose tip, either side, a little back
             noseL = H(new Vector3(-.0075f, yn - .009f, zn - .011f)); noseR = H(new Vector3(.0075f, yn - .009f, zn - .011f));
             FitReport = $"{(look.female ? "Female" : "Male")} cigar fit: lips found={found} eye=({e.x:0.000},{e.y:0.000},{e.z:0.000}) noseTip y={yn - e.y:+0.000;-0.000} z={zn - e.z:+0.000;-0.000}" +

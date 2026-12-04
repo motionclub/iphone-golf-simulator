@@ -31,14 +31,14 @@ namespace GolfArcade.Hub.Menu
             { "bay-tennis-nearby", ("Local play", "Friends in the same room: two phones, one TV.", new[] { "2 PLAYERS", "SAME ROOM" }, "volcano") },
             { "bay-tennis-online", ("Online", "Play your friends wherever they are.", new[] { "2 PLAYERS", "ONLINE" }, "resort") },
             { "bay-golf-round", ("Round", "Play a course on your own: its own holes, 9 or 18.", new[] { "1 PLAYER", "3 COURSES" }, null) },
-            { "bay-golf-pass", ("Local play", "Friends nearby join from their phones, or pass yours around.", new[] { "2-4 PLAYERS", "SAME ROOM" }, "wildisles") },
-            { "bay-golf-online", ("Online", "Play a round with friends online.", new[] { "2-4 PLAYERS", "ONLINE" }, "magma") },
+            { "bay-golf-pass", ("Local play", "Friends nearby join from their phones, or pass yours around.", new[] { "2-8 PLAYERS", "SAME ROOM" }, "wildisles") },
+            { "bay-golf-online", ("Online", "Play a round with friends online.", new[] { "2-8 PLAYERS", "ONLINE" }, "magma") },
             // phone casting (PLAN_PhoneCasting_GolfBowling.md): the app hosts it (HubSession.useCastScreen)
             { "bay-golf-cast", ("Phone screen", "This phone is the screen. Each friend's phone nearby joins and plays.", new[] { "1-3 PLAYERS", "NO TV" }, "cliffside") },
             { "bay-bowling-play", ("Play", "Ten frames in the open air: Rooftop, Beach Court or Crater.", new[] { "1 PLAYER", "3 VENUES" }, null) },
             { "bay-bowling-exhibition", ("Exhibition", "Bowl a full game against a CPU bowler.", new[] { "1 PLAYER", "VS CPU" }, "rooftop") },
-            { "bay-bowling-pass", ("Local play", "Up to four bowlers: friends nearby join from their phones, or pass yours.", new[] { "2-4 PLAYERS", "SAME ROOM" }, "beachcourt") },
-            { "bay-bowling-online", ("Online", "Bowl with friends wherever they are.", new[] { "2-4 PLAYERS", "ONLINE" }, "crater") },
+            { "bay-bowling-pass", ("Local play", "Up to eight bowlers: friends nearby join from their phones, or pass yours.", new[] { "2-8 PLAYERS", "SAME ROOM" }, "beachcourt") },
+            { "bay-bowling-online", ("Online", "Bowl with friends wherever they are.", new[] { "2-8 PLAYERS", "ONLINE" }, "crater") },
             { "bay-bowling-cast", ("Phone screen", "This phone is the screen. Each friend's phone nearby joins and bowls.", new[] { "1-3 PLAYERS", "NO TV" }, "rooftop") },
         };
         static readonly Dictionary<string, string> LastMap = new Dictionary<string, string> { { "tennis", "resort" }, { "golf", "cliffside" }, { "bowling", "rooftop" } };
@@ -222,8 +222,10 @@ namespace GolfArcade.Hub.Menu
         sealed class MapCard { public RectTransform face; public GameObject ring; public RawImage still; public Text name; public string id; public bool picked; public float k;
             public void Paint() { face.anchoredPosition = new Vector2(0, picked ? 10 : 6 * k); ring.SetActive(picked); var c = picked || k > .35f ? Color.white : new Color(.72f, .72f, .76f); if (still.color != c) still.color = c; } }
         sealed class Segment { public Image fill, on, edge; public Text label; public string key; public int index; public bool picked, lit;
-            public void Paint() { on.gameObject.SetActive(picked); fill.color = lit && !picked ? new Color(BrandColors.Bright.r, BrandColors.Bright.g, BrandColors.Bright.b, .85f) : BrandUi.Ink(.58f);
-                edge.color = picked ? BrandColors.Gold : lit ? BrandUi.WhiteA(.6f) : BrandUi.WhiteA(.16f); label.color = picked ? BrandColors.NavyInk : BrandUi.WhiteA(lit ? 1 : .78f);
+            /// The resting look: fill darkness, word alpha, edge alpha (the locker's tiles are solid and full white, 12-02).
+            public float ink = .58f, rest = .78f, edgeRest = .16f;
+            public void Paint() { on.gameObject.SetActive(picked); fill.color = lit && !picked ? new Color(BrandColors.Bright.r, BrandColors.Bright.g, BrandColors.Bright.b, .85f) : BrandUi.Ink(ink);
+                edge.color = picked ? BrandColors.Gold : lit ? BrandUi.WhiteA(.6f) : BrandUi.WhiteA(edgeRest); label.color = picked ? BrandColors.NavyInk : BrandUi.WhiteA(lit ? 1 : rest);
                 foreach (var s in label.GetComponents<Shadow>()) s.enabled = !picked; } }
         readonly List<MapCard> mapCards = new List<MapCard>();
         readonly List<Segment> choiceViews = new List<Segment>();

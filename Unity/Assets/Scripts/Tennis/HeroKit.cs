@@ -19,6 +19,8 @@ namespace GolfArcade.Tennis
         public struct Style
         {
             public string AccessoryFinish;
+            /// 12-02: the locker's HAT pick (HeroAccessories.ResolveHat: "tennis_visor" or "none"); null / "" = no hat (opponents, the roster).
+            public string Hat;
             /// CANDY CANE (11-30): the locker's racket skin id (PartyCosmetics.Rackets; null / "standard" = the classic racket). Look only.
             public string RacketSkin;
             public int Skin, HairColor, Headwear, Haircut; public bool Female; public float BodySize; public Color SkinTint, HairTint; public Color Shirt, Shorts, Shoes, Racket;
@@ -49,7 +51,11 @@ namespace GolfArcade.Tennis
             HeroRacketSkin.Apply(hero.matchLook, s.RacketSkin);
             // DRESS_MATCH_HEROES: the heroes wear the White tennis kit; a shirt / shorts / shoes pick (alpha 0 = kit colour) recolours it by role (MatchHeroLook.SetKit)
             hero.matchLook.SetKit(s.Shirt, s.Shorts, s.Shoes);
-            HeroAccessories.For(hero.matchLook).SetFinish(s.AccessoryFinish);
+            var acc = HeroAccessories.For(hero.matchLook);
+            acc.SetFinish(s.AccessoryFinish);
+            // 12-02: the hat is the locker's pick (no hat by default)
+            var hat = HeroAccessories.ResolveHat(hero.matchLook, s.Hat);
+            if (hat == null || !acc.Equip(AccessorySlot.Headwear, hat)) acc.Unequip(AccessorySlot.Headwear);
         }
     }
 }

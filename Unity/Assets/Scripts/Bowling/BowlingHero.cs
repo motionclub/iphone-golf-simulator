@@ -60,6 +60,10 @@ namespace GolfArcade.Bowling
             if (hero.Look && hero.Look.racketGrip) foreach (var r in hero.Look.racketGrip.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
             hero.Anim = HubHeroAnimator.Attach(go, tennisRun: TennisRun);
             if (hero.Anim) { hero.Anim.GameTime = true; hero.Anim.AfterPose += hero.PoseArms; }
+            // ARM-TORSO 12-02/03: the upper arms out of the torso while an authored bowling clip (Bowl_*) plays: the baked fix only while the arms on
+            // screen are the clip's own (not the swing's pendulum / balance arm), the slow safety net always; Emote_* and the plaza moves as shipped
+            if (hero.Look && hero.Anim) { var an = hero.Anim; HeroArmTorsoGuard.Attach(hero.Look, () => an && an.isActiveAndEnabled && an.Playing != null && an.Playing.StartsWith("Bowl") ? 1 : 0,
+                list => { if (an && an.isActiveAndEnabled && an.Playing != null && an.Playing.StartsWith("Bowl") && float.IsNaN(hero.ArmDeg) && hero.Balance <= .01f) list.Add((an.Playing, an.ActionTime, an.Weights.w)); }); }
             if (hero.Look)
             {
                 hero.upperArm = hero.Look.Bone(HumanBodyBones.RightUpperArm); hero.lowerArm = hero.Look.Bone(HumanBodyBones.RightLowerArm); hero.hand = hero.Look.Bone(HumanBodyBones.RightHand);
@@ -216,6 +220,8 @@ namespace GolfArcade.Bowling
         /// carrying the ball to the stance stays a walk. Off: the plaza's standard walk for everything (before/after films).
         public static bool TennisRun = true;
         public const float JogSpeed = 3.5f;
+        /// OG MOVES: the OG jog's authored speed (OgMoves.json, jog natural_speed_mps 3.2): the planted foot stands still at 1x.
+        public const float OgJogSpeed = 3.2f;
         const float JogDecel = 3.2f;
         /// How far ahead along the route the walker steers (corners become arcs of about this radius), how long the heading takes to
         /// settle into a turn, and the fastest it turns (deg/s).
@@ -259,6 +265,23 @@ namespace GolfArcade.Bowling
         /// Clips that hold the ball between both palms (seated with the ball; lifting it off the ball return).
         static bool TwoHandClip(string id) => id == BowlingClips.SitIdleBall || id == BowlingClips.Pickup || id == BowlingClips.PickupLow;
         /// Proof tools: the midpoint between the palms (the ball centre in a two-hand hold), in world space.
+        /// FROSTBITE (12-03, Adnan: "make sure they are holding its handle, aka the curve, like an umbrella"): the candy cane ball
+        /// (CandyCaneBall) is held by its crook, not as a ball: the bowling hand's fist closes round the crook's tube (CaneTubeR), the
+        /// palms are not pushed out to a ball's surface, and the holes are not turned. Set by CandyCaneBall while the cane is worn.
+        public bool CaneHold;
+        public const float CaneTubeR = .034f;
+        /// The crook's tube centre in the bowling hand's fist, the palm normal there (toward the curled fingers) and the knuckle line
+        /// (toward the thumb). False when the hand has no grip bones.
+        /// The bowling arm's shoulder (the cane hangs from the fist away from it as the arm swings).
+        public Vector3 BowlingShoulder => upperArm ? upperArm.position : transform.position + transform.up * 1.4f + transform.right * .17f;
+        public bool CaneGrip(out Vector3 centre, out Vector3 normal, out Vector3 across)
+        {
+            centre = normal = across = Vector3.zero;
+            if (!HeroBallGrip.Valid(gripR)) return false;
+            HeroBallGrip.Palm(gripR, out var c, out normal, out _, out across);
+            centre = c + normal * (PalmSkin(gripR) + CaneTubeR);
+            return true;
+        }
         public Vector3 HandsMid => hand && leftHand ? .5f * (hand.position + leftHand.position) : transform.position;
 
         void Update()
@@ -297,11 +320,24 @@ namespace GolfArcade.Bowling
                 if (settling) wantYaw = Mathf.LerpAngle(wantYaw, targetYaw, Mathf.InverseLerp(.6f, .15f, d));
                 yaw = Mathf.SmoothDampAngle(yaw, wantYaw, ref yawVel, TurnTime, MaxTurn, dt);
                 float off = Mathf.Abs(Mathf.DeltaAngle(yaw, wantYaw));
-                bool jog = TennisRun && !Ball && !sidestep && Anim;
-                float pace = sidestep ? SideStepSpeed : (jog ? JogSpeed : WalkSpeed) * Mathf.Lerp(.2f, 1, Mathf.InverseLerp(110, 25, off));   // facing away: turn first, a slow step or two
-                pace = Mathf.Min(pace, Mathf.Sqrt(2 * (jog ? JogDecel : StopDecel) * d) + .02f);      // brake to arrive at walking pace zero (not stop dead from 0.4 m/s)
+                // OG MOVES 12-02: every trip is the OG jog at its own speed, the ball carried in the hug (jog_hug); a few boards across is the side-step
+                bool ogMoves = Anim && Anim.OgActive;
+                bool jog = (ogMoves || TennisRun && !Ball) && !sidestep && Anim;
+                float jogSpeed = ogMoves ? OgJogSpeed : JogSpeed;
+                float pace = sidestep ? SideStepSpeed : (jog ? jogSpeed : WalkSpeed) * Mathf.Lerp(.2f, 1, Mathf.InverseLerp(110, 25, off));   // facing away: turn first, a slow step or two
+                // OG MOVES: with the stop one-shot armed the jog brakes to its entry speed at its own travel out, and the clip takes the last steps
+                bool ogStop = ogMoves && jog && last && Anim.WillStop;
+                if (ogStop) pace = Mathf.Min(pace, Mathf.Sqrt(Anim.StopEntrySpeed * Anim.StopEntrySpeed + 2 * JogDecel * Mathf.Max(0, d - Anim.StopTravel)) + .02f);
+                else pace = Mathf.Min(pace, Mathf.Sqrt(2 * (jog ? JogDecel : StopDecel) * d) + .02f);      // brake to arrive at walking pace zero (not stop dead from 0.4 m/s)
+                if (Anim)
+                {
+                    Anim.JogIntent = jog; Anim.RemainingHint = last ? d : -1;
+                    Anim.Sideways = sidestep && flatTo.sqrMagnitude > 1e-6f ? Mathf.Sign(Vector3.Dot(flatTo, Quaternion.Euler(0, yaw, 0) * Vector3.right)) : 0;
+                }
                 if (Anim && Anim.Seated) pace = 0;                                  // still getting up
                 speed = Mathf.SmoothDamp(speed, pace, ref speedVel, .12f, 6, dt);
+                // OG MOVES: through `start` / `stop` the body moves exactly as their feet do (measured on the hero), so nothing skates
+                if (ogMoves && Anim.TransSpeed >= 0) { speed = Anim.Transition == "stop" ? Mathf.Max(.12f, Anim.TransSpeed) : Anim.TransSpeed; speedVel = 0; }
                 float step = speed * dt; if (last) step = Mathf.Min(step, flatTo.magnitude);
                 var heading = sidestep || settling ? (dir.sqrMagnitude > 1e-8f ? dir.normalized : Vector3.zero) : Quaternion.Euler(0, yaw, 0) * Vector3.forward;
                 var p = transform.position + heading * step;
@@ -315,6 +351,9 @@ namespace GolfArcade.Bowling
                 if (!driven) speed = Mathf.MoveTowards(speed, 0, 6 * dt);   // the game stopped driving the body: come to rest
                 if (Anim && sitOnArrival && Mathf.Abs(Mathf.DeltaAngle(yaw, targetYaw)) < 5) Anim.Seated = true;
             }
+            if (!walking && Anim) { Anim.Sideways = 0; Anim.RemainingHint = -1; }
+            // OG MOVES: the ball in both arms (idle_hug / jog_hug) whenever it is carried outside the bowling clips
+            if (Anim) Anim.HoldBall = Anim.OgActive && CarryBothHands && !LegacyHands && Ball && !ClipPlaying && float.IsNaN(ArmDeg);
             driven = false;
             if (shiftPending && !ClipPlaying && Time.time - clipStarted > .2f) SettleApproach();
             transform.rotation = Quaternion.Euler(0, yaw, 0);
@@ -394,6 +433,17 @@ namespace GolfArcade.Bowling
             Reach(upperArm, lowerArm, hand, midProx, idxProx, litProx, false, centre, centre + (right * .8f - up * .55f).normalized * (r + .02f), fwd * .75f - up * .2f + right * .1f, w);
             Reach(leftUpper, leftLower, leftHand, lMidProx, lIdxProx, lLitProx, true, centre, centre + (-right * .95f + up * .2f).normalized * (r + .02f), fwd * .8f + up * .1f - right * .1f, w);
             return true;
+        }
+
+        /// OG MOVES: the ball centre between the two palms of the hug (palm centres pushed in along their normals by the ball's radius + skin).
+        Vector3 HugCentre()
+        {
+            HeroBallGrip.Palm(gripR, out var pr, out var nr, out _, out _); HeroBallGrip.Palm(gripL, out var pl, out var nl, out _, out _);
+            float r = BowlingLane.BallRadius + PalmSkin(gripR);
+            var a = pr + nr.normalized * r; var b = pl + nl.normalized * r;
+            var mid = .5f * (pr + pl);
+            // the palms face each other across the ball: their midpoint is its centre; the normals only settle the depth when the palms are uneven
+            return Vector3.Lerp(mid, .5f * (a + b), .3f);
         }
 
         /// One arm: the palm to `palm` (on the ball's surface), the fingers along `along`, the palm turned to face `ball`; the elbow down and out.
@@ -545,6 +595,15 @@ namespace GolfArcade.Bowling
                 }
                 return;
             }
+            if (carrying && Anim && Anim.OgActive && hand && leftHand)
+            {
+                // OG MOVES: the hug clip holds the ball to the chest; it sits between the palms (each palm then closed onto it, the fingers wrapped)
+                var hug = HeroBallGrip.Valid(gripR) && HeroBallGrip.Valid(gripL) ? HugCentre() : .5f * (hand.position + leftHand.position) + fwd * .05f;
+                Ball.position = carryW >= .999f || !HeroBallGrip.Valid(gripR) ? hug
+                    : Vector3.Lerp(HeroBallGrip.Seat(gripR, BowlingLane.BallRadius, PalmSkin(gripR)), hug, Mathf.SmoothStep(0, 1, carryW));
+                // (no ClosePalms here: the hug's palms are already on the ball, and its palm-facing turn switched in and out in one frame: 58-130 deg hand flips)
+                Hold(carryW > .5f); return;
+            }
             if (carrying && Carry(carryW, out var held))
             {
                 // while the carry eases in (the ball just picked up), the ball rides on the bowling hand's palm and slides to the carry point as the arms arrive
@@ -554,7 +613,7 @@ namespace GolfArcade.Bowling
                 Hold(carryW > .5f); return;
             }
             // empty hands on the authored locomotion / stand / seat (no bowling clip): palms in
-            if (!Ball && float.IsNaN(ArmDeg) && Anim && !LegacyHands) PalmsIn(1 - Anim.Weights.w, Anim.SeatWeight);
+            if (!Ball && float.IsNaN(ArmDeg) && Anim && !LegacyHands && !Anim.OgActive) PalmsIn(1 - Anim.Weights.w, Anim.SeatWeight);   // (OG MOVES: the OG clips' own hands; this roll turned the hug's palms ~280 deg back to the thigh, a 97 deg flip in one frame)
             else palmRollR = palmRollL = 0;   // (eased in again from nothing when the hands are free)
             if (!float.IsNaN(ArmDeg) && upperArm)
             {
@@ -592,6 +651,18 @@ namespace GolfArcade.Bowling
 #if UNITY_EDITOR
             if (System.Environment.GetEnvironmentVariable("BALL_GRIP") == "0") return;
 #endif
+            if (CaneHold)
+            {
+                // FROSTBITE: the bowling hand's fingers and thumb closed round the crook; a free off hand eases into a loose fist
+                float fp = HeroBallGrip.FingerPad(Female);
+                if (CaneGrip(out var g, out _, out _)) HeroBallGrip.Wrap(gripR, g, CaneTubeR, fp, hw, true, 125);
+                if (twoHands && HeroBallGrip.Valid(gripL))
+                {
+                    HeroBallGrip.Palm(gripL, out var lc, out var ln, out _, out _);
+                    HeroBallGrip.Wrap(gripL, lc + ln * (HeroBallGrip.PalmSkin(Female) + .03f), .03f, fp, hw * .7f, true, 110);
+                }
+                return;
+            }
             float r = BowlingLane.BallRadius, pad = HeroBallGrip.FingerPad(Female);
             var c = Ball.position;
             if (twoHands)
@@ -618,6 +689,7 @@ namespace GolfArcade.Bowling
         /// `both`: both palms are closed onto the ball; otherwise only a palm inside the ball is moved out (the bowling hand's fingers own its grip).
         void ClosePalms(Vector3 c, bool both, bool supportLeft = false)
         {
+            if (CaneHold) return;   // FROSTBITE: a cane in the fist, no ball surface to close the palms on
 #if UNITY_EDITOR
             if (System.Environment.GetEnvironmentVariable("BALL_PALMS") == "0") return;
 #endif

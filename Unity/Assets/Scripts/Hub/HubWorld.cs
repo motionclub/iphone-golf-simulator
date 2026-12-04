@@ -103,6 +103,7 @@ namespace GolfArcade.Hub
             var skin = !string.IsNullOrEmpty(skinHex) ? HeroKit.Hex(skinHex) : HeroKit.Hex(HeroKit.SkinHex[Mathf.Clamp(skinIndex, 0, 5)]);
             look.SetSkin(skin);
             look.SetKit(shirt, shorts, shoes);
+            Player.RememberLook(skin, shirt, shorts, shoes);   // MENU POSES 12-04: the golfer figure in the golf pose wears it too
             look.SetRacketColour(!string.IsNullOrEmpty(racket) ? HeroKit.Hex(racket) : new Color(0, 0, 0, 0));
             HeroAccessories.For(look).SetFinish(accessorySkin);
         }

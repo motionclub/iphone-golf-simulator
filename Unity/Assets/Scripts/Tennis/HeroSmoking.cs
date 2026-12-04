@@ -217,31 +217,42 @@ namespace GolfArcade.Tennis
         /// GripZ at `grip`, the cigar turned `rot`; then blended in by `w` from the pose underneath. Returns the hand's actual grip.
         /// ADNAN 11-29: "hold the cigar in between two fingers not the whole hand". The gap between the index and middle fingers, by their middle
         /// knuckles, where the cigar passes through (it crosses the hand along the palm's normal: the bite end on the palm side).
-        Vector3 GapPoint()
+        /// FINGER HOLD 12-04 (Adnan: "the fingers r super webbed, they should be holding the cigar in between the fingers"): the cigar sits
+        /// between the index and middle fingers out past the last finger joint (Contact along intermediate -> distal), not against the knuckles.
+        /// At the knuckles the two fingers had to fan ~25 degrees each round the 41 mm cigar and the skin between them stretched into a sheet;
+        /// out on the middle segments the same gap is a small part, so the fingers stay nearly parallel and close on the cigar from both sides.
+        public const float Contact = 1.25f; const float FingerR = .0085f;
+        Vector3 Touch(HumanBodyBones inter, HumanBodyBones distal)
         {
-            var ip = look.Bone(HumanBodyBones.RightIndexProximal); var ii = look.Bone(HumanBodyBones.RightIndexIntermediate);
-            var mp = look.Bone(HumanBodyBones.RightMiddleProximal); var mi = look.Bone(HumanBodyBones.RightMiddleIntermediate);
-            return Vector3.Lerp(Vector3.Lerp(ip.position, ii.position, .8f), Vector3.Lerp(mp.position, mi.position, .8f), .5f);
+            var i = look.Bone(inter); var d = look.Bone(distal);
+            return d ? Vector3.LerpUnclamped(i.position, d.position, Contact) : i.position;
         }
-        static readonly float[] TwoFingerCurl = { 1f, 1f, 2.7f, 2.9f };
-        /// The two-finger hold: index and middle nearly straight and spread round the cigar, ring and little tucked, the thumb out to the side.
+        Vector3 GapPoint() => (Touch(HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal) + Touch(HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal)) * .5f;
+        /// index, middle a gentle hold round the cigar; ring and little curled loosely under (not crushed into the palm)
+        static readonly float[] TwoFingerCurl = { .55f, .55f, 1.5f, 1.7f };
+        /// The two-finger hold: index and middle almost straight, parted just enough at their middle segments to close on the cigar from either
+        /// side, ring and little curled under, the thumb resting along the side.
         void TwoFingerHand()
         {
             anim.CurlFingers(false, 1, TwoFingerCurl, 13f, 16f, 8f);
             HandFrame(false, out var axis, out var across, out var palm);
+            float unit = Mathf.Abs(look.transform.lossyScale.x) > 1e-6f ? Mathf.Abs(look.transform.lossyScale.x) : 1;
             float r = HeroCigar.RadiusAt(GripZ) * cigar.transform.lossyScale.z;
             var centre = GapPoint();
-            foreach (var (prox, inter, side) in new[] { (HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexIntermediate, 1f), (HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightMiddleIntermediate, -1f) })
+            foreach (var (prox, inter, dist, side) in new[] { (HumanBodyBones.RightIndexProximal, HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal, 1f), (HumanBodyBones.RightMiddleProximal, HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal, -1f) })
             {
-                // spread so the finger's middle knuckle sits at the cigar's edge (half the cigar plus half a finger out from the gap's centre)
-                var p = look.Bone(prox); var i = look.Bone(inter); if (!p || !i) continue;
-                var d = i.position - p.position; if (d.sqrMagnitude < 1e-8f) continue;
-                float move = side * (r + .007f) - Vector3.Dot(i.position - centre, across);
-                p.rotation = Quaternion.FromToRotation(d.normalized, (d + across * move).normalized) * p.rotation;
+                // turn the finger at its knuckle so its contact point sits at the cigar's surface plus the finger's own half-thickness
+                var p = look.Bone(prox); if (!p || !look.Bone(inter)) continue;
+                for (int it = 0; it < 2; it++)
+                {
+                    var c = Touch(inter, dist); var d = c - p.position; if (d.sqrMagnitude < 1e-8f) break;
+                    float move = side * (r + FingerR * unit) - Vector3.Dot(c - centre, across);
+                    p.rotation = Quaternion.FromToRotation(d.normalized, (d + across * move).normalized) * p.rotation;
+                }
             }
             var tp = look.Bone(HumanBodyBones.RightThumbProximal); var ti = look.Bone(HumanBodyBones.RightThumbIntermediate); var td = look.Bone(HumanBodyBones.RightThumbDistal);
-            if (tp && ti) HubHeroAnimator.AimBone(tp, ti, (across * .8f + axis * .25f + palm * .2f).normalized);
-            if (ti && td) HubHeroAnimator.AimBone(ti, td, (across * .7f + axis * .5f + palm * .15f).normalized);
+            if (tp && ti) HubHeroAnimator.AimBone(tp, ti, (across * .55f + axis * .55f + palm * .25f).normalized);
+            if (ti && td) HubHeroAnimator.AimBone(ti, td, (across * .35f + axis * .8f + palm * .2f).normalized);
         }
 
         /// The cigar between the right index and middle fingers, its point GripZ in the gap at `grip`, its axis along `rot`'s forward (out of the back

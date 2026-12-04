@@ -163,6 +163,9 @@ namespace GolfArcade.Game {
         [System.Serializable] public sealed class PartyControllerReading {
             public int turn; public long shotID; public string player,outcome,phase;
             public bool myTurn,shared,putt; public double resultSeconds,carry,roll,apex,total;
+            /// Golf together (12-02): every golfer plays at once; `watching` names whom this phone watches once holed out ("" playing),
+            /// `shotClock` the seconds left to strike this phone's shot.
+            public bool together; public string watching=""; public double shotClock;
             public PartyControllerPlayer[] players;
         }
         [System.Serializable] public sealed class ControllerReading {

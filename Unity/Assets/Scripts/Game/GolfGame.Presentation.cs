@@ -253,7 +253,7 @@ namespace GolfArcade.Game {
             get {
                 if(!NetworkIntro) return (0,0,false);
                 var s=SportsMultiplayer.Instance.GolfState;
-                var playing=s.golfers.Where(g=>!g.dnf).ToArray();
+                var playing=s.golfers.Where(g=>!g.Out).ToArray();
                 return (playing.Count(g=>g.skipVote==s.hole),playing.Length,skipVotedFor==s.hole);
             }
         }

@@ -23,6 +23,8 @@ namespace GolfArcade.Multiplayer {
         bool versusMatch;
         /// A player has paused (their phone's pause or a dropped link): versus play holds on both phones until they are back.
         public bool Suspended=>suspended.Count>0;
+        /// A suspended phone (by id) that `counts` (doubles with more than two phones: one whose teammate is not playing for it).
+        public bool SuspendedAny(Func<string,bool> counts){foreach(var id in suspended)if(counts(id))return true;return false;}
         /// Seconds since the other phone was last heard (versus).
         public double PeerSilence=>Clock-lastPeer;
         double lastPeer;
@@ -31,6 +33,9 @@ namespace GolfArcade.Multiplayer {
         public NetworkTennisState TennisState {get;private set;}
         public NetworkGolfState GolfState {get;private set;}
         public NetworkGolfShot GolfShot {get;private set;}
+        /// Playing golf together: each golfer's latest shot with its path, by seat (the update carries them without).
+        public readonly System.Collections.Generic.Dictionary<int,NetworkGolfShot> GolfShots=new();
+        void KeepShot(NetworkGolfShot shot){ if(shot==null)return; if(GolfShot==null||shot.id>GolfShot.id)GolfShot=shot; if(!GolfShots.TryGetValue(shot.seat,out var had)||shot.id>had.id)GolfShots[shot.seat]=shot; }
         public float LocalTarget {get;private set;}
         public string EmoteWindow {
             get {
@@ -72,7 +77,7 @@ namespace GolfArcade.Multiplayer {
         void Initialize(NetworkConfiguration c) {
             GolfArcade.EnvironmentArt.DreamEnvironment.StartSession(c.seed,c.environmentUtc);
             pendingResult=null; startScheduled=false; scheduledStart=double.PositiveInfinity;
-            PresentationPolicy.Multiplayer=true; Configuration=c;Running=false;LocalTarget=0;lastSwing=lastStart=lastAbort=0;eventID=0;lastTick=lastRevision=-1;nextSnapshot=lastMove=0;nextStats=maxSnapshotGap=0;lastSnapshot=packetAt=Clock;clockOffset=0;suspended.Clear();EmitFailures=0;GolfShot=null;TennisState=null;GolfState=null;compactSnapshots=false;
+            PresentationPolicy.Multiplayer=true; Configuration=c;Running=false;LocalTarget=0;lastSwing=lastStart=lastAbort=0;eventID=0;lastTick=lastRevision=-1;nextSnapshot=lastMove=0;nextStats=maxSnapshotGap=0;lastSnapshot=packetAt=Clock;clockOffset=0;suspended.Clear();EmitFailures=0;GolfShot=null;GolfShots.Clear();TennisState=null;GolfState=null;compactSnapshots=false;
             tennisView=FindFirstObjectByType<TennisGame>();golfView=FindFirstObjectByType<GolfGame>();bowlingView=FindFirstObjectByType<GolfArcade.Bowling.BowlingGame>();
             versusMatch=c.sport=="tennis"&&TennisVersusEnabled || c.sport=="bowling"; lastPeer=Clock;
             if(c.sport=="bowling") {
@@ -91,8 +96,11 @@ namespace GolfArcade.Multiplayer {
                 if(c.sport=="tennis") {tennis=new(c.sets,c.games,c.participants.Where(p=>p.seat>=0).OrderBy(p=>p.seat).Select(p=>p.loadout?.emotes).ToArray(),intro:true,seed:c.seed,venue:c.venue=="volcano"?2:c.venue=="skyscraper"?1:0);TennisState=tennis.State;golf=null;tennis.Result=Result;compactSnapshots=NetworkTuning.CompactSnapshots&&NetworkTennisWire.SelfTest();}
                 else {
                     // pass the phone: every golfer is on this phone, so no hole intros and turns just pass
-                    bool shared=c.participants.Where(p=>p.seat>=0).All(p=>c.Controls(c.localID,p.seat));
-                    golf=new(c.participants.Where(p=>p.seat>=0).Select(p=>p.seat).ToArray(),c.seed,intro:!shared,courseKey:c.venue,playing:golfView?golfView.PlayingCourse:null,waitForLoad:true,sharedPhone:shared,twists:!c.twistsOff,world:true,castScreen:c.HasCastScreen);GolfState=golf.State;tennis=null;golf.Result=Result;golf.Shot=shot=>{GolfShot=shot;Send("golfShot",JsonUtility.ToJson(shot));};
+                    // (bots are nobody's: a table of this phone's players and bots plays as passing the phone does)
+                    bool shared=c.participants.Where(p=>p.seat>=0&&!p.bot).All(p=>c.Controls(c.localID,p.seat));
+                    // (one person and bots, playing together: their own golfer on their own phone, as online; not a phone passed round)
+                    if(c.together&&c.participants.Count(p=>p.seat>=0&&!p.bot)==1) shared=false;
+                    golf=new(c.participants.Where(p=>p.seat>=0).Select(p=>p.seat).ToArray(),c.seed,intro:!shared,courseKey:c.venue,playing:golfView?golfView.PlayingCourse:null,waitForLoad:true,sharedPhone:shared,twists:!c.twistsOff,world:true,castScreen:c.HasCastScreen,together:c.together,elimination:c.mode==NetworkConfiguration.EliminationGolf);GolfState=golf.State;tennis=null;golf.Result=Result;golf.Shot=shot=>{KeepShot(shot);Send("golfShot",JsonUtility.ToJson(shot));};golf.SetBots(c.BotSeats,c.seed);
                     golf.SamePhone=seat=>{var phone=PhoneOf(c,seat);return c.participants.Where(p=>p.seat>=0&&PhoneOf(c,p.seat)==phone).Select(p=>p.seat).ToArray();};
                     if(golfView&&!shared) golf.ConfigureIntro(golfView.NetworkIntroFull,golfView.NetworkVenueSeconds,golfView.NetworkStartSeconds,
                         0,0,golfView.NetworkEmoteSeconds);}   // (no golfer introduction any more, 2026-10-19: the flyover goes straight to the address)
@@ -163,12 +171,11 @@ namespace GolfArcade.Multiplayer {
                         var s=NetworkTennisWire.Read(p.payload);if(s==null||s.tick<lastTick)return;lastTick=s.tick;TennisState=s;if(s.complete)Running=false;
                     } else {
                         var s=JsonUtility.FromJson<NetworkGolfState>(p.payload);if(s==null||s.revision<lastRevision)return;lastRevision=s.revision;
-                        if(s.shot?.path!=null&&s.shot.path.Length>1)GolfShot=s.shot;GolfState=s;if(s.complete)Running=false;
+                        if(s.shot?.path!=null&&s.shot.path.Length>1)KeepShot(s.shot);GolfState=s;if(s.complete)Running=false;
                     }
                     lastSnapshot=Clock;packetAt=p.sentAt;break;
                 case "golfShot":
-                    if(p.sender!=Configuration.hostID)return;var shot=JsonUtility.FromJson<NetworkGolfShot>(p.payload);
-                    if(shot!=null&&(GolfShot==null||shot.id>GolfShot.id))GolfShot=shot;break;
+                    if(p.sender!=Configuration.hostID)return;KeepShot(JsonUtility.FromJson<NetworkGolfShot>(p.payload));break;
                 case "suspend":suspended.Add(p.payload);if(TennisState!=null)TennisState.paused=true;if(GolfState!=null)GolfState.paused=true;break;
                 case "resumePeer":suspended.Remove(p.payload);break;
                 case "drop":suspended.Remove(p.payload);if(Bowling){bowlingView?.NetworkDrop(Configuration.Seat(p.payload));break;}if(IsHost){tennis?.Drop(Configuration.Seat(p.payload));foreach(var s in Configuration.SeatsOn(p.payload))golf?.Drop(s);SendSnapshot(true);}break;
@@ -217,6 +224,8 @@ namespace GolfArcade.Multiplayer {
                 case "presentationSkip":case "golfContinue":return Instance.Configuration.sport!="golf";
                 case "toss":
                     Instance.Submit(new NetworkInput {action="toss",age=Instance.tennisView?.TossSeenAgo??0});return true;
+                // golf together: holed out, ◀ ▶ picks whom to watch (GolfGame.Together.cs)
+                case "golfSpectate":Instance.golfView?.Spectate(m.value<0?-1:1);return true;
                 case "golfEmote":
                     // during a hole's intro the golfer up's emote button picks their intro emote (GolfGame.ChooseIntroEmote)
                     if(Instance.GolfState?.phase=="intro"){Instance.golfView?.ChooseIntroEmote((int)m.value);return true;}
@@ -262,8 +271,12 @@ namespace GolfArcade.Multiplayer {
             if(golf!=null) {
                 var path=golf.State.shot?.path;
                 if(!full&&golf.State.shot!=null)golf.State.shot.path=null;
+                // (playing together: up to eight shots at once; their paths come in their own golfShot packets, never in the update)
+                var paths=golf.State.shots?.Select(x=>x?.path).ToArray();
+                if(golf.State.shots!=null)foreach(var x in golf.State.shots)if(x!=null&&x!=golf.State.shot)x.path=null;
                 var json=JsonUtility.ToJson(golf.State);
                 if(golf.State.shot!=null)golf.State.shot.path=path;
+                if(paths!=null)for(int i=0;i<paths.Length;i++)if(golf.State.shots[i]!=null&&golf.State.shots[i]!=golf.State.shot)golf.State.shots[i].path=paths[i];
                 Send("snapshot",json,full);
             }
         }

@@ -104,6 +104,8 @@ namespace GolfArcade.Game
         string HoleOutReaction(CourseShot shot)
         {
             int toPar = holeStrokes - hole.Par;
+            // OG MOVES 12-02 (Adnan 12-01): ace / eagle = the golf fist pump (react_win), birdie / par = react_good, bogey = react_meh, worse = react_bad
+            if (GolfArcade.Tennis.OgMoves.On) { var og = GolfArcade.Tennis.OgMoves.GolfReaction(holeStrokes, toPar); if (golfer.HasMove(og)) return og; }
             // EMOTE STANDARD: an ace = the victory spin, eagle = jump for joy, birdie/par = fist pump, bogey = slump, worse = an angry stomp
             string move = holeStrokes == 1 ? "Emote_Victory" : toPar <= -2 ? "Emote_JumpJoy" : toPar == -1 ? "Emote_FistPump" : toPar == 0 ? "Emote_FistPump" : toPar == 1 ? "Emote_Slump" : "Emote_Stomp";
             if (!golfer.HasMove(move)) move = holeStrokes == 1 || toPar <= -2 ? "Cheer" : toPar == -1 ? "FistPump" : toPar == 0 ? "FistPump" : "Idle";

@@ -74,6 +74,8 @@ final class MultiplayerService {
     /// (2026-11-11: the guest's heartbeat never stopped, its game was silent for 44 s, the host's CPU took it over).
     @ObservationIgnored private var lastMoveFrom: [String: Double] = [:]
     @ObservationIgnored private var lastOwnMove = -Double.infinity
+    /// Each guest's app launch as seen in the moves the nearby host relays from it (relayMove).
+    @ObservationIgnored private var relayedLaunch: [String: String] = [:]
     @ObservationIgnored private var nextWake: [String: Double] = [:]
     @ObservationIgnored private var nextSelfWake = 0.0
     @ObservationIgnored private var waitingNotice: Set<String> = []
@@ -206,7 +208,9 @@ final class MultiplayerService {
         guard isNearby || lobby?.hasCastScreen == true, lobby?.sport == .golf else { throw MultiplayerError.invalidOperation("Shared-phone guests are available in local golf.") }
         let controller = phone ?? localID
         guard lobby!.guestController(controller) else { throw MultiplayerError.invalidOperation(lobby!.hasCastScreen ? "Add the guest to a player's phone: this phone is the screen." : "Guests play on the host's phone.") }
-        let number = (1...4).first { n in !lobby!.participants.contains { $0.name == "Guest \(n)" } } ?? 4
+        // (a guest plays: with every seat taken by people it would only watch; a bot gives its seat up)
+        guard lobby!.freeSeat != nil || !lobby!.bots.isEmpty else { throw MultiplayerError.full }
+        let number = (1...PartyLimits.maxPlayers).first { n in !lobby!.participants.contains { $0.name == "Guest \(n)" } } ?? PartyLimits.maxPlayers
         let palette = ["F4A65A", "78C5E8", "C997DF", "8AD0AD", "F19DAB", "F5DD7C"]
         let used = Set(lobby!.participants.compactMap { $0.loadout?.colours["shirt"] })
         let shirt = palette.filter { !used.contains($0) }.randomElement() ?? palette[0]
@@ -540,7 +544,30 @@ final class MultiplayerService {
             leave(); throw MultiplayerError.unavailable(why ?? "Could not reach your friend's party. Ask them to invite you again.")
         }
     }
-    func quickMatch(_ sport: MultiplayerSport, golfPlayers: Int = 4) async throws {
+    /// Quick play's table size for golf and bowling: the search takes anyone it finds up to this many, and bots fill the rest (12-02).
+    /// Golf fills all eight places (everyone plays each hole at once, so a full table is no longer to wait through); bowling, still
+    /// bowled in turn, fills to four.
+    static let quickPlayers = 4
+    static func quickTable(_ sport: MultiplayerSport) -> Int { sport == .golf ? PartyLimits.maxPlayers : quickPlayers }
+    /// Quick play golf online (and quick play's table of bots): every golfer plays each hole at the same time (Unity's
+    /// NetworkGolfState.together). Kept through rematches; gone when the lobby is left.
+    @ObservationIgnored private(set) var playTogether = false
+    /// Quick play online (golf, bowling): until then, the lobby's owner keeps the match open to everyone else searching (Game Center
+    /// adds them to it), so the people searching at the same time play together; then bots take the places left and it starts.
+    @ObservationIgnored private(set) var quickGatherUntil: Double?
+    @ObservationIgnored private var gatherRunning = false
+    /// Seconds left before quick play stops looking for more people and starts (nil: not gathering).
+    var quickGatherSecondsLeft: Double? { quickGatherUntil.map { max(0, $0 - now) } }
+    private var gathering: Bool {
+        guard let until = quickGatherUntil, now < until, let lobby else { return false }
+        return lobby.participants.filter { $0.seat >= 0 && !$0.isBot }.count < PartyLimits.maxPlayers
+    }
+    /// How long quick play looks for other people before it plays with whoever it found, or with bots alone.
+    static var quickSearchSeconds: Double = 20
+    /// The size quick play is filling to (golf and bowling), while it searches and in its lobby until the match starts.
+    @ObservationIgnored private(set) var quickBotTarget: Int?
+    func quickMatch(_ sport: MultiplayerSport, golfPlayers: Int? = nil) async throws {
+        let golfPlayers = golfPlayers ?? Self.quickTable(sport)
         guard transport == nil, !searching else { throw MultiplayerError.invalidOperation("Leave the current lobby first.") }
         guard gameCenter?.joining != true else { throw MultiplayerError.invalidOperation("Finish joining your friend first.") }
         guard sport != .tennis || hasScreen else {
@@ -551,16 +578,138 @@ final class MultiplayerService {
         searchGeneration += 1; let operation = searchGeneration
         defer { if operation == searchGeneration { searching = false } }
         let began = now
+        let bots = MultiplayerLobby.botSports.contains(sport)
+        quickBotTarget = bots ? min(PartyLimits.maxPlayers, max(2, golfPlayers)) : nil
         do {
-            try await ensureGameCenter().quickMatch(sport: sport, count: golfPlayers)
+            while true {
+                // (the search takes up to eight people whatever the table size: everyone searching at once plays together)
+                // golf and bowling: what is left of the search window (a match turned down for its delay searched part of it)
+                let window = max(4, Self.quickSearchSeconds - max(0, now - began))
+                try await ensureGameCenter().quickMatch(sport: sport, count: bots ? PartyLimits.maxPlayers : golfPlayers, flexible: bots ? window : nil)
+                // 12-02: a stranger's match is played only on a bearable connection (QuickDelayGate); the owner waits for its guests'
+                if try await connectionBearable(sport, operation: operation) { break }
+                Analytics.track("quick_match_too_slow", ["sport": sport.rawValue, "seconds": String(Int(now - began))])
+                try await Task.sleep(for: .seconds(QuickDelayGate.retryPause))
+                guard operation == searchGeneration else { throw CancellationError() }
+                if bots, now - began >= Self.quickSearchSeconds { throw MultiplayerError.nobodyFound }   // (bots below)
+            }
             Analytics.track("quick_match_found", ["sport": sport.rawValue, "seconds": String(Int(now - began))])
+            // found someone: the match stays open to anyone else still searching until the search window is up (update: gather)
+            if bots { quickGatherUntil = max(began + Self.quickSearchSeconds, now + 3); playTogether = sport == .golf }
+        }
+        catch MultiplayerError.nobodyFound where bots && operation == searchGeneration {
+            // nobody else is playing right now: a table of bots on this phone (no network), so the player never waits for nothing
+            Analytics.track("quick_match_bots", ["sport": sport.rawValue, "seconds": String(Int(now - began))])
+            searching = false
+            try playWithBots(sport, players: quickBotTarget ?? Self.quickPlayers)
         }
         catch {
             Analytics.track("quick_match_failed", ["sport": sport.rawValue, "seconds": String(Int(now - began)), "cancelled": String(error is CancellationError)])
             if operation == searchGeneration { quickSport = nil; lastError = error.localizedDescription }; throw error
         }
     }
-    func cancelSearch() { searchGeneration += 1; gameCenter?.cancelSearch(); searching = false; if transport == nil { quickSport = nil } }
+    // MARK: quick play's connection check (12-02, QuickDelayGate)
+
+    /// Quick play is checking the connection to the players Game Center paired (the panel says so instead of "starting").
+    private(set) var checkingConnection = false
+    /// Players turned down for a slow link (their id → until when): never played with again for a while, whoever is the owner.
+    @ObservationIgnored private var quickAvoid: [String: Double] = [:]
+    /// Owner: guests of this quick match whose connection passed the check (the match starts only with them).
+    @ObservationIgnored private var linkCleared: Set<String> = []
+    /// Guest: the owner found this phone's connection too slow (its own check says so too, this is the owner's word).
+    @ObservationIgnored private var toldTooSlow = false
+    @ObservationIgnored private var aloneSince: Double?
+    /// A quick play lobby over Game Center (strangers), before its match: the one kind of lobby whose delay is checked.
+    var quickDelayChecked: Bool {
+        quickSport != nil && !isNearby && transport != nil && transport === gameCenter && gameCenter?.quickLinked == true && lobby?.phase == .lobby
+    }
+    func avoiding(_ id: String) -> Bool { (quickAvoid[id] ?? 0) > now }
+    /// After Game Center paired this phone: true once the link to the owner is bearable (the owner itself: at once). False: this phone
+    /// left the match (too slow, or the owner said so) and the caller looks again.
+    private func connectionBearable(_ sport: MultiplayerSport, operation: Int) async throws -> Bool {
+        let began = now
+        toldTooSlow = false; linkWindow = LinkWindow(); nextPing = 0; nextLinkReport = 0
+        checkingConnection = true; defer { checkingConnection = false }
+        while true {
+            guard operation == searchGeneration else { throw CancellationError() }
+            if let lobby, lobby.ownerID == localID { return true }   // the owner checks its guests (noteLink) and starts only with them
+            if transport == nil { return false }                       // the match fell apart under us: look again
+            let owner = lobby?.ownerID
+            var verdict = QuickDelayGate.verdict(linkWindow, sport: sport)
+            if toldTooSlow || owner.map(avoiding) == true { verdict = .tooSlow }
+            if verdict == .measuring, now - began > QuickDelayGate.patience { verdict = .tooSlow }
+            switch verdict {
+            case .ok:
+                SportsDiagnostics.write(String(format: "quick match: connection to the owner %.0f ms (jitter %.0f ms, loss %.0f%%), playing", linkWindow.medianRTT * 1000, linkWindow.jitter * 1000, linkWindow.lossPercent))
+                return true
+            case .tooSlow:
+                SportsDiagnostics.write(String(format: "quick match: connection to the owner too slow for %@ (%.0f ms, jitter %.0f ms, loss %.0f%%%@), looking again",
+                                               sport.rawValue, linkWindow.medianRTT * 1000, linkWindow.jitter * 1000, linkWindow.lossPercent, toldTooSlow ? ", the owner said so" : ""))
+                if let owner { quickAvoid[owner] = now + QuickDelayGate.avoidSeconds }
+                let keep = (quickSport, quickBotTarget)
+                leave("quick match: connection too slow")
+                // (leave ends any search; this one goes on: same search, same table)
+                (quickSport, quickBotTarget) = keep; searchGeneration = operation; searching = true
+                return false
+            case .measuring:
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+    /// Owner of a quick match: every remote player seated has passed the connection check (bots and this phone need none).
+    private var quickLinksCleared: Bool {
+        guard quickDelayChecked, let lobby else { return true }
+        return lobby.participants.filter { $0.seat >= 0 && !$0.isBot && !$0.isGuest && $0.id != localID }.allSatisfy { linkCleared.contains($0.id) }
+    }
+    /// Owner: a guest's connection report while a quick match gathers (and in any lobby, for the round trip the lobby shows).
+    private func noteLobbyLink(from peer: String, report: String) {
+        guard let state = lobby, state.phase == .lobby, let i = state.participants.firstIndex(where: { $0.id == peer }),
+              let r = LinkWindow.parseFull(report: report) else { return }
+        if r.grade != .unknown {
+            let ms = Int((r.rtt * 1000).rounded())
+            if let old = state.participants[i].rttMs, abs(old - ms) < 15 {} else { lobby!.participants[i].rttMs = ms; lobby!.revision += 1; publishLobby() }
+        }
+        guard quickDelayChecked, let sport = quickSport, !linkCleared.contains(peer) else { return }
+        switch QuickDelayGate.verdict(grade: r.grade, rtt: r.rtt, jitter: r.jitter, loss: r.loss, sport: sport) {
+        case .ok: linkCleared.insert(peer); SportsDiagnostics.write("quick match: \(peer.suffix(6))'s connection passed (\(Int(r.rtt * 1000)) ms)"); advancePhase()
+        case .tooSlow:
+            // its own check leaves on the same numbers; this makes sure (and nobody plays it again for a while)
+            quickAvoid[peer] = now + QuickDelayGate.avoidSeconds
+            SportsDiagnostics.write("quick match: \(peer.suffix(6))'s connection too slow (\(Int(r.rtt * 1000)) ms), told to look again")
+            try? transmit("tooSlow", to: [peer])
+        case .measuring: break
+        }
+    }
+    /// Owner of a quick match: a guest that has not passed the check long after it came in is told to look again (its report never
+    /// arrived, or it never finished measuring); the match never starts with it.
+    @ObservationIgnored private var uncheckedSince: [String: Double] = [:]
+    @ObservationIgnored private var nextUncheckedNudge: Double = 0
+    private func quickUncheckedTick() {
+        guard isOwner, quickDelayChecked, let lobby else { uncheckedSince.removeAll(); return }
+        let waiting = lobby.participants.filter { $0.seat >= 0 && !$0.isBot && !$0.isGuest && $0.id != localID && !linkCleared.contains($0.id) }.map(\.id)
+        uncheckedSince = uncheckedSince.filter { waiting.contains($0.key) }
+        for id in waiting where uncheckedSince[id] == nil { uncheckedSince[id] = now }
+        guard now >= nextUncheckedNudge else { return }
+        let late = uncheckedSince.filter { now - $0.value > QuickDelayGate.patience + 4 }.map(\.key)
+        guard !late.isEmpty else { return }
+        nextUncheckedNudge = now + 2
+        SportsDiagnostics.write("quick match: \(late.count) player(s) never passed the connection check, told to look again")
+        try? transmit("tooSlow", to: late)
+    }
+    /// Owner of a quick tennis match whose opponent left before it started (too slow, or gone): look for another at once.
+    private func quickAloneTick() {
+        quickUncheckedTick()
+        guard isOwner, quickDelayChecked, quickSport == .tennis, !searching, let lobby, let transport else { aloneSince = nil; return }
+        guard transport.peers.isEmpty, lobby.competitors.filter({ $0.id != localID }).isEmpty else { aloneSince = nil; return }
+        if aloneSince == nil { aloneSince = now; return }
+        guard now - aloneSince! > 1.5 else { return }
+        aloneSince = nil
+        SportsDiagnostics.write("quick match: the tennis opponent left before the start, looking again")
+        leave("quick match: the opponent left before the start")
+        Task { @MainActor [weak self] in try? await self?.quickMatch(.tennis) }
+    }
+
+    func cancelSearch() { searchGeneration += 1; gameCenter?.cancelSearch(); searching = false; if transport == nil { quickSport = nil; quickBotTarget = nil; quickGatherUntil = nil; playTogether = false } }
     /// `quick`: a lobby for that sport that readies itself and starts as soon as it can (two phones playing tennis in one room). Golf and
     /// bowling (LOCAL PLAY on the menu) ready themselves too, but wait for the host's START: more friends can still join.
     /// `screen`: phone casting (PLAN_PhoneCasting_GolfBowling.md): this phone is the screen for that sport (golf or bowling). It
@@ -636,13 +785,21 @@ final class MultiplayerService {
     /// closest to the hole wins: Unity's NetworkGolfRound), bowling is ten frames. Nearby and pass-the-phone games, like solo play,
     /// keep every setting.
     static let onlineSets = 1, onlineGolfHoles = 9
+    /// 12-04 (Adnan: "online play is only bo3 games"): online tennis is the best of 3 games (first to 2). With a player on a build from
+    /// before (no `partyModesOK`, which would refuse a 2-game match) it stays first to 3 games, the shortest those builds know.
+    static let onlineTennisGames = 2, olderBuildTennisGames = 3
     var playsOnlineRules: Bool { transport != nil && !isNearby }
     /// Brings the lobby to the online rules (nothing changes for a nearby lobby). Called wherever the lobby is set up or started, so
     /// the screens show the real rules and a settings change from an older phone cannot start a longer match.
     private func applyOnlineRules() {
         guard playsOnlineRules, let l = lobby else { return }
         if l.sport == .tennis, l.sets != Self.onlineSets { lobby?.sets = Self.onlineSets; lobby?.revision += 1 }
-        if l.sport == .golf {
+        if l.sport == .tennis {
+            let games = l.competitors.isEmpty || l.canPlayPartyModes ? Self.onlineTennisGames : Self.olderBuildTennisGames
+            if l.games != games { lobby?.games = games; lobby?.revision += 1 }
+        }
+        // (elimination golf is its own five holes: configure sets its venue through PartyModes.golfVenue)
+        if l.sport == .golf, l.mode != PartyMode.eliminationGolf.rawValue {
             let course = MultiplayerLobby.currentGolfVenue(MultiplayerLobby.golfRoundParts(l.venue).course)
             let fixed = MultiplayerLobby.golfRound(MultiplayerLobby.golfVenues.contains(course) ? course : "cliffside", holes: Self.onlineGolfHoles, link: true)
             if fixed != l.venue { lobby?.venue = fixed; lobby?.revision += 1 }
@@ -656,14 +813,24 @@ final class MultiplayerService {
             : sport == .bowling ? (venue.flatMap { BowlingVenueChoice.resolve($0)?.rawValue } ?? session.bowlingVenue) : (venue ?? "resort")
         guard MultiplayerLobby.validVenue(venue, sport: sport), (1...3).contains(sets), [1,3,6].contains(games) else { throw MultiplayerError.invalidOperation("Invalid match settings.") }
         if lobby?.hasCastScreen == true, !MultiplayerLobby.castSports.contains(sport) { throw MultiplayerError.invalidOperation("Tennis needs a TV or Mac, not a phone screen.") }
-        if sport != .golf { lobby?.participants.removeAll { $0.isGuest } }
+        // (pass-the-phone guests are golf's; bots play golf and bowling)
+        lobby?.participants.removeAll { $0.isBot ? !MultiplayerLobby.botSports.contains(sport) : $0.isGuest && sport != .golf }
         lobby?.configure(sport: sport, venue: venue)
+        if let mode = lobby?.mode, PartyMode(rawValue: mode)?.sport != sport { lobby?.mode = nil }   // (12-04: a party mode is one sport's)
+        if lobby?.mode == PartyMode.eliminationGolf.rawValue { lobby?.venue = PartyModes.golfVenue(venue) }
         lobby?.readyCheck = nil   // (another game: the leader presses Start again)
         for i in lobby!.participants.indices where lobby!.participants[i].isGuest { lobby!.participants[i].ready = true }
         lobby?.sets = sets; lobby?.games = games
         // golf has no round twists (10-27): said on the wire too, so a phone on an earlier build deals none either
         lobby?.twistsOff = sport == .golf ? true : nil
         applyOnlineRules()
+        publishLobby()
+    }
+    /// Tennis singles or doubles (12-02): the leader's pick, kept until changed. Played as doubles only when everyone's build can.
+    func setTennisDoubles(_ on: Bool) throws {
+        try requireOwnerIdle()
+        guard lobby?.sport == .tennis else { throw MultiplayerError.invalidOperation("Doubles is tennis only.") }
+        lobby?.setDoubles(on)   // (12-03: four seats in doubles, two in singles)
         publishLobby()
     }
     /// Golf's round length: the course's own holes (0), 9 or 18, and whether a longer round goes on into the next courses or
@@ -690,6 +857,8 @@ final class MultiplayerService {
             if state.participants[i].seat != seat { state.participants[i].seat = seat; changed = true }
             if seat < 0, state.participants[i].ready { state.participants[i].ready = false; changed = true }
         }
+        let before = state.participants.map { "\($0.id)#\($0.seat)" }
+        state.reseatGuests(); if state.participants.map({ "\($0.id)#\($0.seat)" }) != before { changed = true }
         guard changed else { return }
         state.queue.removeAll(); state.revision += 1; lobby = state; publishLobby()
     }
@@ -707,6 +876,7 @@ final class MultiplayerService {
             state.participants[i].seat = seat
             state.participants[i].ready = state.participants[i].id == localID
         }
+        state.reseatGuests()
         // Tennis is played on a TV: a game that could never begin is refused now, in words, instead of a ready check that never ends
         // (10-27 harness: the guest tapped Ready and nothing ever happened).
         guard state.hasScreenForSport else { throw MultiplayerError.invalidOperation(state.startReason) }
@@ -731,19 +901,25 @@ final class MultiplayerService {
     func startMatch() throws {
         try requireOwnerIdle()
         guard onMatchRequested != nil || !SportsSession.shared.active else { throw MultiplayerError.invalidOperation("Finish the current sport session first.") }
-        guard let lobby, lobby.canStart else { throw MultiplayerError.invalidOperation(lobby?.startReason ?? "Invite another player to play.") }
+        guard var lobby, lobby.canStart else { throw MultiplayerError.invalidOperation(lobby?.startReason ?? "Invite another player to play.") }
+        // 12-04 party modes (PartyModes): played when every build can; the empty seats fill with bots to eight
+        let mode = PartyModes.modeForMatch(lobby)
+        if mode != nil, fillWithBots(to: PartyModes.players, publish: false) > 0, let filled = self.lobby { lobby = filled }
         presentationReadyAt.removeAll(); scheduledRunAt = 0; silent.removeAll(); silenceArmedAt = .infinity; stats = NetStats()
         awaitingCalibration.removeAll(); calibrationNoticed = false
         loadReports.removeAll()
         linkSteadySince.removeAll(); linkHeardAt.removeAll()
         assignViews()
         applyOnlineRules()
+        if let fresh = self.lobby { lobby = fresh }   // (12-04: the match is played to the rules just applied: online tennis's games)
         let id = UUID().uuidString
         self.lobby?.matchID = id; self.lobby?.phase = .loading; self.lobby?.readyCheck = nil; emotes.removeAll()
         loadingStarted = now; loadingNeedsDecision = false; winnerSeat = -1; quickSport = nil
         for i in self.lobby!.participants.indices { self.lobby!.participants[i].loaded = false; self.lobby!.participants[i].calibrated = false; self.lobby!.participants[i].setupStep = nil; self.lobby!.participants[i].linkOK = false; self.lobby!.participants[i].paused = nil }
         self.lobby?.revision += 1; publishLobby()
-        let config = MultiplayerMatchConfiguration(lobbyID: lobby.id, matchID: id, hostID: localID, localID: "", sport: lobby.sport.rawValue, venue: lobby.venue, sets: lobby.sets, games: lobby.games, seed: Int.random(in: 1...Int(Int32.max)), participants: self.lobby!.participants, twistsOff: lobby.twistsOff)
+        let config = MultiplayerMatchConfiguration(lobbyID: lobby.id, matchID: id, hostID: localID, localID: "", sport: lobby.sport.rawValue, venue: lobby.venue, sets: lobby.sets, games: lobby.games, seed: Int.random(in: 1...Int(Int32.max)), participants: self.lobby!.participants, twistsOff: lobby.twistsOff,
+                                                    together: playTogether && lobby.sport == .golf && !lobby.hasCastScreen ? true : nil,
+                                                    doubles: lobby.playsDoubles ? true : nil, mode: mode?.rawValue)
         let payload = try json(config)
         try broadcast("launch", payload: payload); launch(payload)
     }
@@ -794,12 +970,171 @@ final class MultiplayerService {
     }
     func findMorePlayers() async throws {
         try requireOwnerIdle(); guard !searching, let gc = gameCenter, transport === gc else { throw MultiplayerError.invalidOperation("Public matching needs an idle online lobby.") }
-        guard lobby!.participants.count < 4 else { throw MultiplayerError.full }
+        guard lobby!.participants.filter({ !$0.isBot }).count < PartyLimits.maxPlayers else { throw MultiplayerError.full }
         lobby?.publicAdmission = true; publishLobby(); searching = true
         searchGeneration += 1; let operation = searchGeneration
         defer { if operation == searchGeneration { searching = false; lobby?.publicAdmission = false; lobby?.revision += 1; publishLobby() } }
         try await gc.findMore(sport: lobby!.sport)
     }
+    /// 12-04 party quick play: the party's owner fills the party's empty seats with players searching quick play for `sport` online, in
+    /// the party's own Game Center match (the party stays one group; its members follow the owner as always). Searches for up to
+    /// `quickSearchSeconds`; throws `nobodyFound` when nobody came. Additive: the party join/handshake is untouched unless this is called.
+    func partyQuickMatch(_ sport: MultiplayerSport) async throws {
+        try requireOwnerIdle()
+        guard !searching, let gc = gameCenter, transport === gc, isParty else {
+            throw MultiplayerError.invalidOperation("Party quick play needs an idle online party.")
+        }
+        if lobby?.sport != sport { try configure(sport) }
+        let limit = sport == .tennis ? 2 : PartyLimits.maxPlayers
+        let humans = { [weak self] in self?.lobby?.participants.filter { !$0.isBot }.count ?? 0 }
+        let start = humans()
+        guard start < limit else {
+            throw sport == .tennis ? MultiplayerError.invalidOperation("Online tennis is 1 v 1: play your friend from the party instead.") : MultiplayerError.full
+        }
+        lobby?.publicAdmission = true; publishLobby(); searching = true
+        searchGeneration += 1; let operation = searchGeneration
+        defer { if operation == searchGeneration { searching = false; lobby?.publicAdmission = false; lobby?.revision += 1; publishLobby() } }
+        Analytics.track("party_quick_match_search", ["sport": sport.rawValue, "party": String(start)])
+        let window = Self.quickSearchSeconds, deadline = now + window
+        let timer = Task { @MainActor [weak gc] in
+            try? await Task.sleep(for: .seconds(window))
+            if !Task.isCancelled { gc?.cancelSearch() }
+        }
+        defer { timer.cancel() }
+        while operation == searchGeneration, now < deadline, humans() < limit {
+            do { try await gc.partyFindMore(sport: sport) }
+            catch MultiplayerError.full { break }
+            catch is CancellationError { break }
+            catch { if now >= deadline || operation != searchGeneration { break }; try? await Task.sleep(for: .milliseconds(500)) }
+        }
+        guard operation == searchGeneration else { throw CancellationError() }
+        let found = humans() - start
+        Analytics.track("party_quick_match_done", ["sport": sport.rawValue, "found": String(found)])
+        if found <= 0 { throw MultiplayerError.nobodyFound }
+    }
+    /// Quick play's gathering (owner): Game Center adds anyone searching for the sport to this match while the window is open; then the
+    /// search stops, bots take the places left (they were already sitting in them, and made way for each person who came) and it starts.
+    private func gatherTick() {
+        guard let until = quickGatherUntil else { return }
+        if now >= until || lobby?.phase != .lobby || quickSport == nil {
+            quickGatherUntil = nil
+            if gatherRunning { gatherRunning = false; gameCenter?.cancelSearch() }
+            if let target = quickBotTarget, isOwner { fillWithBots(to: target) }
+            advancePhase(); return
+        }
+        guard isOwner, !gatherRunning, gathering, let gc = gameCenter, transport === gc, let sport = quickSport else { return }
+        gatherRunning = true
+        Task { @MainActor [weak self] in
+            // one addPlayers after another until the window closes (cancelled then) or the table is full of people
+            while let self, self.gatherRunning, self.gathering {
+                do { try await gc.findMore(sport: sport) } catch { if case MultiplayerError.full = error { break }; try? await Task.sleep(for: .milliseconds(500)) }
+            }
+            self?.gatherRunning = false
+        }
+    }
+    /// Tests: as if Game Center had paired this quick match a moment ago (the gathering window from now).
+    func debugQuickGather(_ sport: MultiplayerSport, seconds: Double) { quickGatherUntil = now + seconds; quickBotTarget = Self.quickTable(sport); playTogether = sport == .golf }
+
+    // MARK: bots (12-02: "we will need to fill lobbies")
+
+    /// The names bots play under: plain first names, so a table reads like friends (the lobby still marks them as bots).
+    static let botNames = ["Kai", "Nova", "Remy", "Juno", "Milo", "Zara", "Otto", "Luca", "Ivy", "Theo", "Rosa", "Finn", "Mae", "Arlo", "Skye", "Dex"]
+    /// A computer player for this lobby: a guest of the owner's phone, ready, with a look of its own and a name nobody in the lobby has.
+    private func makeBot(in state: MultiplayerLobby) -> MultiplayerParticipant {
+        let taken = Set(state.participants.map { $0.name.lowercased() })
+        let name = Self.botNames.shuffled().first { !taken.contains($0.lowercased()) } ?? "Bot \(state.bots.count + 1)"
+        let shirt = ["F4A65A", "78C5E8", "C997DF", "8AD0AD", "F19DAB", "F5DD7C", "E86A5C", "5C8DE8"].randomElement()!
+        let shorts = ["23344D", "F0E2CC", "425D4D", "2D2A32"].randomElement()!
+        let skin = ["F2D0AF", "E3B48F", "D5A17C", "A8704E", "8A5A3E", "754B37"].randomElement()!
+        let look = MultiplayerLoadout(skinHex: skin, colours: ["shirt": shirt, "shorts": shorts], emotes: EmoteCatalog.defaults, shirtHex: shirt, shortsHex: shorts)
+        return MultiplayerParticipant(id: "bot-" + UUID().uuidString, name: name, ready: true, female: Bool.random(), invited: false, loadout: look,
+                                      controllerID: state.ownerID, bot: true)
+    }
+    /// Owner, in the lobby: one more bot in the next free seat (golf and bowling).
+    func addBot() throws {
+        try requireOwnerIdle()
+        guard let state = lobby, MultiplayerLobby.botSports.contains(state.sport) else { throw MultiplayerError.invalidOperation("Bots play golf and bowling.") }
+        guard state.freeSeat != nil, state.participants.count < PartyLimits.maxParticipants else { throw MultiplayerError.full }
+        try lobby?.add(makeBot(in: state)); publishLobby()
+    }
+    /// Owner, in the lobby: the last bot added leaves.
+    func removeBot() throws {
+        try requireOwnerIdle()
+        guard let index = lobby?.participants.lastIndex(where: \.isBot) else { return }
+        lobby?.participants.remove(at: index); lobby?.revision += 1; publishLobby()
+    }
+    /// Owner: bots into the free seats until `count` play (golf and bowling; never past the sport's seats). Returns how many came in.
+    @discardableResult func fillWithBots(to count: Int, publish: Bool = true) -> Int {
+        guard isOwner, var state = lobby, state.phase == .lobby, MultiplayerLobby.botSports.contains(state.sport) else { return 0 }
+        var added = 0
+        while state.participants.filter({ $0.seat >= 0 }).count < min(count, state.capacity), state.freeSeat != nil,
+              state.participants.count < PartyLimits.maxParticipants, (try? state.add(makeBot(in: state))) != nil { added += 1 }
+        guard added > 0 else { return 0 }
+        lobby = state
+        if publish { publishLobby() }
+        SportsDiagnostics.write("bots: \(added) in (\(state.sport.rawValue), \(state.competitors.count) playing)")
+        return added
+    }
+    /// Quick play found nobody: this phone and bots, on no network at all (like passing the phone), started at once.
+    func playWithBots(_ sport: MultiplayerSport, players: Int? = nil) throws {
+        guard MultiplayerLobby.botSports.contains(sport) else { throw MultiplayerError.invalidOperation("Bots play golf and bowling.") }
+        let players = players ?? Self.quickTable(sport)
+        if transport != nil { leave("playing with bots instead") }
+        try host(using: SharedPhoneTransport(), sharedPhone: true)
+        playTogether = sport == .golf
+        try configure(sport)
+        fillWithBots(to: players)
+        quickBotTarget = nil
+        try setReady(true)
+        try startMatch()
+    }
+
+    // MARK: 12-04 party modes (PartyModes.swift) and tennis tournaments (TennisTournament.swift)
+
+    /// Leader, in the lobby: the next game is this party mode (its sport set up for it), or nil for the usual game. Bots fill the
+    /// empty seats to eight when it starts (startMatch).
+    func setPartyMode(_ mode: PartyMode?) throws {
+        try requireOwnerIdle()
+        guard let mode else { if lobby?.mode != nil { lobby?.mode = nil; lobby?.revision += 1; publishLobby() }; return }
+        if lobby?.hasCastScreen == true, !MultiplayerLobby.castSports.contains(mode.sport) { throw MultiplayerError.invalidOperation("That needs a TV.") }
+        lobby?.mode = mode.rawValue
+        try configure(mode.sport, venue: lobby?.sport == mode.sport ? lobby?.venue : nil)
+    }
+    /// This phone and seven bots, on no network at all (as quick play's bots table), started at once. `together`: golf's everyone-at-once
+    /// play (as the bots table plays it); false: turns.
+    func playPartyModeWithBots(_ mode: PartyMode, venue: String? = nil, together: Bool = true) throws {
+        if transport != nil { leave("playing \(mode.title) with bots") }
+        try host(using: SharedPhoneTransport(), sharedPhone: true)
+        playTogether = mode == .eliminationGolf && together
+        lobby?.mode = mode.rawValue
+        try configure(mode.sport, venue: venue)
+        fillWithBots(to: PartyModes.players)
+        quickBotTarget = nil
+        try setReady(true)
+        try startMatch()
+    }
+    /// Every match result (the payload Unity sends), for listeners beside `onResult` (TennisTournamentPlay records its matches).
+    @ObservationIgnored var resultListeners: [String: (String) -> Void] = [:]
+    /// Leader of a tennis lobby: the tournament's next match is these two (everyone else watches); in a friends' party each then taps
+    /// Ready, as for any party game.
+    func seatTournamentMatch(_ a: String, _ b: String) throws {
+        try requireOwnerIdle()
+        guard var state = lobby, state.sport == .tennis, a != b,
+              state.participants.contains(where: { $0.id == a && $0.connected && !$0.isGuest }),
+              state.participants.contains(where: { $0.id == b && $0.connected && !$0.isGuest }) else {
+            throw MultiplayerError.invalidOperation("Both players need to be in the lobby.")
+        }
+        if state.doubles == true { state.setDoubles(false) }
+        for i in state.participants.indices where !state.participants[i].isGuest && !state.participants[i].isCastScreen {
+            let id = state.participants[i].id
+            state.participants[i].seat = id == a ? 0 : id == b ? 1 : -1
+            state.participants[i].ready = isParty ? id == localID : state.participants[i].ready
+        }
+        state.queue.removeAll(); state.readyCheck = isParty ? true : nil; state.revision += 1; lobby = state; publishLobby()
+        SportsDiagnostics.write("tournament: \(a) vs \(b)")
+        if isParty { advancePhase() }
+    }
+
     // MARK: the party leader's tools (a friends' party), and getting back in after a drop
 
     /// Leader: take a player out of the party. Their phone leaves and says why; they need a new invite to come back.
@@ -869,11 +1204,12 @@ final class MultiplayerService {
         proofPeers.removeAll();proofSnapshot=nil
         #endif
         ownerMissingSince = nil; screenSuspended = false; reconnectingToHost = false; recentReliable.removeAll()
-        loadingNeedsDecision = false; lobby = nil; hello.removeAll(); dropNotes.removeAll(); seen.removeAll(); launchOf.removeAll(); ownerRestarted = false; loggedStatus.removeAll(); disconnected.removeAll(); rate.removeAll(); matchConfiguration = nil; quickSport = nil; castScreenSport = nil; searching = false
+        loadingNeedsDecision = false; lobby = nil; hello.removeAll(); dropNotes.removeAll(); seen.removeAll(); launchOf.removeAll(); ownerRestarted = false; loggedStatus.removeAll(); disconnected.removeAll(); rate.removeAll(); matchConfiguration = nil; quickSport = nil; quickBotTarget = nil; quickGatherUntil = nil; gatherRunning = false; playTogether = false; castScreenSport = nil; searching = false
         lastLook.removeAll(); lastEmote.removeAll(); emotes.removeAll(); localEmoteAt = -Double.infinity; clockOffset = 0; clockFilter = ClockFilter(); nextPing = 0; lastHeard.removeAll(); silent.removeAll(); nextHeartbeat = 0; silenceArmedAt = .infinity
         awaitingCalibration.removeAll(); calibrationNoticed = false; localNetworkDenied = false
         localLoadReport = nil; localCalibrationReported = false; loadReports.removeAll(); scheduledRunAt = 0
         linkWindow = LinkWindow(); nextLinkReport = 0; linkSteadySince.removeAll(); linkHeardAt.removeAll()
+        linkCleared.removeAll(); toldTooSlow = false; aloneSince = nil; roundTrip = 0; uncheckedSince.removeAll()
     }
     private func requireOwnerIdle() throws {
         guard isOwner, lobby?.phase == .lobby else { throw MultiplayerError.invalidOperation("The owner can change this only in the lobby.") }
@@ -916,10 +1252,13 @@ final class MultiplayerService {
         for p in hello.values.sorted(by: { $0.id < $1.id }) { try? lobby?.add(p) }
         if let sport = quickSport ?? castScreenSport { lobby?.configure(sport: sport, venue: sport == .golf ? "cliffside" : sport == .bowling ? SportsSession.shared.bowlingVenue : "resort") }
         applyOnlineRules()
+        // quick play online (golf, bowling): the people Game Center found, bots in the seats left (they make way for anyone who comes in)
+        if let target = quickBotTarget, quickSport != nil, !isNearby, owner == localID { fillWithBots(to: target, publish: false) }
+        if quickSport == .golf, !isNearby, quickBotTarget != nil { playTogether = true }
         publishLobby()
         if quickSport != nil { try? setReady(true) }
     }
-    private func identity() -> MultiplayerParticipant { MultiplayerParticipant(id: localID, name: name, hasScreen: hasScreen, female: female, left: left, invited: quickSport == nil, loadout: loadout) }
+    private func identity() -> MultiplayerParticipant { var me = MultiplayerParticipant(id: localID, name: name, hasScreen: hasScreen, female: female, left: left, invited: quickSport == nil, loadout: loadout); me.doublesOK = true; me.doublesTeamsOK = true; me.partyModesOK = true; return me }
     private func peersChanged() {
         guard let transport else { return }
         try? broadcast("hello", payload: (try? json(identity())) ?? "")
@@ -1114,6 +1453,16 @@ final class MultiplayerService {
             if lastError?.hasPrefix(Self.waitingGamePrefix) == true { lastError = nil }
         }
         pushRuntimePacket(move)
+        relayMove(packet, from: peer, config)
+    }
+    /// 12-03 four-phone doubles, nearby: the host's links are a star (each guest reaches only the host), so a tennis move from one
+    /// guest is passed on to every other seated guest the host can reach. Two-phone matches have nobody else to pass it to.
+    private func relayMove(_ packet: MultiplayerPacket, from peer: String, _ config: MultiplayerMatchConfiguration) {
+        guard isOwner, isNearby, config.sport == "tennis", packet.origin == nil, let transport else { return }
+        let others = config.participants.filter { $0.seat >= 0 && $0.id != peer && $0.id != localID && transport.peers.contains($0.id) }.map(\.id)
+        guard !others.isEmpty else { return }
+        var p = packet; p.origin = peer
+        do { try sendPacket(p, to: others); moves.relayed += 1 } catch { moves.sendFailed += 1 }
     }
     /// The moves line in SportsDiagnostics.log (every 10 s during a tennis or bowling match, and when it ends).
     private func reportMoves() {
@@ -1135,16 +1484,26 @@ final class MultiplayerService {
             noteDrop("version \(packet.version), this phone \(MultiplayerPacket.version)", peer)
             lastError = MultiplayerError.incompatible.localizedDescription; return
         }
+        // Another guest's move passed on by the nearby host (relayMove): it counts as that guest's, never as the host's own (its
+        // launch, sequence and rate are the guest's). Only a game move, and only from the host.
+        let relayed: String? = packet.kind == "peer" ? packet.origin.flatMap { $0 != localID && $0 != peer && peer == lobby?.ownerID ? $0 : nil } : nil
+        if packet.origin != nil && relayed == nil { noteDrop("relayed by someone who is not the host", peer); return }
+        let who = relayed ?? peer
         // a new launch of that phone's app (it was closed and opened again): everything known about it starts again
-        if let launch = packet.launch, launchOf[peer] != launch {
+        if relayed == nil, let launch = packet.launch, launchOf[peer] != launch {
             if launchOf[peer] != nil { peerRestarted(peer) }
             launchOf[peer] = launch
         }
-        let bucket = rate[peer] ?? (now, 0)
+        let bucket = rate[who] ?? (now, 0)
         if now - bucket.0 < 1 && bucket.1 >= 180 { if packet.kind == "peer" { moves.drop("over the rate limit") }; return }
-        rate[peer] = now - bucket.0 >= 1 ? (now,1) : (bucket.0,bucket.1+1)
-        packet.sender = peer
-        let key = peer + ":" + packet.kind + ":" + String(packet.reliable)
+        rate[who] = now - bucket.0 >= 1 ? (now,1) : (bucket.0,bucket.1+1)
+        packet.sender = who
+        // (a relayed guest whose app started again numbers its moves from 1: its old sequence is forgotten)
+        if let relayed, let launch = packet.launch, relayedLaunch[relayed] != launch {
+            if relayedLaunch[relayed] != nil { seen = seen.filter { !$0.key.hasPrefix(relayed + ":") } }
+            relayedLaunch[relayed] = launch
+        }
+        let key = who + ":" + packet.kind + ":" + String(packet.reliable)
         guard packet.sequence > (seen[key] ?? -1) else { if packet.kind == "peer" { moves.drop("old sequence") }; return }
         seen[key] = packet.sequence
         lastHeard[peer] = now
@@ -1153,7 +1512,7 @@ final class MultiplayerService {
             guard var p = try? decoder.decode(MultiplayerParticipant.self, from: Data(packet.payload.utf8)) else { noteDrop("unreadable hello", peer); return }
             // a look this build cannot show is left out, never the player (it used to drop the whole hello: they never joined)
             if !(p.loadout?.valid() ?? true) { noteDrop("hello look not valid here", peer); p.loadout = nil }
-            p.controllerID = nil; p.castScreen = nil; p.id = peer; p.name = String(p.name.prefix(40)); p.seat = -1; p.ready = false; p.loaded = false; p.calibrated = false; p.view = nil; p.screenDelay = nil; p.connected = true; p.invited = !(lobby?.publicAdmission ?? false)
+            p.controllerID = nil; p.castScreen = nil; p.id = peer; p.name = String(p.name.prefix(40)); p.seat = -1; p.ready = false; p.loaded = false; p.calibrated = false; p.view = nil; p.screenDelay = nil; p.connected = true; p.rttMs = nil; p.invited = !(lobby?.publicAdmission ?? false)
             if hello[peer] == nil { SportsDiagnostics.write("multiplayer hello from \(peer.prefix(8)) (\(isOwner ? "added to the lobby" : "not the host"))") }
             hello[peer] = p
             if isOwner { do {
@@ -1204,7 +1563,7 @@ final class MultiplayerService {
         }
         // A game move: the running match decides (its launch configuration), never this phone's copy of the lobby, which can be a
         // revision behind (2026-10-28: no tennis move crossed between two phones, and the CPU played the guest on the host's TV).
-        if packet.kind == "peer" { takeMove(packet, from: peer); return }
+        if packet.kind == "peer" { takeMove(packet, from: who); return }
         // The other phone's own account of the match (its game's stats, its pauses, setup and lifecycle), written into this phone's
         // log too: either player's log then tells both sides (older builds ignore both kinds).
         if packet.kind == "diag" {
@@ -1279,12 +1638,24 @@ final class MultiplayerService {
             pushRuntimePacket(packet); return
         }
         if packet.kind == "ping", isOwner { try? transmit("pong", payload: packet.payload, reliable: false, to: [peer]); return }
-        if packet.kind == "link", isOwner { noteLink(from: peer, report: packet.payload); return }
+        if packet.kind == "link", isOwner {
+            if state.phase == .lobby { noteLobbyLink(from: peer, report: packet.payload) } else { noteLink(from: peer, report: packet.payload) }
+            return
+        }
         guard peer == state.ownerID else { return }
         switch packet.kind {
         case "loadTimeout": if packet.matchID == state.matchID && state.phase == .loading { loadingNeedsDecision = true }
         case "loadContinue": if packet.matchID == state.matchID && state.phase == .loading { loadingNeedsDecision = false }
         case "notice": lastError = String(packet.payload.prefix(200))
+        case "tooSlow":
+            // quick play: the owner found this phone's connection too slow. While it checks, connectionBearable leaves; after (the owner
+            // never heard it pass), it leaves here and looks again.
+            toldTooSlow = true
+            if !checkingConnection, quickDelayChecked, let sport = quickSport {
+                quickAvoid[state.ownerID] = now + QuickDelayGate.avoidSeconds
+                leave("quick match: the owner found the connection too slow")
+                Task { @MainActor [weak self] in try? await Task.sleep(for: .seconds(QuickDelayGate.retryPause)); try? await self?.quickMatch(sport) }
+            }
         case "launch": guard packet.matchID == state.matchID, [.loading,.calibrating,.playing,.results].contains(state.phase) else { return }; launch(packet.payload)
         case "run":
             guard packet.matchID == state.matchID, let at = Double(packet.payload), at.isFinite else { return }
@@ -1461,8 +1832,22 @@ final class MultiplayerService {
             beginPlay()
         } else if abortSetupIfShort() {
             return
-        } else if let quick = quickSport, quick == .tennis || !isNearby, lobby?.canStart == true { try? startMatch() }   // (nearby golf and bowling: the host's TEE OFF / START, HubSession.startLocalPlay)
+        } else if let quick = quickSport, quick == .tennis || !isNearby, lobby?.canStart == true, !(isOwner && gathering), !isOwner || quickLinksCleared,
+                  !waitsForFullDoubles { try? startMatch() }   // (nearby golf and bowling: the host's TEE OFF / START, HubSession.startLocalPlay)
         else if isOwner, isParty, lobby?.readyCheck == true, lobby?.phase == .lobby { partyReadyAdvance() }
+    }
+    /// 12-03: nearby tennis with Doubles picked starts by itself only once four phones are in (two a side); with two or three the
+    /// host starts it (startNearbyDoubles). Singles still starts the moment a friend joins.
+    var waitsForFullDoubles: Bool {
+        guard isNearby, let lobby, lobby.sport == .tennis, lobby.doubles == true, !nearbyStartNow else { return false }
+        return lobby.competitors.count < lobby.capacity
+    }
+    @ObservationIgnored private var nearbyStartNow = false
+    /// The nearby host's "Start" with fewer than four in doubles (a team of one swings for its CPU partner).
+    func startNearbyDoubles() throws {
+        guard isOwner, isNearby else { throw MultiplayerError.invalidOperation("Only the host starts the game.") }
+        nearbyStartNow = true; defer { nearbyStartNow = false }
+        try startMatch()
     }
     /// The party's ready check: everyone seated tapped Ready, so the game starts; a player gone (or too few left) ends the check.
     private func partyReadyAdvance() {
@@ -1489,11 +1874,16 @@ final class MultiplayerService {
     /// players and the other is only a controller. Spectators and golf get no view (golf guests always watch the host's TV).
     private func assignViews() {
         guard lobby != nil else { return }
-        let screens = lobby!.competitors.filter(\.hasScreen).count
+        let competitors = lobby!.competitors
+        let screens = competitors.filter(\.hasScreen).count
+        // a TV each: every phone draws its own end. Otherwise one TV is split (each half behind one side) and the other phones are
+        // controllers: two phones with one TV, or (12-03) three or four nearby phones with only some TVs: the first seat's TV is used.
+        let ownEnds = competitors.count > 2 ? screens == competitors.count : screens >= 2
+        let tv = competitors.first(where: \.hasScreen)?.id
         for i in lobby!.participants.indices {
             let p = lobby!.participants[i]
             guard lobby!.sport == .tennis, p.seat >= 0 else { lobby!.participants[i].view = nil; continue }
-            let view: MultiplayerView = screens >= 2 ? .near : (p.hasScreen ? .split : .controllerOnly)
+            let view: MultiplayerView = ownEnds ? .near : (p.id == tv || (competitors.count <= 2 && p.hasScreen) ? .split : .controllerOnly)
             lobby!.participants[i].view = view
         }
     }
@@ -1613,7 +2003,7 @@ final class MultiplayerService {
     private func publishLobby() {
         if isOwner { stampStatus() }
         guard let lobby else { return }
-        if isOwner { local?.advertise(sport:lobby.sport.rawValue,players:lobby.participants.count,screen:lobby.hasCastScreen,open:lobby.phase == .lobby) }
+        if isOwner { local?.advertise(sport:lobby.sport.rawValue,players:lobby.participants.count,screen:lobby.hasCastScreen,open:lobby.phase == .lobby,room:lobby.capacity) }
         syncPartyLeader()
         try? broadcast("lobby", payload: (try? json(lobby)) ?? "")
     }
@@ -1753,6 +2143,7 @@ final class MultiplayerService {
     }
     private func rememberResult(_ payload: String) {
         if let data = payload.data(using: .utf8), let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { winnerSeat = result["winner"] as? Int ?? -1 }
+        for listen in resultListeners.values { listen(payload) }
     }
     private func interrupt(_ reason: String) {
         SportsDiagnostics.write("multiplayer interrupted: \(reason)")
@@ -1880,6 +2271,7 @@ final class MultiplayerService {
     func update() {
         updatePartyHold()
         guard let transport else { return }
+        gatherTick()
         if matchConfiguration != nil, now >= nextMoveReport { nextMoveReport = now + 10; reportMoves() }
         watchGames()
         // Leave game: asked again each second (a lost request must not keep this phone in the game) until the leader lets it go
@@ -1900,8 +2292,10 @@ final class MultiplayerService {
         }
         // Ping often enough to keep the clock filter fed (5/s in a match, 2/s otherwise). Unreliable, so a lost ping is
         // skipped instead of queueing behind other traffic and arriving late.
-        // During tennis setup they go out 10 times a second, so the connection can be graded within two seconds.
-        if now >= nextPing { nextPing = now + (lobby?.phase == .playing ? 0.2 : [.loading, .calibrating].contains(lobby?.phase ?? .lobby) ? MultiplayerTuning.linkPingInterval : 0.5)
+        // During tennis setup they go out 10 times a second, so the connection can be graded within two seconds; so do they while a
+        // quick match checks its connection before it starts (12-02, QuickDelayGate).
+        let fastPings = [.loading, .calibrating].contains(lobby?.phase ?? .lobby) || quickDelayChecked
+        if now >= nextPing { nextPing = now + (lobby?.phase == .playing ? 0.2 : fastPings ? MultiplayerTuning.linkPingInterval : 0.5)
             if !isOwner, let owner = lobby?.ownerID { stats.pingsSent += 1; linkWindow.sent(at: now); try? transmit("ping", payload: String(now), reliable: false, to: [owner]) }
         }
         if !isOwner { linkWindow.expire(now: now) }
@@ -1909,6 +2303,12 @@ final class MultiplayerService {
             nextLinkReport = now + MultiplayerTuning.linkReportInterval
             try? transmit("link", payload: linkWindow.report, reliable: false, to: [owner])
         }
+        // 12-02: in the lobby too, for the round trip it shows by each player (and quick play's check, 4 times a second)
+        else if !isOwner, lobby?.phase == .lobby, now >= nextLinkReport, let owner = lobby?.ownerID {
+            nextLinkReport = now + (quickDelayChecked ? MultiplayerTuning.linkReportInterval : 1)
+            try? transmit("link", payload: linkWindow.report, reliable: false, to: [owner])
+        }
+        quickAloneTick()
         // A competitor's phone tells the owner it is still there, 10 times a second during play.
         if !isOwner, lobby?.phase == .playing, localSeat >= 0, now >= nextHeartbeat, let owner = lobby?.ownerID {
             nextHeartbeat = now + MultiplayerTuning.heartbeatInterval

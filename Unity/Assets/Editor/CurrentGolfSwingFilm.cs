@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using UnityEngine.Playables;
 using GolfArcade.Course;
 using GolfArcade.Game;
 using Unity.Collections;
@@ -102,6 +103,29 @@ namespace GolfArcade.EditorTools
             tick++;
             // BASIC HEROES 11-30: FILM_GRIP=1 takes the golfer close-ups (hands on the club) through the address, backswing and strike too
             if(CurrentGolfSwingFilm.Env("FILM_GRIP","0")=="1"&&stage<=3&&tick%3==0){golferView??=(GolferView)typeof(GolfGame).GetField("golfer",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(game);GolferShots();}
+            // GOLF ELBOWS 12-02 (menu-poses-1202): FILM_GRIP=2 takes the golfer close-ups through the follow-through and the held finish too;
+            // FILM_ARMS=1 writes golfer/arms.csv: each arm's centre-line depth in the body (GolfArmProbe) every frame of the swing.
+            if(CurrentGolfSwingFilm.Env("FILM_GRIP","0")=="2"&&stage>=3&&stage<=4&&post<150&&tick%3==0){golferView??=(GolferView)typeof(GolfGame).GetField("golfer",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(game);GolferShots();}
+            if(CurrentGolfSwingFilm.Env("FILM_ARMS","0")=="1"&&stage>=1&&stage<=4&&post<240){
+                golferView??=(GolferView)typeof(GolfGame).GetField("golfer",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(game);
+                var hero=golferView?golferView.Hero:null;var look=hero!=null&&hero.Root?hero.Root.GetComponent<GolfArcade.Tennis.MatchHeroLook>():null;
+                if(look){
+                    var r=GolfArmProbe.Measure(look);
+                    var cn=(string)typeof(GolferView).GetField("clipName",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(golferView);
+                    var cf=typeof(GolferView).GetField("clip",BindingFlags.Instance|BindingFlags.NonPublic);double ct=-1;
+                    if(cf!=null&&cf.GetValue(golferView) is UnityEngine.Animations.AnimationClipPlayable acp&&acp.IsValid())ct=acp.GetTime();
+                    var ad=Path.Combine(dir,"golfer");Directory.CreateDirectory(ad);var af=Path.Combine(ad,"arms.csv");
+                    if(!File.Exists(af))File.WriteAllText(af,"tick,stage,clip,clipTime,lUpper,lFore,rUpper,rFore,worst,where,clubFace,tipX,tipY,tipZ,handX,handY,handZ,drop,scalp,hair,info\n");
+                    var ci=CultureInfo.InvariantCulture;
+                    // GOLF FINISHES 12-02: the club across the face (m, inf = not in front) and the club tip / lead hand paths (smoothness)
+                    var scl=typeof(GolferView).GetField("swingClearance",BindingFlags.Instance|BindingFlags.NonPublic)?.GetValue(golferView) as GolfSwingClearance;
+                    float clubFace=float.PositiveInfinity;Vector3 tp=Vector3.zero;var lhp=look.Bone(HumanBodyBones.LeftHand)?look.Bone(HumanBodyBones.LeftHand).position:Vector3.zero;
+                    if(scl!=null&&scl.ClubLine(out var gp,out tp))clubFace=GolfArmProbe.ClubFace(look,gp,tp);
+                    GolfArmProbe.HeadDepths(look,out var hsS,out var hsH);float gvDrop=(float)(typeof(GolferView).GetField("postShotDrop",BindingFlags.Instance|BindingFlags.NonPublic)?.GetValue(golferView)??-1f);string gvInfo=(scl!=null?scl.ElbowInfo:"").Replace(","," ").Replace("\n"," ");if(GolfSoftHair.Active.TryGetValue(look,out var sh)&&sh)gvInfo+=$" softhair {sh.LastMs.ToString("F3",ci)} ms moved {sh.LastMoved} of {sh.HairCount};";
+                    string F(float v)=>float.IsInfinity(v)?"inf":v.ToString("F4",ci);
+                    File.AppendAllText(af,$"{tick},{stage},{cn},{ct.ToString("F3",ci)},{r.lUpper.ToString("F4",ci)},{r.lFore.ToString("F4",ci)},{r.rUpper.ToString("F4",ci)},{r.rFore.ToString("F4",ci)},{r.Worst.ToString("F4",ci)},{r.where},{F(clubFace)},{F(tp.x)},{F(tp.y)},{F(tp.z)},{F(lhp.x)},{F(lhp.y)},{F(lhp.z)},{F(gvDrop)},{F(hsS)},{F(hsH)},{gvInfo}\n");
+                }
+            }
             if(stage==0 && tick>=60){stage=1;wait=0;}
             if(stage==1){game.ShowBackswing(.9*Mathf.SmoothStep(0,1,++wait/54f));if(wait>=54){stage=2;wait=0;}}
             else if(stage==2 && ++wait>=12){
@@ -109,6 +133,9 @@ namespace GolfArcade.EditorTools
                 // plays the downswing and launches its own computed shot at impact.
                 var target=DropYards>0?game.CurrentHole.Pin:game.GreenTarget(5,18,7);
                 if(!target.HasValue){var h=game.CurrentHole;double distance=Math.Min(h.Length*.70,195);double a=h.Tee.HeadingTo(h.Pin)*Math.PI/180;target=new CoursePoint(h.Tee.X+Math.Sin(a)*distance,h.Tee.D+Math.Cos(a)*distance);}
+                // GOLF FINISHES 12-02: FILM_CLUBS="dr=Driver,hy=Hybrid,i7=Iron,pw=PitchingWedge,ch=Wedge" forces each FILM_DROPS shot's club (the planner then sets the power for it)
+                var fc=CurrentGolfSwingFilm.Env("FILM_CLUBS","");
+                if(fc!=""&&seq!=null){foreach(var kv2 in fc.Split(',')){var p2=kv2.Split('=');if(p2.Length==2&&p2[0]==seq[seqIndex].name&&Enum.TryParse<GolfArcade.Shot.GolfClub>(p2[1],out var forced))typeof(GolfGame).GetMethod("SelectClub",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(game,new object[]{forced});}}
                 report.impactFrame=frames;game.StrikeToward(target.Value);stage=3;wait=0;
             }
             else if(stage==3){

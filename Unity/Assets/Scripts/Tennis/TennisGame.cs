@@ -42,11 +42,13 @@ namespace GolfArcade.Tennis
         public bool RequestEquippedEmote(int slot) {
             if (slot < 0 || slot >= equippedEmotes.Length || EmoteWindow.Length == 0) return false;
             if (!TennisEmotes.TryClip(equippedEmotes[slot], out var clip)) return false;
-            var driver = Player ? Player.GetComponentInChildren<HeroTennisDriver>() : null;
+            // (four-phone doubles: your own hero celebrates, even when your teammate's won the point)
+            var hero = TeamsLink ? OwnHero : Player;
+            var driver = hero ? hero.GetComponentInChildren<HeroTennisDriver>() : null;
             if (!driver || !driver.HasEmote(clip)) return false;
-            if (IntroPlaying) { bool chosen = presentation.ChooseEmote(clip); if (chosen && Versus) VersusSend(new VersusMessage { k = "emote", clip = (int)clip }); return chosen; }
+            if (IntroPlaying) { bool chosen = presentation.ChooseEmote(clip); if (chosen && Versus) VersusSend(new VersusMessage { k = "emote", clip = (int)clip }, true, hero); return chosen; }
             pointEmoteChosen = true;
-            if (Versus) VersusSend(new VersusMessage { k = "emote", clip = (int)clip });
+            if (Versus) VersusSend(new VersusMessage { k = "emote", clip = (int)clip }, true, hero);
             if (!driver.PlayEmote(clip)) pendingPointEmote = clip;
             HoldNextPoint((driver.EmoteDuration(clip) + .6f) * GameSpeed);
             replayDue = -1; if (replay) replay.Stop();
@@ -125,7 +127,7 @@ namespace GolfArcade.Tennis
         /// Squash on a bounce or a hit, decaying over a few frames.
         float squash; Vector3 squashAxis = Vector3.up;
         Renderer ballRenderer;
-        LineRenderer landingRing, aimRing;
+        LineRenderer aimRing;   // (12-03: the predicted-landing ring is gone from the game for good)
         Vector3 previousBall, renderedBall;
         Text status, banner;
         Image flash;
@@ -287,9 +289,6 @@ namespace GolfArcade.Tennis
             else TennisHeroSetup.Attach(this);
             if (SliceInit) { InitProgress = .7f; yield return null; }
             BuildBall();
-            landingRing=MakeLine("Predicted landing",new Color(.1f,.9f,1),.09f);
-            // Unlit felt-cyan remains legible against every court at the shallow chase angle.
-            landingRing.sharedMaterial = new Material(Shader.Find("GolfArcade/VertexColorUnlit"));
             aimRing=MakeLine("Shot aim target",new Color(1,.85f,.1f),.06f);
             var camera = Camera.main;
             if (!camera) { camera = new GameObject("Tennis gameplay camera").AddComponent<Camera>(); camera.tag = "MainCamera"; camera.gameObject.AddComponent<AudioListener>(); }
@@ -392,6 +391,7 @@ namespace GolfArcade.Tennis
             if(Flow==Phase.MatchOver) { if(pointBeatElapsed>=1.5f) { pointBeatElapsed=pointBeatDuration; resetTimer=0; } return; }
             if (ReplayPlaying) { replay.Stop(); return; }   // a swing skips the replay
             if(Flow==Phase.PointOver && resetTimer>0 && resetTimer<1e5f) { if(pointBeatElapsed>=pointSkipAfter) resetTimer=0.001f; return; }
+            if (MateLive) return;   // (four-phone doubles: your teammate's ball; you swing when yours is up)
             if (!Player || Player.Swinging || resetTimer > 0 || ReplayPlaying) return;
             ExperienceTrace.Begin("tennis", "onset", inputAge);
             if (Flow == Phase.PlayerServeToss && !serveCommitted)
@@ -446,6 +446,7 @@ namespace GolfArcade.Tennis
         public void Toss(float accuracy = -1)
         {
             if (ControllerSetup) return;
+            if (MateLive) return;   // (your teammate's serve, on their phone)
             if (!ServeReady) return;
             if (tossMeter && accuracy < 0) Learn(tossMeter.Lateness(TossInputDelay));
             float read = tossMeter ? tossMeter.Press(Lag + TossInputDelay) : 1;
@@ -457,7 +458,7 @@ namespace GolfArcade.Tennis
 
         public void SetServeAim(float across, float depth) => ServeAim = new Vector2(Mathf.Clamp(across, -1, 1), Mathf.Clamp01(depth));
 
-        string PhoneState() => IntroPlaying ? "intro" : Flow switch
+        string PhoneState() => IntroPlaying ? "intro" : MateLive && ServeLocked ? "receive" : Flow switch
         {
             // The serve states say which court, so the phone can draw the right target box.
             Phase.PlayerServeHold => (windup < 0 ? "serve|" : "toss|") + (Match.DeuceCourt ? "deuce" : "ad"),
@@ -577,6 +578,8 @@ namespace GolfArcade.Tennis
         /// grading takes it back off. And the share of the TV delay the swing really got (real seconds; -1: none yet),
         /// so the lag learner sees how late the player was before it.
         float catchUpLate, lagApplied = -1;
+        /// The part of lagApplied that was the network trip to the TV phone, not the TV (VersusPictureLate): kept from the learner.
+        float pictureCredit;
 
         /// A stroke begins where it would be had the player seen the ball on time: the swing is put ahead by the TV's
         /// delay and by the time the phone took to report it (`detection`, real seconds), never past contact, so the racket
@@ -586,10 +589,13 @@ namespace GolfArcade.Tennis
         {
             swingAdvance = 0; catchUpLate = 0; lagApplied = -1;
             if (!Player.Swinging) return;
-            float left = Player.TimeToContact, want = (Lag + detection) * SpeedScale;
+            // versus on one TV, this phone only a controller: the picture its player swings at is also a network trip behind
+            pictureCredit = Flow == Phase.Rally && incoming ? VersusPictureLate : 0;
+            float credit = Lag + pictureCredit;
+            float left = Player.TimeToContact, want = (credit + detection) * SpeedScale;
             float jump = TennisRules.CatchUp(left, want, out float pace, out catchUpLate);
             swingAdvance = Mathf.Max(0, Mathf.Min(want, left - TennisRules.CatchUpOldFloor));
-            lagApplied = Mathf.Clamp(swingAdvance / SpeedScale - detection, 0, Lag);
+            lagApplied = Mathf.Clamp(swingAdvance / SpeedScale - detection, 0, credit);
             Player.AdvanceSwing(jump);
             if (pace > 1.0001f) Player.PaceToContact(Player.TimeToContact / pace, 1);
         }
@@ -634,6 +640,7 @@ namespace GolfArcade.Tennis
             if (ReplayPlaying) { replay.Stop(); return; }   // a swing skips the replay
             if(Flow==Phase.PointOver && resetTimer>0 && resetTimer<1e5f) { if(pointBeatElapsed>=pointSkipAfter) resetTimer=0.001f; return; }
             if (juice && juice.UltimateActive) return;   // the world is frozen for the ultimate cinematic
+            if (MateLive) return;   // (four-phone doubles: your teammate's ball)
             // A finished match waits on the results card: swing to play again.
             if (!NativeControlled && Flow == Phase.MatchOver && PlayMode != Mode.Campaign && coach && coach.ShowingResults && resetTimer < ResultsHold - 1.5f) { NewMatch(); return; }
             if (!Player || resetTimer > 0 || ReplayPlaying) return;
@@ -685,6 +692,7 @@ namespace GolfArcade.Tennis
         {
             timingOnsetAt = -1;
             serveOnsetPending = false;
+            if (MateLive) { swingProven = false; return; }   // (that swing is your teammate's: their phone writes it off)
             if (Player && Player.Provisional)
             {
                 if (swingProven && consumedStroke) { ProvenWriteOffs++; Debug.Log($"[TennisLatency] proven stroke written off after it struck ({ProvenWriteOffs})"); Player.Confirm(Player.Power); }
@@ -699,7 +707,7 @@ namespace GolfArcade.Tennis
         /// for the confirmation. Confirmation still arrives and sets the power; a write-off before the ball leaves cancels.
         public void SwingProven()
         {
-            if (!Player || !Player.Swinging || !Player.Provisional || Flow != Phase.Rally || swingProven) return;
+            if (!Player || !Player.Swinging || !Player.Provisional || Flow != Phase.Rally || swingProven || MateLive) return;
             swingProven = true;
             LockShotAim();   // as confirmation does: the shot goes where the racket face points now
             ExperienceTrace.Mark("tennis", "proven");
@@ -879,6 +887,7 @@ namespace GolfArcade.Tennis
             QueueContactPresentation(Player, verdict.Perfect ? Timing.Perfect : Timing.Great, false); sounds.Hit(verdict.Perfect ? Timing.Perfect : Timing.Great, pendingServePower); contactHitter = Player;
             if (juice) { juice.EndTossCam(); if (verdict.Perfect && verdict.Legal) juice.PerfectServe(Player.transform, ball); else juice.Punch(.5f); }
             if (NativeControlled) StrikeFelt(TennisHitFeel.Serve(verdict));
+            FrostbiteContact(verdict.Perfect ? 1.4f : verdict.Power > .6f ? 1.15f : .9f);   // the candy cane racket's burst + rope on the serve too
             if (Versus) hitQueued = true;
         }
 
@@ -970,6 +979,7 @@ namespace GolfArcade.Tennis
             var moment = Match.Complete ? TennisActor.Moment.Match : big ? TennisActor.Moment.Big : TennisActor.Moment.Ordinary;
             if (Player) Player.React(toPlayer, moment);
             if (Opponent) Opponent.React(!toPlayer, moment);
+            DoublesReact(toPlayer, moment);
             if (!toPlayer) { Misses++; if (RallyShots > 1 && incoming) sideMisses[Wing(BallPosition.x)]++; }
             Flow = Match.Complete ? Phase.MatchOver : Phase.PointOver;
             playerWonPoint = toPlayer; pointEmoteChosen = false; pendingPointEmote = null;
@@ -989,6 +999,7 @@ namespace GolfArcade.Tennis
             if (juice) juice.PointReaction(toPlayer ? Player.transform : Opponent.transform, toPlayer ? Opponent.transform : Player.transform,
                 toPlayer ? "POINT " + (hud ? hud.PlayerName : "YOU") : "POINT " + (hud ? hud.OpponentName : "RIVAL"));
             ultimateBall = false; if (ballTrail) { ballTrail.startWidth = .12f; ballTrail.startColor = Color.white; }
+            FrostbiteClear();
             if (Match.Complete) Debug.Log("[MatchFinish] reactions complete; publishing stats");
             if (Match.Complete && !matchReported) MatchStatsReady?.Invoke(MatchStatsLine());   // queued before the results, so the phone has them
             if (Match.Complete) Debug.Log("[MatchFinish] publishing result card");
@@ -1084,6 +1095,7 @@ namespace GolfArcade.Tennis
         {
             if (keepIfSame && Player && playerBuiltFemale == female && FemalePlayer == female) { BeginPoint(); return; }
             FemalePlayer = female; playerBuiltFemale = female;
+            DoublesHome();
             if (!Player) return;
             Vector3 position = Player.transform.position;
             Destroy(Player.gameObject);
@@ -1094,6 +1106,7 @@ namespace GolfArcade.Tennis
             if (fx) HookActorFx(Player);
             { var s = TennisLook.AddContactShadow(Player.transform, HeroShoeShape.Presence ? .62f : .55f, HeroShoeShape.Presence ? .70f : .45f); s.HeightOverride = 0; s.Surface = Player.transform; }
             if (replay) replay.Build(new[] { Player.transform, Opponent.transform }, ball, GameplayCamera, OnReplayPose);
+            DoublesCapture();
             BeginPoint();
         }
 
@@ -1105,6 +1118,7 @@ namespace GolfArcade.Tennis
             if(!GolfArcade.Multiplayer.SportsMultiplayer.Active)GolfArcade.EnvironmentArt.DreamEnvironment.StartSession(UnityEngine.Random.Range(1,int.MaxValue));
             if (mode == Mode.Tutorial) mode = Mode.Exhibition;
             PlayMode = mode;
+            DoublesHome();
             var rival = TennisRoster.Find(opponentKey);
             // The rival plays its own game; anyone else follows the difficulty slider.
             rivalProfile = rival != null && mode == Mode.Campaign;
@@ -1153,6 +1167,7 @@ namespace GolfArcade.Tennis
             }
             matchReported = false;
             ResetMatchAbilities();
+            DoublesCapture();
             BeginPoint();
             // Remove a lesson component left by an older saved route.
             var tutorial = GetComponent<TennisTutorial>();
@@ -1175,6 +1190,8 @@ namespace GolfArcade.Tennis
         void Update()
         {
             if (!Initialized) return;   // a sliced build (SliceInit) is still in progress
+            if (fx) fx.NoContactRings = Player && FrostbiteNoRings;   // (candy cane racket: no shockwave ring round the ball at contact)
+            if (Player && FrostbiteNoRings) GolfArcade.Majestic.MajesticWeatherComet.HideThisFrame();   // (candy cane racket: no gold outline round the ball, replays and online included)
             if (NetworkFrame()) return;
             if (!Player) return;
             if (Versus) { VersusFrameStart(); VersusAwayStep(); }
@@ -1241,6 +1258,7 @@ namespace GolfArcade.Tennis
                 if (replayDue <= 0 && replay.Play(2.6f, .5f)) { banner.text = "REPLAY"; bannerUntil = HudClock.Now + 99; }
             }
             PoseActors();
+            DoublesPose();
             if (Versus) VersusFrameEnd();
             if (pendingPointEmote.HasValue && Flow == Phase.PointOver && Player) {
                 var driver = Player.GetComponentInChildren<HeroTennisDriver>();
@@ -1252,7 +1270,11 @@ namespace GolfArcade.Tennis
             string phoneState = PhoneState();
             if (phoneState != reportedPhase) { reportedPhase = phoneState; PhaseChanged?.Invoke(phoneState); }
             if (hud && Flow != Phase.PlayerServeToss && Flow != Phase.PlayerServeHold) hud.ShowServeMeter(false);
-            if (tossMeter && tossMeter.gameObject.activeSelf && Flow != Phase.PlayerServeToss && Flow != Phase.PlayerServeHold) tossMeter.Hide();
+            // (on one TV the other player's serve runs the same meter under their feet: RemoteServeStep shows and hides it. This line
+            // used to hide it again the frame it was shown, so the joiner never saw their toss meter: 12-03)
+            bool rivalMeter = VersusSplit && RemoteRival && Flow == Phase.OpponentServe;
+            if (tossMeter && tossMeter.gameObject.activeSelf && Flow != Phase.PlayerServeToss && Flow != Phase.PlayerServeHold && !rivalMeter) tossMeter.Hide();
+            if (VersusSplit) UpdateRivalServeMeter();
             if (VersusSplit) PrepareVersusSplit();
             UpdateCamera(false); UpdateHud(); UpdateTrajectory(); UpdateBallVisual(); UpdateCue();
             if (VersusSplit) UpdateVersusSplit();
@@ -1404,7 +1426,7 @@ namespace GolfArcade.Tennis
                     goal = new Vector2(receiveX, TennisRules.BaselineZ);
                     top = PreServeWalk;
                 }
-                else goal = new Vector2(0, atNet && Flow == Phase.Rally ? TennisRules.NetZ : TennisRules.BaselineZ);
+                else goal = DoublesRecovery(new Vector2(0, atNet && Flow == Phase.Rally ? TennisRules.NetZ : TennisRules.BaselineZ));
                 if (Flow != Phase.OpponentServe) top = TennisRules.RunSpeed * .75f;
                 PredictedInterceptX = -100;
             }
@@ -1461,12 +1483,14 @@ namespace GolfArcade.Tennis
             if (!Player || dt <= 0 || ReplayPlaying) return;
             TickAbilities(dt);
             contactHitter = null;
+            DoublesPick();
             Player.Upright = Opponent.Upright = 0;   // only while being introduced
             // The tossing hand is only driven during a serve routine.
             if (!ServeLocked) Player.ReachTossHand(Vector3.zero, 0);
             if (Flow != Phase.OpponentServe) Opponent.ReachTossHand(Vector3.zero, 0);
             Vector3 playerPosition = Player.transform.position;
-            if (Flow == Phase.PlayerServeToss)
+            if (MateLive) UpdateRemoteMate(dt);   // (four-phone doubles: our teammate's hero, where their phone has it)
+            else if (Flow == Phase.PlayerServeToss)
             {
                 // The toss is anchored to the release position. Continuing the walk-in
                 // under it moves the racket away from that flight and manufactures a miss.
@@ -1492,17 +1516,18 @@ namespace GolfArcade.Tennis
             previousRacket = Player.SweetSpot.position;
             bool wasSwinging = Player.Swinging;
             // A provisional swing that is never confirmed or written off is dropped (a proven one is a real stroke).
-            if (Player.Provisional && !swingProven && Player.SwingElapsed > .32f) Player.CancelSwing();
+            if (Player.Provisional && !swingProven && Player.SwingElapsed > .32f && !MateLive) Player.CancelSwing();
             ResolvePending(dt);
             Player.Advance(dt, LateralSpeed, moveVelocity.y);
             // Pose every step while the racket could meet the ball, so the swept contact test
             // sees the real racket path; otherwise once per rendered frame is enough.
             bool precise = Player.Swinging && incoming && !consumedStroke;
             if (precise) Player.Pose(); else posePending = true;
-            if (wasSwinging && !Player.Swinging && !consumedStroke && Flow == Phase.Rally && incoming)
+            if (wasSwinging && !Player.Swinging && !consumedStroke && Flow == Phase.Rally && incoming && !MateLive)
             { if (hud) hud.ShowCause(beatenBall ? "BEATEN" : "NO CONTACT"); Feedback = beatenBall ? "BEATEN — too far off on a ball you had to run for" : "WHIFF — time the swing to the bounce"; if (coach && NativeControlled) coach.Offer(TennisCoach.Tip.Whiff); Whiffed?.Invoke(); WhiffJuice(); if (Versus) VersusSend(new VersusMessage { k = "whiff" }); }
-            if (serveLaunchPending && !Player.Provisional && (!Player.Swinging || Player.ContactAge >= TennisRules.SweetTime - .002f)) LaunchServe();
+            if (serveLaunchPending && !MateLive && !Player.Provisional && (!Player.Swinging || Player.ContactAge >= TennisRules.SweetTime - .002f)) LaunchServe();
             if (RemoteRival) UpdateRemoteOpponent(dt); else UpdateOpponent(dt);
+            DoublesStep(dt);
             UpdateAttention();
             phaseTimer += dt;
             if (faultDelay > 0)
@@ -1531,6 +1556,7 @@ namespace GolfArcade.Tennis
                     return;
                 }
             }
+            if (MateLive && ServeLocked) { MateServeStep(dt); return; }   // (our teammate's serve, from their phone)
             if (Flow == Phase.PlayerServeHold)
             {
                 // Bounce the ball until TOSS is pressed, then raise the arm slowly and let go.
@@ -1626,18 +1652,19 @@ namespace GolfArcade.Tennis
                 if(tossAge>=.85f) { if (HonestContactEnabled) Opponent.Pose(); BallPosition=Opponent.SweetSpot.position; Flow=Phase.Rally; phaseTimer=0; Opponent.ReachTossHand(Vector3.zero, 0); ServeFromOpponent(); }
                 return;
             }
-            SimulateBall(dt);
+            SimulateBall(dt * VersusOutgoingRate);   // (1 but for our shot drawn towards a rival on another phone)
         }
 
         void SimulateBall(float dt)
         {
             if (RemoteRival && VersusHoldForRival()) return;   // our shot is on the rival's strings: their phone sends the return
+            if (MateLive && VersusHoldForMate()) return;       // their shot is on our teammate's strings: their phone sends it
             Vector3 oldBall = BallPosition;
             previousBall = oldBall;
             Vector3 position = BallPosition, velocity = BallVelocity;
             TennisBall.Integrate(ref position, ref velocity, BallSpin, dt, ballCurve);
             BallPosition = position; BallVelocity = velocity;
-            if (incoming && !consumedStroke && !beatenBall && Player.Swinging && !pending.Active && TennisRules.CrossStringBed(oldBall, BallPosition, previousRacket,
+            if (incoming && !consumedStroke && !beatenBall && Player.Swinging && !pending.Active && !MateLive && TennisRules.CrossStringBed(oldBall, BallPosition, previousRacket,
                 Player.SweetSpot.position, Player.StringNormal, Player.StringRight, Player.StringUp, out var faceOffset))
             {
                 float reach = Vector3.Distance(Player.transform.position + Vector3.up * 1.1f, BallPosition);
@@ -1650,7 +1677,7 @@ namespace GolfArcade.Tennis
             }
             // Arcade reach assist: still requires a deliberate, timed swing near the ball.
             // Exact string contact above retains the best quality reward. A stretch lunge (BeginStretch) supplies extra reach.
-            if(incoming && !consumedStroke && !beatenBall && Player.Swinging && !pending.Active && TennisRules.AssistedContact(oldBall,BallPosition,Player.transform.position,Player.ContactAge,Player.Overhead,out float assist,Player.Power)) {
+            if(incoming && !consumedStroke && !beatenBall && Player.Swinging && !pending.Active && !MateLive && TennisRules.AssistedContact(oldBall,BallPosition,Player.transform.position,Player.ContactAge,Player.Overhead,out float assist,Player.Power)) {
                 // Timed against the ball arriving beside the player (where the cue closes),
                 // not the frame it first came within reach: the racket should reach its
                 // contact point as the ball reaches the contact point.
@@ -1704,8 +1731,9 @@ namespace GolfArcade.Tennis
                 {
                     bool byPlayer = serveInFlight ? serveFromNearSide : !incoming;
                     bool farSide = byPlayer ? BallPosition.z > 0 : BallPosition.z < 0;
-                    bool landedIn = farSide && (serveInFlight ? TennisRules.ServeIsIn(BallPosition, serveFromNearSide, Match.DeuceCourt) : TennisRules.BounceIsIn(BallPosition));
+                    bool landedIn = farSide && (serveInFlight ? TennisRules.ServeIsIn(BallPosition, serveFromNearSide, Match.DeuceCourt) : RallyBounceIn(BallPosition));
                     Landed?.Invoke(byPlayer, landedIn, BallPosition, serveInFlight);
+                    FrostbiteBounce(byPlayer);
                     // The rival's ball landing in on your side: a light knock in the hand as the TV shows it, the beat to swing off.
                     if (NativeControlled && !byPlayer && landedIn && overDeck) Haptics.Play(Haptics.Cue.Bounce, 1, Lag);
                 }
@@ -1726,7 +1754,7 @@ namespace GolfArcade.Tennis
                         // First bounce on the hitter's own side: it never cleared the net.
                         Feedback = incoming ? "Opponent nets it" : "NET"; AwardPoint(incoming, incoming);
                     }
-                    else if (!TennisRules.BounceIsIn(BallPosition))
+                    else if (!RallyBounceIn(BallPosition))
                     { Feedback = "OUT"; sounds.Call(false); AwardPoint(incoming); }
                     else if (bounces > 1)
                     {
@@ -1824,13 +1852,16 @@ namespace GolfArcade.Tennis
                     if (juice) juice.UltimateHit(hud ? hud.OpponentName : "RIVAL", "Curveball");
                 }
                 else {
-                    SendFromOpponent(decision.Landing, decision.Speed, opponentShot.Spin, decision.Kind);
-                    lastRivalLob = !decision.Error && decision.Kind == TennisReturnKind.Lob;
+                    var rivalLanding = decision.Landing; var rivalKind = decision.Kind; float rivalSpeed = decision.Speed;
+                    if (decision.Error && Doubles) rivalLanding = TennisDoubles.WidenMiss(rivalLanding);   // (wide stays wide of the tramlines)
+                    if (!decision.Error) DoublesRivalVolley(ref rivalLanding, ref rivalKind, ref rivalSpeed);
+                    SendFromOpponent(rivalLanding, rivalSpeed, opponentShot.Spin, rivalKind);
+                    lastRivalLob = !decision.Error && rivalKind == TennisReturnKind.Lob;
                     RivalUltimate = 0; ultimateBall = false;
                     if (ballTrail) { ballTrail.startWidth = .12f; ballTrail.startColor = Color.white; }
                 }
                 flightGrade = Timing.Great; flightSuper = ultimateBall;
-                QueueContactPresentation(Opponent, Timing.Great, ultimateBall); sounds.Rally = RallyShots; sounds.RivalHit(ultimateBall ? .9f : .6f); contactHitter = Opponent; OpponentStruck?.Invoke();
+                QueueContactPresentation(Opponent, Timing.Great, ultimateBall); sounds.Rally = RallyShots; sounds.RivalHit(ultimateBall ? .9f : .6f); contactHitter = Opponent; OpponentStruck?.Invoke(); FrostbiteOpponentStruck();
                 sinceStrike = 0;
                 Player.SplitStep();
                 RallyShots++;
@@ -1876,12 +1907,14 @@ namespace GolfArcade.Tennis
                 }
                 bool returningServe = serveFromNearSide && RallyShots == 1;
                 bool reading = ballComing && sinceStrike > (returningServe ? Profile.ReturnReaction : Profile.Reaction + TennisOpponent.RallyReadDelay);
-                opponentX = TennisOpponent.Reposition(Opponent.transform.position.x, predictedOpponentX, reading, dt,
+                // doubles: until it reads the ball, it holds its place in the formation on its own half (singles: the middle)
+                bool holdHome = Doubles && Flow == Phase.Rally && !reading;
+                opponentX = TennisOpponent.Reposition(Opponent.transform.position.x, holdHome ? DoublesRecoveryX(predictedOpponentX) : predictedOpponentX, reading || holdHome, dt,
                     Profile.Speed * TennisRules.CourtMovementScale * (returningServe ? 1 : TennisOpponent.RallyLegs));
             }
             float opponentSpeed = (opponentX - Opponent.transform.position.x) / dt;
             // Behind the baseline to serve, back up to the rally position afterwards.
-            float opponentZ = Mathf.MoveTowards(Opponent.transform.position.z, Flow == Phase.OpponentServe ? TennisRules.ServeDepth : 11.2f, dt * 4f);
+            float opponentZ = Mathf.MoveTowards(Opponent.transform.position.z, Flow == Phase.OpponentServe ? TennisRules.ServeDepth : DoublesHomeZ(Opponent), dt * 4f);
             Opponent.transform.position = new Vector3(opponentX,.035f,opponentZ);
             Opponent.Advance(dt, -opponentSpeed);
         }
@@ -1930,7 +1963,10 @@ namespace GolfArcade.Tennis
         /// Benchmark driver: swing at the right moment for every ball.
         void DriveAutoPlay()
         {
-            if (TrackingOverhead || overheadAttempted && incoming) return;
+            // A lob it can smash: smash it (12-02: it walked under every lob and waited for a swing that never came, so the doubles
+            // proof lost each lob over its net player).
+            if (TrackingOverhead) { if (!overheadAttempted && queuedOverheadPower < 0) TryTrackedOverhead(.8f); return; }
+            if (overheadAttempted && incoming) return;
             if (AutoPlayLean && incoming && Flow == Phase.Rally && plan.Found)
                 MoveInput = Mathf.Sign(plan.Point.x - Player.transform.position.x);
             if (Player.Swinging) return;
@@ -2213,6 +2249,7 @@ namespace GolfArcade.Tennis
             LastLateness = hitLateness;
             ExperienceTrace.Mark("tennis", "contact");
             ContactMade?.Invoke(new Vector2(faceOffset.x / TennisRules.StringHalfWidth, faceOffset.y / TennisRules.StringHalfHeight), LastGrade, LastWasSupercharged);
+            FrostbiteContact();
             if (coach) { coach.Record(LastGrade); if (Hits >= 3 && NativeControlled) coach.Offer(TennisCoach.Tip.Timing); }
             LastHit = hit; Hits++; Returns++; consumedStroke = true; incoming = false; bounces = 0; opponentShot = default;
             sinceStrike = 0; opponentMissReason = null;
@@ -2228,7 +2265,7 @@ namespace GolfArcade.Tennis
             rollX = 0; rollZ = 0;
             float swingAim = shotAimLocked ? lockedShotAim.x : AimInput;
             Vector3 target = SwingAims
-                ? TennisRules.SwingPlacement(swingAim, hit.Quality, rollX, rollZ, Player.Power)
+                ? TennisRules.SwingPlacement(swingAim, hit.Quality, rollX, rollZ, Player.Power, CourtSideline)
                 : TennisRules.TimedPlacement(ShotAimTarget, hit.Quality, rollX, rollZ);
             // Badly timed: it sails out (TennisRules.OutTiming). Overheads keep their own rules.
             // Badly timed (TennisRules.OutTiming): a slow high lob into the middle, easy to hit back (11-16). Overheads keep their own rules.
@@ -2264,7 +2301,7 @@ namespace GolfArcade.Tennis
             // In the hand when the phone's own swing reaches the ball, not when the game (a TV delay ahead of the picture) does.
             if (NativeControlled) StrikeFelt(TennisHitFeel.Rally(LastGrade, faceOffset, hitLateness, Player.Kind, Player.Power, Streak, LastWasSupercharged, RallyShots));
             // How late the player really was, before the TV delay was taken off: the lag learner's rally evidence.
-            if (lagApplied >= 0 && !Player.Overhead) Learn(hitLateness + lagApplied);
+            if (lagApplied >= 0 && !Player.Overhead) Learn(hitLateness + lagApplied - pictureCredit);
             lagApplied = -1;
             ExperienceTrace.Mark("tennis", "contact-channels-requested");
             Opponent.SplitStep(); shotAimLocked = false;
@@ -2297,11 +2334,13 @@ namespace GolfArcade.Tennis
 
         /// Start the next point from whichever end is serving.
         void BeginPoint() {
+            DoublesBeginPoint();
             TennisConditions.Boundary(this);
             bool preserveEmote = pointEmoteChosen && Match.PlayerServes;
             var chosenEmote = pendingPointEmote;
             tauntHold = 0; playerWonPoint = false; pointEmoteChosen = false; pendingPointEmote = null;
-            remoteTossed = false; holdingForRemote = heldThisContact = false; hitQueued = false;
+            remoteTossed = false; mateTossed = false; holdingForRemote = heldThisContact = false; hitQueued = false;
+            rivalPredicted = rivalServePredicted = false; rivalPredictedShot = -1;
             ResetPointAbilities();
             Player.GetComponentInChildren<HeroTennisDriver>()?.ResetForPoint(preserveEmote, chosenEmote);
             Opponent.GetComponentInChildren<HeroTennisDriver>()?.ResetForPoint();
@@ -2333,8 +2372,8 @@ namespace GolfArcade.Tennis
                 moveVelocity = Vector2.zero; serveWalkSpeed = 0; LateralSpeed = 0;
                 Flow=Phase.PlayerServeHold;
                 Player.Prepare(0, false, true);
-                if (tossMeter) tossMeter.Run(Player.transform.position);
-                if (coach && NativeControlled) coach.Offer(TennisCoach.Tip.Serve);
+                if (tossMeter && !MateLive) tossMeter.Run(Player.transform.position);   // (our teammate's serve: theirs to toss, on their phone)
+                if (coach && NativeControlled && !MateLive) coach.Offer(TennisCoach.Tip.Serve);
                 Feedback=$"Your serve to the {(Match.DeuceCourt ? "deuce" : "ad")} court — aim on your phone, press TOSS, swing at the top";
             }
             else
@@ -2395,7 +2434,7 @@ namespace GolfArcade.Tennis
             BallSpin=plan.Spin;
             serveInFlight=true; serveFromNearSide=false;
             RallyShots = 1;
-            QueueContactPresentation(Opponent, Timing.Great, false); sounds.RivalHit(.8f); contactHitter = Opponent; OpponentStruck?.Invoke();
+            QueueContactPresentation(Opponent, Timing.Great, false); sounds.RivalHit(.8f); contactHitter = Opponent; OpponentStruck?.Invoke(); FrostbiteOpponentStruck();
             Player.SplitStep();
         }
 
@@ -2418,7 +2457,7 @@ namespace GolfArcade.Tennis
             }
         }
 
-        /// A ring on the court (the tutorial's targets), drawn like the aim and landing rings.
+        /// A ring on the court (the tutorial's targets), drawn like the aim ring.
         public LineRenderer MakeMarker(string label, Color color) => MakeLine(label, color, .09f);
         public static void DrawRing(LineRenderer line, Vector3 centre, float radius) => Ring(line, centre, radius);
 
@@ -2464,22 +2503,9 @@ namespace GolfArcade.Tennis
             line.positionCount=33; return line;
         }
 
-        /// A circle where the ball will actually land reads far better than a line through
-        /// the air: it tells you where to be, not where the ball has been.
+        /// The aim ring (12-03: no predicted-landing ring any more; nothing marks where the ball will land, the chase camera
+        /// still frames it).
         void UpdateTrajectory() {
-            Vector3 landing = BallPosition;
-            bool showLanding = Flow == Phase.Rally && incoming && faultDelay <= 0
-                && TennisRules.PredictLanding(BallPosition,BallVelocity,out landing,BallSpin,ballCurve);
-            landingRing.enabled = showLanding;
-            if (showLanding)
-            {
-                // Tight when the ball is close, wide when it is still far away.
-                float certainty = Mathf.Clamp01(1 - Vector3.Distance(BallPosition,landing)/16);
-                float radius = Mathf.Lerp(.85f,.34f,certainty);
-                Ring(landingRing, new Vector3(landing.x, TennisVenue.RenderedCourtHeight + .035f, landing.z), radius);
-                landingRing.startColor = landingRing.endColor =
-                    TennisRules.BounceIsIn(landing) ? new Color(.1f,.9f,1) : new Color(1,.42f,.3f);
-            }
             // The aim ring is the player's chosen target. With motion play the swing itself aims (the racket
             // face at contact), so there is nothing meaningful to show before it; touch and keyboard aim ahead.
             // (motion aim practice too: the swing's direction aims, so a ring following the phone's pointing would teach the wrong thing)
@@ -2489,7 +2515,7 @@ namespace GolfArcade.Tennis
             if (!showAim) return;
             // In a rally the ring shows where a clean hit with the current aim lands (timing sets the depth).
             Vector3 target = Flow == Phase.Rally
-                ? (SwingAims ? TennisRules.SwingPlacement(shotAimLocked ? lockedShotAim.x : AimInput, .9f, 0, 0) : ShotAimTarget)
+                ? (SwingAims ? TennisRules.SwingPlacement(shotAimLocked ? lockedShotAim.x : AimInput, .9f, 0, 0, -1, CourtSideline) : ShotAimTarget)
                 : TennisRules.ServeAimPoint(ServeAim, true, Match.DeuceCourt);
             target.y=.06f;
             Ring(aimRing, target, .4f);
@@ -2562,10 +2588,18 @@ namespace GolfArcade.Tennis
         {
             if (!fx) return;
             var cam = GameplayCamera;
+            if (MateLive && ServeLocked)
+            {
+                // our teammate serves: their toss's cue, and only on one shared TV where this half is their view (12-03)
+                float ideal = TennisRules.ServeApex + TennisRules.ServeOnsetLatency, age = MateTossAge;
+                fx.Cue(VersusSplit && mateTossed && !Player.Swinging && age < ideal + .12f, renderedBall, cam, Mathf.Clamp01((ideal - age) / .6f));
+                if (hud) hud.SwingCue(false, 1);
+                return;
+            }
             if (Flow == Phase.PlayerServeToss && !Player.Swinging && !serveLaunchPending)
             {
                 float ideal = TennisRules.ServeApex + TennisRules.ServeOnsetLatency;
-                fx.Cue(phaseTimer < ideal + .12f, renderedBall, cam, Mathf.Clamp01((ideal - phaseTimer) / .6f));
+                fx.Cue(phaseTimer < ideal + .12f && !FrostbiteNoRings, renderedBall, cam, Mathf.Clamp01((ideal - phaseTimer) / .6f));
                 if (hud) hud.SwingCue(false, 1);
                 return;
             }
@@ -2573,7 +2607,14 @@ namespace GolfArcade.Tennis
             float toContact = show ? TimeToPlane(Player.transform.position.z + .65f) : 0;
             show &= toContact > .05f && toContact < CueLead + CueSpan;
             float closing = Mathf.Clamp01((toContact - CueLead) / CueSpan);
-            fx.Cue(show, renderedBall, cam, closing);
+            // one TV, two players: a ball going to the other player gets their cue, in their half (12-03: it never had one)
+            if (!show && VersusRivalCue(out float rivalClosing))
+            {
+                fx.Cue(true, renderedBall, rightCamera, rivalClosing);
+                if (hud) hud.SwingCue(false, 1);
+                return;
+            }
+            fx.Cue(show && !FrostbiteNoRings, renderedBall, cam, closing);   // (candy cane racket: no circle round the ball)
             if (hud) hud.SwingCue(show, closing);
         }
 
@@ -2602,8 +2643,9 @@ namespace GolfArcade.Tennis
             Vector3 viewBall = ReplayPlaying && ball ? ball.position : BallPosition;
             Vector3? cameraLanding = !ReplayPlaying && Flow == Phase.Rally && incoming && faultDelay <= 0
                 && TennisRules.PredictLanding(BallPosition, BallVelocity, out var predicted, BallSpin, ballCurve)
-                && TennisRules.BounceIsIn(predicted) ? predicted : null;
-            TennisShoulderCamera.Frame(Player.transform.position, Player.LeftHanded, viewBall,
+                && RallyBounceIn(predicted) ? predicted : null;
+            var framed = CameraActor;
+            TennisShoulderCamera.Frame(framed.transform.position, framed.LeftHanded, viewBall,
                 Flow == Phase.Rally && incoming && TrackingOverhead, camera.aspect, out Vector3 target, out Vector3 look, out float fov,
                 ElevatedCamera, cameraLanding);
             if (IntroPlaying && presentation.Drive(camera, target, look, fov, calibration != null ? 0 : Time.deltaTime)) { cameraFramed = false; return; }

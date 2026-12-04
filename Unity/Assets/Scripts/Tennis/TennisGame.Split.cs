@@ -138,7 +138,8 @@ namespace GolfArcade.Tennis {
             if (!rightCamera || !rightCamera.enabled) return;
             float half = splitDisplayAspect * .5f;
             rightCamera.rect = new Rect(.5f, 0, .5f, 1); rightCamera.aspect = half;
-            TennisShoulderCamera.Frame(Mirror(Opponent.transform.position), Opponent.LeftHanded, Mirror(BallPosition), false, half,
+            var framed = FarCameraActor;   // (doubles: behind the far team, as the left half is behind ours)
+            TennisShoulderCamera.Frame(Mirror(framed.transform.position), framed.LeftHanded, Mirror(BallPosition), false, half,
                 out Vector3 target, out Vector3 look, out float fov, ElevatedCamera);
             target = Mirror(target); look = Mirror(look);
             float rate = 1 - Mathf.Exp(-Time.deltaTime * 9);
@@ -147,6 +148,38 @@ namespace GolfArcade.Tennis {
             rightCamera.fieldOfView = fov; rightCamera.transform.LookAt(rightLook); rightFramed = true;
             rightHud.MatchVisible = true;
             rightHud.RefreshAs(match.Mirrored(), SecondServe, 0, ScoreOnlyText, Flow == Phase.Rally ? RallyShots : 0);
+        }
+
+        // 12-03 (Adnan: on one TV "the person joining can't see their serve meter or their hit timing meter"): the right half is the
+        // other player's whole view, so it gets single player's serve power bar and swing cue for that player too.
+
+        /// The other player's swing cue on one TV: the ball on its way to them closes the cue as it would for a player on their own
+        /// screen (timed by the ball as drawn here, which is the picture they swing at). False (and their HUD cue off) otherwise.
+        bool VersusRivalCue(out float closing)
+        {
+            closing = 1;
+            if (!VersusSplit) return false;
+            bool show = RemoteRival && Flow == Phase.Rally && !incoming && !holdingForRemote && !Opponent.Swinging && faultDelay <= 0 && BallVelocity.z > 1;
+            // (our shot towards them is drawn slower than game time: VersusOutgoingRate)
+            float toContact = show ? TimeToPlane(Opponent.transform.position.z - .65f) / Mathf.Max(.5f, VersusOutgoingRate) : 0;
+            show &= toContact > .05f && toContact < CueLead + CueSpan;
+            closing = Mathf.Clamp01((toContact - CueLead) / CueSpan);
+            if (rightHud) rightHud.SwingCue(show, closing);
+            return show;
+        }
+
+        /// The other player's serve power bar on one TV, as the player's own (TennisHud's serve meter): it fills with their toss
+        /// and stops where it was when their serve starts.
+        bool rivalServeMeterLocked;
+        void UpdateRivalServeMeter()
+        {
+            if (!rightHud) return;
+            if (!(RemoteRival && Flow == Phase.OpponentServe && remoteTossed)) { rightHud.ShowServeMeter(false); rivalServeMeterLocked = false; return; }
+            float age = RemoteTossAge, power = TennisRules.ServePowerAt(age - TennisRules.ServeApex);
+            if (!rivalServeMeterLocked && Opponent.Swinging && Opponent.Kind == TennisActor.Stroke.Serve && !Opponent.Provisional)
+            { rightHud.LockServeMeter(power, false); rivalServeMeterLocked = true; return; }
+            rightHud.ShowServeMeter(true);
+            if (!rivalServeMeterLocked) rightHud.SetServeMeter(power, age < TennisRules.ServeApex);
         }
 
         /// NativeSportsSession tells us which display the game was routed to and its shape, once that is known (and again if it changes).

@@ -31,6 +31,12 @@ namespace GolfArcade.Tennis
         public string reason;
         // emote
         public int clip;
+        // doubles (12-02): which of the sender's team the message is about (0 their own hero, 1 their teammate's: the partner they swing
+        // for, or with four phones the person beside them); a pose's px/pz: where the other one stands when the sender plays both (w2)
+        public int who; public float px, pz; public bool w2;
+        // doubles hit (12-03): who of the other team takes it, as the hitter picked (its slot + 1; 0: nobody named, a serve), and whether
+        // that team's two swap halves (the back player ran across)
+        public int tk; public bool sw;
         // sync: the score as the sender has it (their side first), after the CPU played for the receiver while it was away
         public string score;
         // ready / resync: the sender's score checksum as seat 0 sees it (VersusWire.ScoreChecksum; 0 = not sent)
@@ -96,9 +102,8 @@ namespace GolfArcade.Tennis
 
         readonly Queue<VersusMessage> versusInbox = new();
         VersusMessage remotePose;
-        long versusPoint, remoteReady = -2, localReadySent = -2;
-        // the other phone's latest ready: its point number and score checksum
-        long remoteReadyLatest = -2; int remoteReadySum;
+        long versusPoint, localReadySent = -2;
+        // (each other phone's latest ready, its point number and score checksum: seatReadyLatest / seatReadySum, TennisGame.Teams)
         double readySince = -1, nextPoseSend, nextResync;
         /// A phone still short of the other's ready this long after its own is behind (a lost call) or stuck: the host's score goes out.
         public const double VersusBehindAfter = 6;
@@ -118,7 +123,37 @@ namespace GolfArcade.Tennis
         /// How late the other phone's messages arrive (smoothed; seconds): the hold at the rival's strings never waits longer than a
         /// message takes (plus a beat), so a miss carries on at once.
         double peerDelay = .08;
-        double RemoteHoldMax => Math.Max(.06, Math.Min(.25, peerDelay * 1.6 + .03));
+        /// 12-02 (Adnan: "having a big delay would be a problem"): the rival's shot reaches this phone a network delay after it left
+        /// their strings. Up to this much of that delay is given back: the ball starts from their strings when the message lands, so
+        /// the player gets the whole flight to react, as in single player. Only lateness past it is flown on (a spike). The cost is
+        /// paid at the other end: the shot we send back reaches their phone that much later, so our own shots towards them are drawn a
+        /// little slower (VersusOutgoingRate) and the ball still meets their strings when their reply comes, without a freeze there.
+        /// (kill switch: VERSUS_GIVEBACK=0 turns the give-back and the slower outgoing ball off, as before 12-02)
+        public static readonly float VersusGiveBackMax = Environment.GetEnvironmentVariable("VERSUS_GIVEBACK") == "0" ? 0 : .12f;
+        /// Seconds of the last rival shot's lateness given back (tests, diagnostics).
+        public float VersusLastGiveBack { get; private set; }
+        /// How fast our own shot towards the rival is drawn (1: real time). Set when it leaves our strings, from the expected wait.
+        float versusOutgoingRate = 1;
+        public float VersusOutgoingRate => RemoteRival && !incoming && Flow == Phase.Rally && !holdingForRemote ? versusOutgoingRate : 1;
+        /// The slowest our shot is drawn (15 % slower): more than that would show; a longer wait is held on their strings as before.
+        public const float VersusSlowestOutgoing = .85f;
+        /// What our shot towards the rival waits for at their strings: their give-back on it and their reply's trip back (seconds).
+        double ExpectedRivalWait => peerDelay + Math.Min(peerDelay, VersusGiveBackMax);
+        /// Rate for our shot that lands it on their strings when their reply is due: `flight` real seconds to their hitting line.
+        public static float OutgoingRate(float flight, float wait) => flight <= .05f || wait <= 0 ? 1 : Mathf.Clamp(flight / (flight + wait), VersusSlowestOutgoing, 1);
+        /// How far a late rival shot is flown on when it lands here (seconds of flight): only lateness past the give-back.
+        public static float FlownOn(float late) => Mathf.Min(.6f, Mathf.Max(0, late - Mathf.Min(Mathf.Max(0, late), VersusGiveBackMax)));
+        /// 12-03 (Adnan: the joiner's play on one TV "looks bad", their serve "a bit laggy"): on one TV for two phones the phone with
+        /// no screen is only a controller, and its player watches the TV phone's picture. There, a ball coming to them is drawn a
+        /// network trip later than this phone flies it (the TV phone draws its shot slower so it meets their strings when their reply
+        /// lands: VersusOutgoingRate, the give-back). The TV's own delay was credited (Lag, ShareDisplayLatency) but not that trip, so
+        /// every swing landed a trip late here, the shot reached the TV another trip later, and the ball sat on their strings on the
+        /// TV while the rival stood loaded. Rally swings now get that trip too; the lag learner still learns only the TV's delay.
+        bool versusControllerOnly;
+        /// This phone is a controller for one shared TV whose phone is on the other team: its rally swings get the picture's trip (tests).
+        public bool VersusPictureCredited => versusControllerOnly;
+        public float VersusPictureLate => RemoteRival && versusControllerOnly && VersusGiveBackMax > 0 ? Mathf.Clamp((float)peerDelay, 0, VersusGiveBackMax) : 0;
+        double RemoteHoldMax => Math.Max(.06, Math.Min(.4, peerDelay * 1.6 + .03 + Math.Min(peerDelay, VersusGiveBackMax)));
         // calls made by this phone vs applied from the other
         bool applyingRemote, judgingOwnMiss, inFault;
         // our player's swing as last told to the other phone
@@ -135,11 +170,18 @@ namespace GolfArcade.Tennis
         /// launch gave it; the rival is rebuilt as the other person's hero in their colours.
         public void ConfigureVersus(NetworkConfiguration c)
         {
+            if (Doubles) EndDoubles();   // (each team's own hero back in the live roles before the rival is rebuilt)
             Versus = true; networkConfigured = false;
             NativeControlled = true; AutoPlay = false; Drill = false; AimPractice = false;
-            VersusSeat = Mathf.Clamp(c.Seat(c.localID), 0, 1);
+            // (doubles seats 0..3: the team is seat % 2; the other team's first player, seat 0 or 1, is the rival built here)
+            VersusSeat = Mathf.Clamp(c.Seat(c.localID), 0, c.doubles ? 3 : 1);
+            // (four phones on one TV, 12-03: only a ball coming from the TV phone's side is drawn a trip late there, so only the
+            // other team's controllers get the credit; the TV phone's teammate watches its own team's shots drawn on time)
+            int tvSeat = -1; foreach (var p in c.participants) if (p.view == NetworkConfiguration.ViewSplit) tvSeat = p.seat;
+            versusControllerOnly = c.LocalView == NetworkConfiguration.ViewNone && (tvSeat < 0 || tvSeat % 2 != VersusSeat % 2);
+            ReadSeats(c);
             NetworkParticipant me = null, them = null;
-            foreach (var p in c.participants) { if (p.seat == VersusSeat) me = p; else if (p.seat == 1 - VersusSeat) them = p; }
+            foreach (var p in c.participants) { if (p.seat == VersusSeat) me = p; else if (p.seat == 1 - VersusTeam) them = p; }
             VersusRivalName = them?.name ?? "Rival";
             rivalEmotes = TennisEmotes.Normalize(them?.loadout?.emotes);
             rivalIntroClip = null;   // (the rival emotes in their introduction only if their player picks one)
@@ -147,10 +189,14 @@ namespace GolfArcade.Tennis
             if (hud) { if (me != null) hud.PlayerName = me.name.ToUpperInvariant(); hud.OpponentName = VersusRivalName.ToUpperInvariant(); hud.EventLabel = VersusLabel(c.sets); }
             MatchSets = Mathf.Clamp(c.sets, 1, 3); MatchGames = Mathf.Clamp(c.games, 1, 6);
             // seat 0 serves first, as the lobby has always had it
-            match = TennisMatch.New(VersusSeat == 0, MatchSets, MatchGames); ResetMatchStats(); matchReported = false; ResetMatchAbilities();
+            match = TennisMatch.New(VersusTeam == 0, MatchSets, MatchGames); ResetMatchStats(); matchReported = false; ResetMatchAbilities();
+            // 12-02 online doubles: each phone's team is its player and a partner they swing for. 12-03 (Adnan: "make sure u can do
+            // this for local"): on one shared TV too, each half of the split showing its team from behind (UpdateVersusSplit)
+            if (c.doubles) SetupTeams(c);
             Hits = 0; Misses = 0; LongestRally = 0;
-            versusInbox.Clear(); remotePose = null; versusPoint = 0; remoteReady = -2; localReadySent = -2; readySince = -1;
-            remoteReadyLatest = -2; remoteReadySum = 0; nextResync = 0; handedBackAt = double.NegativeInfinity;
+            versusInbox.Clear(); ClearPoses(); versusPoint = 0; localReadySent = -2; readySince = -1;
+            ClearReadies(); nextResync = 0; handedBackAt = double.NegativeInfinity; mateTossed = false;
+            PicksTaken = MateHits = MateSwings = MateHolds = MateServes = SeatTakeovers = SeatHandBacks = 0; RemoteLiveSwitches = 0;
             VersusMismatches = VersusResyncsSent = VersusResyncsTaken = VersusStalls = 0; rallyWaitSince = 0;
             versusStarted = false; remoteTossed = false; holdingForRemote = heldThisContact = false; hitQueued = false;
             sentSwinging = sentProvisional = false; VersusScoreLog.Clear(); VersusRivalStrokes.Clear();
@@ -192,7 +238,7 @@ namespace GolfArcade.Tennis
             versusInbox.Enqueue(m);
         }
 
-        void VersusSend(VersusMessage m, bool reliable = true)
+        void VersusSend(VersusMessage m, bool reliable = true, TennisActor about = null)
         {
             var net = SportsMultiplayer.Instance; if (!Versus || !net) return;
             // while the CPU plays the rival, or while this phone waits to rejoin, only the rejoin talk goes out (anything else would
@@ -201,6 +247,7 @@ namespace GolfArcade.Tennis
             if (VersusRivalByCpu && m.k != "sync" && m.k != "pose") return;
             if (VersusRejoining && m.k != "syncRequest") return;
             m.s = VersusSeat; if (m.k != "ready" && m.k != "resync" && m.k != "sync") m.n = versusPoint; if (m.t == 0) m.t = VersusClock;
+            DoublesStamp(m, about);
             // the pose is the one unreliable message: compact, so it is never too big to go unreliably
             net.SendPeer(m.k == "pose" ? VersusWire.EncodePose(m) : JsonUtility.ToJson(m), reliable); VersusSent++;
         }
@@ -219,7 +266,8 @@ namespace GolfArcade.Tennis
         {
             if (!Player) return;
             // the swing as it happens on our player: started (with its kind), confirmed, called off
-            bool swinging = Player.Swinging;
+            // (not while our teammate's hero is up: their phone tells of its swing, ours would echo it)
+            bool swinging = Player.Swinging && !MateLive;
             if (swinging && (!sentSwinging || Player.SwingAge + 1e-4f < sentSwingAge))
             {
                 var kind = Player.Kind;
@@ -228,32 +276,40 @@ namespace GolfArcade.Tennis
                 sentProvisional = Player.Provisional;
             }
             else if (swinging && sentProvisional && !Player.Provisional) { VersusSend(new VersusMessage { k = "confirm", power = Player.Power }); sentProvisional = false; }
-            else if (!swinging && sentSwinging && sentProvisional) VersusSend(new VersusMessage { k = "cancel" });
+            else if (!swinging && sentSwinging && sentProvisional && !MateLive) VersusSend(new VersusMessage { k = "cancel" });
             sentSwinging = swinging; sentSwingAge = swinging ? Player.SwingAge : 0;
             if (hitQueued)
             {
                 hitQueued = false;
+                // drawn a little slower towards the rival so it meets their strings when their reply is due (VersusGiveBackMax)
+                float toLine = Opponent ? Opponent.transform.position.z - BallPosition.z : 0;
+                versusOutgoingRate = RemoteRival && VersusGiveBackMax > 0 && BallVelocity.z > 1 && toLine > 0
+                    ? OutgoingRate(toLine / BallVelocity.z / Mathf.Max(.01f, SpeedScale), (float)ExpectedRivalWait) : 1;
                 // the ball leaves the strings once the hit-stop is over (the simulation stands still until then)
-                VersusSend(new VersusMessage { k = "hit", reason = lastGradeLine, p = BallPosition, v = BallVelocity, spin = BallSpin, curve = ballCurve, rest = bounceRestitution,
+                var shot = new VersusMessage { k = "hit", reason = lastGradeLine, p = BallPosition, v = BallVelocity, spin = BallSpin, curve = ballCurve, rest = bounceRestitution,
                     srv = serveInFlight, ult = ultimateBall, sup = LastWasSupercharged, grade = (int)LastGrade, smash = Player.Kind == TennisActor.Stroke.Smash,
-                    power = Player.Power, t = VersusClock + Mathf.Max(0, hitStop) });
+                    power = Player.Power, t = VersusClock + Mathf.Max(0, hitStop) };
+                DoublesStampPick(shot);   // (doubles: who of theirs takes it, picked here for every phone)
+                VersusSend(shot);
             }
             if (VersusClock >= nextPoseSend)
             {
                 nextPoseSend = VersusClock + 1 / 30.0;
-                var at = Player.transform.position;
-                VersusSend(new VersusMessage { k = "pose", x = at.x, z = at.z, vx = LateralSpeed, vz = moveVelocity.y, prep = Player.PrepareAmount, bh = Player.PrepareBackhand,
-                    serve = Player.PrepareServe, held = Flow == Phase.PlayerServeHold, pt = phaseTimer, wind = windup, walk = serveWalkSpeed > .2f }, false);
+                VersusSend(PoseMessage(), false);
             }
         }
 
         /// One line of the link's state (tests, diagnostics).
-        public string VersusState => $"flow={Flow} point={versusPoint} ready(sent={localReadySent} theirs={remoteReadyLatest}/{remoteReadySum} mine={VersusScoreSum}) started={versusStarted} " +
-            $"suspended={VersusSuspended} cpu={VersusRivalByCpu} rejoining={VersusRejoining} incoming={incoming} reset={resetTimer:0.000} intro={IntroPlaying}";
-        /// The score's checksum as seat 0 sees it (both phones compute the same number for the same score).
-        int VersusScoreSum => VersusWire.ScoreChecksum(VersusWire.SeatZeroView(match, VersusSeat));
-        /// When the phones disagree about the score, the host's stands (it reports the result; tests' seat 0 is the host).
-        bool VersusScoreAuthority => SportsMultiplayer.Instance && SportsMultiplayer.Instance.Configuration != null ? SportsMultiplayer.Instance.IsHost : VersusSeat == 0;
+        public string VersusState => $"flow={Flow} point={versusPoint} ready(sent={localReadySent} theirs={ReadiesText} mine={VersusScoreSum}) started={versusStarted} mate={MateLive} " +
+            $"suspended={VersusSuspended} cpu={VersusRivalByCpu} rejoining={VersusRejoining} incoming={incoming} reset={resetTimer:0.000} intro={IntroPlaying} " +
+            $"run={(SportsMultiplayer.Instance && SportsMultiplayer.Instance.Running)} setup={ControllerSetup} calib={calibration != null} hitStop={hitStop:0.00} doubles={Doubles}";
+        string ReadiesText { get { var b = new System.Text.StringBuilder(); foreach (int s in PeerSeats()) b.Append(s).Append(':').Append(seatReadyLatest[s]).Append('/').Append(seatReadySum[s]).Append(' '); return b.ToString().TrimEnd(); } }
+        /// The score's checksum as seat 0 sees it (every phone computes the same number for the same score; seat 0's team's side first).
+        int VersusScoreSum => VersusWire.ScoreChecksum(VersusWire.SeatZeroView(match, VersusTeam));
+        /// When the phones disagree about the score, the host's stands (it reports the result; tests' seat 0 is the host). With more
+        /// than two phones, the lowest seat still playing (the host, unless it has gone quiet).
+        bool VersusScoreAuthority => TeamsLink ? TeamsAuthority
+            : SportsMultiplayer.Instance && SportsMultiplayer.Instance.Configuration != null ? SportsMultiplayer.Instance.IsHost : VersusSeat == 0;
 
         /// Both phones have finished the last point's beat before a serve, on the same point with the same score: false holds play.
         /// A point never starts out of step. When the other phone is ready for another point or with another score (a call lost on the
@@ -263,15 +319,16 @@ namespace GolfArcade.Tennis
         {
             if (!Versus) return true;
             if (VersusRejoining) return false;
+            if (TeamsLink && TeamsHandBack()) return false;   // (someone is back: the score goes to them first, then everyone says ready again)
             if (VersusRivalByCpu) { if (!rivalBackPending) return true; HandBackRival(); }
             int sum = VersusScoreSum;
             if (localReadySent < point) { localReadySent = point; readySince = VersusClock; VersusSend(new VersusMessage { k = "ready", n = point, sum = sum }); }
-            if (remoteReadyLatest == point && (remoteReadySum == 0 || remoteReadySum == sum)) return true;
-            bool differs = remoteReadyLatest >= point || VersusClock - readySince > VersusBehindAfter;
+            if (PeersReady(point, sum, out bool ahead)) return true;
+            bool differs = ahead || VersusClock - readySince > VersusBehindAfter;
             if (differs && VersusClock >= nextResync)
             {
                 nextResync = VersusClock + 1;
-                if (VersusMismatches++ < 20) Debug.LogWarning($"[Versus] out of step at point {point} (sum {sum}): the other phone is ready for {remoteReadyLatest} (sum {remoteReadySum}); "
+                if (VersusMismatches++ < 20) Debug.LogWarning($"[Versus] out of step at point {point} (sum {sum}): the others are ready for {ReadiesText}; "
                     + (VersusScoreAuthority ? "sending the host's score" : "asking the host for its score"));
                 if (VersusScoreAuthority) SendScoreSync("resync");
                 else VersusSend(new VersusMessage { k = "resync", n = point, sum = sum });
@@ -307,7 +364,9 @@ namespace GolfArcade.Tennis
         {
             const long start = -1;
             if (localReadySent < start) { localReadySent = start; readySince = VersusClock; VersusSend(new VersusMessage { k = "ready", n = start }); }
-            return remoteReady >= start || VersusClock - readySince > 8;
+            if (!PeersStarted(start) && VersusClock - readySince <= 8) return false;
+            for (int s = 0; s < 4; s++) seatHeard[s] = VersusClock;   // (the quiet watch starts with play: a phone still loading was not away)
+            return true;
         }
 
         // ---------------------------------------------------------------- the other phone
@@ -315,13 +374,20 @@ namespace GolfArcade.Tennis
         void ApplyVersus(VersusMessage m)
         {
             VersusReceived++;
+            if (TeamsLink) SeatHeardAgain(m.s, m);
             if (!VersusAwayFilter(m)) return;
             double age = VersusClock - m.t;
             if (m.k != "hit" && age >= 0 && age < 1) peerDelay += (age - peerDelay) * .05;   // (a hit's time is when the ball leaves, ahead of sending)
+            // our teammate's phone (four-phone doubles): its hero is on our side of the net, unmirrored, and its calls are our team's
+            bool mate = FromMate(m);
+            if (mate) { if (m.k == "swing" || m.k == "toss" || m.k == "hit") MateLiveFix(m); }
+            else DoublesRemoteLive(m);
+            var actor = mate ? Player : Opponent;
+            if (mate && (m.k == "confirm" || m.k == "cancel" || m.k == "whiff") && HeroOf(m) != Player) return;   // (about a hero that is not up here)
             switch (m.k)
             {
-                case "pose": if (remotePose == null || m.t >= remotePose.t) remotePose = m; break;
-                case "ready": remoteReady = Math.Max(remoteReady, m.n); remoteReadyLatest = m.n; remoteReadySum = m.sum; break;
+                case "pose": StorePose(m); break;
+                case "ready": SeatReady(m); break;
                 // the other phone found us out of step (or its rally stalled): the host answers with its score, and starts the point again
                 // if it is in one, unless the two agree at the ready gate; then our ready went missing, so it goes again
                 case "resync":
@@ -330,17 +396,24 @@ namespace GolfArcade.Tennis
                     if (VersusScoreAuthority && (m.n != versusPoint || (m.sum != 0 && m.sum != VersusScoreSum) || (Flow != Phase.PointOver && Flow != Phase.MatchOver))) SendScoreSync("resync");
                     else if (localReadySent == versusPoint) VersusSend(new VersusMessage { k = "ready", n = versusPoint, sum = VersusScoreSum });
                     break;
-                case "swing": RemoteSwing(m); break;
-                case "confirm": if (Opponent.Swinging) Opponent.Confirm(m.power); break;
-                case "cancel": if (Opponent.Swinging && Opponent.Provisional) Opponent.CancelSwing(); break;
+                case "swing": if (mate) MateSwing(m); else RemoteSwing(m); break;
+                case "confirm": if (actor.Swinging) actor.Confirm(m.power); break;
+                case "cancel": if (actor.Swinging && actor.Provisional) actor.CancelSwing(); break;
                 case "toss":
+                    if (mate) { MateTossStart(m); break; }
                     if (Flow != Phase.OpponentServe) break;
                     remoteTossed = true; remoteTossOrigin = Mirror(m.p); remoteTossDrift = Mirror(m.d); remoteTossAt = m.t; remoteTossFall = VersusWire.TossFall(m.fall); heldThisContact = holdingForRemote = false;
+                    rivalServePredicted = false;   // (a second serve after a fault gets its own)
                     break;
-                case "catch": remoteTossed = false; break;
-                case "hit": RemoteHit(m); break;
+                // (they never swung: a serve started here for them is called off, and the next toss may get one again)
+                case "catch":
+                    if (mate) { mateTossed = false; break; }   // (our teammate's toss, on their phone)
+                    remoteTossed = false; rivalServePredicted = false;
+                    if (rivalPredicted && Opponent.Swinging) { Opponent.CancelSwing(); rivalPredicted = false; }
+                    break;
+                case "hit": if (mate) MateHit(m); else RemoteHit(m); break;
                 case "whiff":
-                    if (fx) fx.Whiff(Opponent.transform.position, Opponent.SweetSpot.position);
+                    if (fx) fx.Whiff(actor.transform.position, actor.SweetSpot.position);
                     if (sounds) sounds.Gasp();
                     break;
                 case "point": RemotePoint(m); break;
@@ -349,13 +422,111 @@ namespace GolfArcade.Tennis
                 case "skip": if (presentation) presentation.RemoteSkip(m.kind); break;
                 case "emote":
                 {
-                    var driver = Opponent ? Opponent.GetComponentInChildren<HeroTennisDriver>() : null;
+                    var hero = (Doubles ? HeroOf(m) : null) ?? Opponent;
+                    var driver = hero ? hero.GetComponentInChildren<HeroTennisDriver>() : null;
                     var clip = (HeroTennisDriver.Clip)m.clip;
-                    if (IntroPlaying) rivalIntroClip = clip;
+                    if (IntroPlaying && !mate) rivalIntroClip = clip;
+                    else if (IntroPlaying) { }
                     else if (driver) driver.PlayEmote(clip);
                     break;
                 }
             }
+        }
+
+        // ---------------------------------------------------------------- the rival's swing, started as the AI's is
+        //
+        // 12-03 (Adnan: "the joiner and their opponent should get a smooth experience when the other interacts with the ball ... it
+        // should feel like playing the computer"). A person's swing reaches this phone late by design: their phone puts it ahead by
+        // their TV's delay and the motion detection (CompensateDisplayDelay), so its message says it began ~0.15-0.3 s ago, which is
+        // about the whole of a stroke. Waiting for it left the rival standing in their take-back while our ball arrived, then a whip
+        // and the ball parked on their strings: the freeze. Now this phone starts their stroke when the AI would (OpponentSwingLead,
+        // paced onto the ball as the AI's is), and their own stroke, when it lands, takes over on the same contact moment: kept if it is
+        // the same stroke, the clip swapped if not. Their phone still decides the shot (the hit message): only the picture is ahead.
+        // (kill switch: VERSUS_PREDICT=0 waits for their phone's stroke, as before 12-03)
+        public static bool VersusPredictSwings = Environment.GetEnvironmentVariable("VERSUS_PREDICT") != "0";
+        /// The rival's current stroke was started here, not yet told by their phone.
+        bool rivalPredicted;
+        /// The rally shot (RallyShots) and the serve a stroke was already started for here (one each).
+        int rivalPredictedShot = -1; bool rivalServePredicted;
+        /// Strokes started here ahead of their phone's, and how many their phone's stroke then kept or swapped (tests, diagnostics).
+        public int VersusPredictedSwings { get; private set; }
+        public int VersusPredictionsKept { get; private set; }
+        public int VersusPredictionsSwapped { get; private set; }
+
+        /// Our shot is about to reach the rival: start their stroke now, as the AI does, unless their phone's has already come.
+        void PredictRemoteSwing()
+        {
+            if (!Opponent.Swinging) rivalPredicted = false;
+            if (Flow != Phase.Rally) { rivalPredictedShot = -1; return; }   // (a fault's second serve is shot 1 again)
+            if (!VersusPredictSwings || incoming || Opponent.Swinging || holdingForRemote || heldThisContact || BallVelocity.z <= .5f) return;
+            if (rivalPredictedShot == RallyShots) return;
+            // (our shot is drawn slower than game time towards them: VersusOutgoingRate)
+            float rate = Mathf.Max(.5f, VersusOutgoingRate);
+            float toArrive = TimeToPlane(Opponent.transform.position.z - .65f);
+            if (toArrive <= 0 || toArrive / rate > OpponentSwingLead) return;
+            rivalPredictedShot = RallyShots;
+            Vector3 arrive = PredictBall(toArrive);
+            // only a ball they are set to play from where they stand: a wide one (a run, a dive) or one over their head (a smash) waits
+            // for the stroke their phone picks
+            if (Mathf.Abs(arrive.x - Opponent.transform.position.x) > 1.8f || arrive.y > 1.9f) return;
+            bool ballRight = arrive.x > Opponent.transform.position.x;
+            Opponent.Swing(.62f, ballRight != Opponent.LeftHanded);
+            rivalPredicted = true; VersusPredictedSwings++;
+            float natural = Opponent.TimeToContact;
+            float lead = PlanContact(Opponent, natural * .6f * rate, Mathf.Min(natural * 1.6f, .45f) * rate, out Vector3 meet) / rate;
+            Opponent.PaceToContact(lead); Opponent.GuideContact(meet, lead);
+        }
+
+        /// The rival tosses: start their serve so its contact frame meets the toss on the way down, as the AI's serve does. Their
+        /// phone's serve re-times it when it comes (RemoteSwing).
+        void PredictRemoteServe()
+        {
+            if (!VersusPredictSwings || rivalServePredicted || Opponent.Swinging || holdingForRemote || heldThisContact) return;
+            float now = RemoteTossAge, best = float.MaxValue, lead = -1;
+            Vector3 aim = Opponent.ContactPoint(TennisActor.Stroke.Serve, false);
+            for (float t = 0; t <= 1.6f; t += TennisBall.Step)
+            {
+                if (now + t < TennisRules.ServeApex) continue;   // met coming down, never on the rise
+                float d = (RemoteToss(now + t) - aim).sqrMagnitude;
+                if (d < best) { best = d; lead = t; }
+            }
+            if (lead < 0 || lead > RivalServeLead) return;
+            rivalServePredicted = true; rivalPredicted = true; VersusPredictedSwings++;
+            Opponent.Serve(.55f);
+            Opponent.PaceToContact(lead, .4f); Opponent.GuideContact(RemoteToss(now + lead), lead);
+        }
+        /// How long before contact the AI's serve starts its swing (TennisGame OpponentServe: swing at 0.67 of a 0.85 s toss).
+        const float RivalServeLead = .18f;
+
+        /// Their phone's stroke reached us while ours for them was already under way: keep it (the same stroke), or swap the clip
+        /// onto theirs with the same contact moment. True when handled. A serve takes their timing: its contact is when their
+        /// swing began on the shared clock plus a serve's approach.
+        bool AdoptPredictedSwing(VersusMessage m, TennisActor.Stroke kind)
+        {
+            if (!rivalPredicted || !Opponent.Swinging) return false;
+            rivalPredicted = false;
+            float power = Mathf.Max(.1f, m.power);
+            float ttc = Opponent.TimeToContact;
+            if (kind == TennisActor.Stroke.Serve && Opponent.Kind == TennisActor.Stroke.Serve)
+            {
+                Opponent.Confirm(power); VersusPredictionsKept++;
+                if (!remoteTossed) return true;
+                float theirs = TennisRules.SweetTime - (float)Math.Max(0, VersusClock - m.t) * SpeedScale;
+                if (theirs > .02f && Mathf.Abs(theirs - ttc) > .05f)
+                {
+                    float now = RemoteTossAge;
+                    Opponent.PaceToContact(theirs, .4f); Opponent.GuideContact(RemoteToss(now + theirs), theirs);
+                }
+                return true;
+            }
+            if ((kind == Opponent.Kind && m.bh == Opponent.Backhand) || ttc < .04f) { Opponent.Confirm(power); VersusPredictionsKept++; return true; }
+            // another stroke (a lob, a slice, the other wing): their clip from the pose on screen, onto the same contact
+            Vector3 meet = Opponent.GuideBall;
+            Opponent.CancelSwing();
+            Opponent.Swing(power, m.bh, kind, false);
+            Opponent.PaceToContact(ttc); Opponent.GuideContact(meet, ttc);
+            VersusPredictionsSwapped++;
+            return true;
         }
 
         /// The rival starts a stroke: the same clip their own screen shows, caught up for the time the message took, and paced so their
@@ -363,6 +534,7 @@ namespace GolfArcade.Tennis
         void RemoteSwing(VersusMessage m)
         {
             var kind = (TennisActor.Stroke)m.kind;
+            if (AdoptPredictedSwing(m, kind)) { VersusRivalStrokes[kind] = VersusRivalStrokes.TryGetValue(kind, out int seen) ? seen + 1 : 1; return; }
             if (Opponent.Swinging && !Opponent.Provisional) return;
             if (Opponent.Swinging) Opponent.CancelSwing();
             Opponent.Swing(Mathf.Max(.1f, m.power), m.bh, kind, m.prov);
@@ -419,11 +591,16 @@ namespace GolfArcade.Tennis
                 VersusContactLog.Add($"{(held ? "HELD" : "FREE")} srv={m.srv} kind={(Opponent.Swinging ? Opponent.Kind.ToString() : "-")} swinging={Opponent.Swinging} age={(Opponent.Swinging ? Opponent.ContactAge - TennisRules.SweetTime : 0):+0.00;-0.00} " +
                     $"shown-strings={Vector3.Distance(strings, shown):0.00} launch-strings={Vector3.Distance(strings, start):0.00} ballZ={shown.z:0.0} oppZ={Opponent.transform.position.z:0.0} dx={start.x - Opponent.transform.position.x:+0.0;-0.0} late={(VersusClock - m.t) * 1000:0}ms");
             if (m.srv) { remoteTossed = false; Opponent.ReachTossHand(Vector3.zero, 0); }
+            // the shot left their strings before their stroke here reached the ball: bring the racket through to contact now, so the
+            // ball leaves a racket that is there (not one still in its take-back)
+            if (Opponent.Swinging && Opponent.TimeToContact > .03f) Opponent.PaceToContact(.03f, 1);
+            rivalPredicted = false;
             int shots = RallyShots;
             InjectBall(start, Mirror(m.v));
             BallSpin = m.spin; ballCurve = -m.curve; bounceRestitution = m.rest;
             serveInFlight = m.srv; serveFromNearSide = false; opponentShot = default; sinceStrike = 0; opponentMissReason = null;
             RallyShots = m.srv ? 1 : shots + 1;
+            DoublesTakeFromHit(m, true);   // (doubles: who of ours takes it, as the hitter picked)
             ultimateBall = m.ult;
             flightGrade = (Timing)m.grade; flightSuper = m.sup || m.ult;
             if (ballTrail) { ballTrail.startWidth = m.ult ? .45f : .12f; ballTrail.startColor = Color.white; }
@@ -437,8 +614,11 @@ namespace GolfArcade.Tennis
             if (juice) juice.EndLiveShot();
             Player.SplitStep();
             Feedback = m.srv ? "Opponent serves" : "Incoming";
-            // the ball has been flying on the other phone since it left their strings
-            float ahead = Mathf.Min(.6f, (float)Math.Max(0, VersusClock - m.t) * SpeedScale);
+            // the ball has been flying on the other phone since it left their strings: up to VersusGiveBackMax of that is given back
+            // (the flight starts at their strings), only a spike past it is flown on
+            float late = (float)Math.Max(0, VersusClock - m.t);
+            VersusLastGiveBack = Mathf.Min(late, VersusGiveBackMax); versusOutgoingRate = 1;
+            float ahead = FlownOn(late) * SpeedScale;
             for (; ahead >= TennisBall.Step && Flow == Phase.Rally; ahead -= TennisBall.Step) SimulateBall(TennisBall.Step);
             previousBall = BallPosition;
             versusBallOffset = shown - BallPosition; versusBallOffsetAt = Time.unscaledTime;
@@ -449,8 +629,9 @@ namespace GolfArcade.Tennis
         void RemotePoint(VersusMessage m)
         {
             if (Flow == Phase.PointOver || Flow == Phase.MatchOver) return;
-            bool toPlayer = !m.toSender;
-            Feedback = ReasonHere(m.reason, toPlayer, m.ace);
+            // (toSender: the point went to the sender's team: ours when our teammate called it)
+            bool mate = FromMate(m), toPlayer = mate ? m.toSender : !m.toSender;
+            Feedback = mate ? (string.IsNullOrEmpty(m.reason) ? (toPlayer ? "POINT" : "WINNER") : m.reason) : ReasonHere(m.reason, toPlayer, m.ace);
             applyingRemote = true; VersusCallsTaken++;
             try { AwardPoint(toPlayer, toPlayer && m.win); } finally { applyingRemote = false; }
         }
@@ -461,9 +642,11 @@ namespace GolfArcade.Tennis
             if (Flow == Phase.PointOver || Flow == Phase.MatchOver) return;
             Feedback = m.reason;
             applyingRemote = true; VersusCallsTaken++;
-            // the server was the other player when they missed their own toss; otherwise it was this phone's player
-            try { Fault(!m.toSender); } finally { applyingRemote = false; }
-            if (m.toSender) { remoteTossed = false; Opponent.ReachTossHand(Vector3.zero, 0); }
+            // the server was the sender's team's when they missed their own toss (ours, from our teammate); otherwise the other team's
+            bool mate = FromMate(m);
+            try { Fault(mate ? m.toSender : !m.toSender); } finally { applyingRemote = false; }
+            if (m.toSender && mate) { mateTossed = false; Player.ReachTossHand(Vector3.zero, 0); }
+            else if (m.toSender) { remoteTossed = false; Opponent.ReachTossHand(Vector3.zero, 0); }
         }
 
         /// A call's words from this side of the net ("Opponent nets it" over there is our "NET" here).
@@ -478,7 +661,8 @@ namespace GolfArcade.Tennis
 
         /// May this phone call the ball now? Only the ball's receiver calls it, plus a server who missed their own toss (and every
         /// ball while the CPU plays the rival).
-        bool VersusJudges => !Versus || VersusRivalByCpu || applyingRemote || incoming || judgingOwnMiss;
+        /// (doubles: a ball coming to our teammate's hero is theirs to call, on their phone)
+        bool VersusJudges => !Versus || VersusRivalByCpu || applyingRemote || (incoming && !MateLive) || judgingOwnMiss;
 
         /// After AwardPoint ran here as the ball's receiver: tell the other phone.
         void VersusPointCalled(bool toPlayer, bool winner, string call)
@@ -505,7 +689,8 @@ namespace GolfArcade.Tennis
         void UpdateRemoteOpponent(float dt)
         {
             sinceStrike += dt;
-            var pose = remotePose;
+            PredictRemoteSwing();
+            var pose = RivalPose;
             if (pose == null) { Opponent.Advance(dt, 0); return; }
             float age = Mathf.Clamp((float)(VersusClock - pose.t), 0, .22f);
             // their court frame: +x their right, +z toward the net; here they face -z, so both flip
@@ -535,7 +720,7 @@ namespace GolfArcade.Tennis
         /// The rival's take-back as the ball comes to them (their own preparation, told by their phone).
         void UpdateRemoteAttention()
         {
-            var pose = remotePose;
+            var pose = RivalPose;
             if (Flow != Phase.Rally || Opponent.Swinging || pose == null) { if (Flow == Phase.Rally && !Opponent.Swinging) Opponent.Prepare(0, false); return; }
             Opponent.Prepare(pose.prep, pose.bh);
         }
@@ -545,7 +730,7 @@ namespace GolfArcade.Tennis
         {
             serveTimer += dt;
             previousBall = BallPosition;
-            var pose = remotePose;
+            var pose = RivalPose;
             if (!remoteTossed)
             {
                 float windStart = TennisRules.ServeTossDelay - TennisServeRoutine.WindUp;
@@ -572,6 +757,7 @@ namespace GolfArcade.Tennis
                 return;
             }
             float tossAge = RemoteTossAge;
+            PredictRemoteServe();
             if (VersusSplit && tossMeter && tossMeter.gameObject.activeSelf) tossMeter.Hide();
             // their serve's racket is at the ball: it waits on the strings for their phone's serve (as a rally shot does)
             if (Opponent.Swinging && Opponent.Kind == TennisActor.Stroke.Serve && !Opponent.Provisional && Opponent.SweetSpot
@@ -628,7 +814,9 @@ namespace GolfArcade.Tennis
         }
 
         /// A paused player (their phone's pause, or a dropped link) holds both phones, until the CPU takes their side over.
-        bool VersusSuspended => SportsMultiplayer.Instance && SportsMultiplayer.Instance.Suspended && !VersusRivalByCpu;
+        /// (more than two phones: only a phone still counted in the match holds play; one gone quiet is played for by its teammate)
+        bool VersusSuspended => SportsMultiplayer.Instance && SportsMultiplayer.Instance.Suspended && !VersusRivalByCpu
+            && (!TeamsLink || SportsMultiplayer.Instance.SuspendedAny(id => { int s = SportsMultiplayer.Instance.Configuration?.Seat(id) ?? -1; return s >= 0 && s < 4 && !seatAway[s]; }));
 
         // ---------------------------------------------------------------- a player away (AwayPolicy on the phone)
         //
@@ -665,7 +853,7 @@ namespace GolfArcade.Tennis
         {
             var net = SportsMultiplayer.Instance;
             if (!Versus || !versusStarted || !net || !net.Running || Flow == Phase.MatchOver) return;
-            versusInbox.Clear(); remotePose = null; remoteTossed = false; holdingForRemote = heldThisContact = false;
+            versusInbox.Clear(); ClearPoses(); remoteTossed = false; mateTossed = false; holdingForRemote = heldThisContact = false;
             VersusRivalByCpu = false; rivalBackPending = false;
             VersusRejoining = true; rejoinSince = VersusClock; nextSyncRequest = 0;
             Feedback = "Rejoining the match…";
@@ -685,7 +873,8 @@ namespace GolfArcade.Tennis
                 if (VersusClock - rejoinSince > RejoinGiveUp) { VersusRejoining = false; TakeOverRival("no answer while rejoining"); }
                 return;
             }
-            if (!VersusRivalByCpu && net.PeerSilence > RivalAwayAfter) TakeOverRival($"silent {net.PeerSilence:0.0} s");
+            if (TeamsLink) { if (!VersusRivalByCpu) TeamsAwayStep(); }   // (each phone on its own: its teammate plays for a quiet one)
+            else if (!VersusRivalByCpu && net.PeerSilence > RivalAwayAfter) TakeOverRival($"silent {net.PeerSilence:0.0} s");
             VersusStallWatch();
         }
 
@@ -693,7 +882,7 @@ namespace GolfArcade.Tennis
         /// (the link itself is alive, or the CPU would have the rival). The host's score goes out and the point starts again on both phones.
         void VersusStallWatch()
         {
-            if (VersusRivalByCpu || Flow != Phase.Rally || incoming || VersusSuspended) { rallyWaitSince = VersusClock; return; }
+            if (VersusRivalByCpu || Flow != Phase.Rally || (incoming && !MateLive) || VersusSuspended) { rallyWaitSince = VersusClock; return; }
             if (VersusClock - rallyWaitSince < VersusStallAfter || VersusClock < nextResync) return;
             nextResync = VersusClock + 1; VersusStalls++;
             Debug.LogWarning($"[Versus] point {versusPoint}: no shot or call from the other phone for {VersusClock - rallyWaitSince:0.0} s; " + (VersusScoreAuthority ? "starting it again" : "asking the host to start it again"));
@@ -705,7 +894,7 @@ namespace GolfArcade.Tennis
         void TakeOverRival(string why)
         {
             VersusRivalByCpu = true; rivalBackPending = false; cpuSince = VersusClock; VersusTakeovers++;
-            holdingForRemote = heldThisContact = false; remotePose = null; opponentShot = default;
+            holdingForRemote = heldThisContact = false; ClearPoses(); opponentShot = default;
             if (Flow == Phase.OpponentServe && remoteTossed) { remoteTossed = false; serveTimer = 0; Opponent.ReachTossHand(Vector3.zero, 0); }
             if (Opponent.Swinging && Opponent.Provisional) Opponent.CancelSwing();
             if (hud) hud.ShowNotice($"{VersusRivalName} disconnected", "CPU PLAYING UNTIL THEY'RE BACK");
@@ -725,7 +914,7 @@ namespace GolfArcade.Tennis
         void HandBackRival()
         {
             rivalBackPending = false; VersusRivalByCpu = false;
-            remoteReady = remoteReadyLatest = -2; remoteReadySum = 0; localReadySent = Math.Min(localReadySent, versusPoint - 1); remotePose = null;
+            ClearReadies(); localReadySent = Math.Min(localReadySent, versusPoint - 1); ClearPoses();
             handedBackAt = VersusClock;
             VersusSend(new VersusMessage { k = "sync", n = versusPoint, score = JsonUtility.ToJson(match), reason = "handback", sum = VersusScoreSum });
             ShowRivalByCpu(false);
@@ -742,12 +931,14 @@ namespace GolfArcade.Tennis
             try { theirs = JsonUtility.FromJson<TennisMatch>(m.score); } catch { Debug.LogWarning("[Versus] an unreadable score sync; still waiting"); return; }
             if (!VersusWire.Playable(theirs)) { Debug.LogWarning("[Versus] an unplayable score sync; still waiting"); return; }
             bool rejoin = VersusRejoining || m.reason != "resync";
-            match = theirs.Mirrored();
-            versusPoint = m.n; remoteReady = remoteReadyLatest = -2; remoteReadySum = 0; localReadySent = Math.Min(localReadySent, m.n - 1);
+            // (their side first: our teammate's side is ours)
+            match = FromMate(m) ? theirs : theirs.Mirrored();
+            versusPoint = m.n; ClearReadies(); localReadySent = Math.Min(localReadySent, m.n - 1);
+            if (VersusRejoining) for (int s = 0; s < 4; s++) { seatAway[s] = seatBack[s] = false; seatHeard[s] = VersusClock; }
             VersusRejoining = false; VersusRivalByCpu = false; rivalBackPending = false; ShowRivalByCpu(false);
             if (rejoin) VersusRejoins++; else VersusResyncsTaken++;
             // (what is still in the inbox came after the sync, e.g. the sender's ready: it stays; while rejoining nothing older got in)
-            remotePose = null; remoteTossed = false; holdingForRemote = heldThisContact = false;
+            ClearPoses(); remoteTossed = false; mateTossed = false; holdingForRemote = heldThisContact = false;
             if (Player.Swinging) Player.CancelSwing();
             BallVelocity = Vector3.zero; serveInFlight = false;
             if (match.Complete) { Flow = Phase.PointOver; resetTimer = .0001f; return; }
@@ -762,6 +953,13 @@ namespace GolfArcade.Tennis
         bool VersusAwayFilter(VersusMessage m)
         {
             if (VersusRejoining) { if (m.k == "sync") ApplySync(m); return false; }
+            if (TeamsLink && !VersusRivalByCpu)
+            {
+                // more than two phones: one asking for the score is away until the next point, when the phone whose score stands sends it
+                if (m.k == "syncRequest") { if (m.s >= 0 && m.s < 4) { SeatGone(m.s, "asked to rejoin"); seatBack[m.s] = true; } return false; }
+                if (m.k == "sync") { if (TakesSync(m)) ApplySync(m); return false; }
+                return true;
+            }
             if (!VersusRivalByCpu)
             {
                 if (m.k == "sync") { if (TakesSync(m)) ApplySync(m); }
@@ -789,7 +987,7 @@ namespace GolfArcade.Tennis
             return !(bothHandedBack && VersusScoreAuthority);
         }
         /// The match is decided: the host's phone reports it (the phones' lobbies show the result).
-        void SportsMultiplayer_VersusResult() { if (SportsMultiplayer.Instance) SportsMultiplayer.Instance.VersusResult(VersusSeat, match.PlayerWonMatch, match.FinalScore); }
+        void SportsMultiplayer_VersusResult() { if (SportsMultiplayer.Instance) SportsMultiplayer.Instance.VersusResult(VersusTeam, match.PlayerWonMatch, match.FinalScore); }   // (doubles: the winning team's first seat)
         /// The lobby started the match: both phones play the intro from the top (the first serve waits for both).
         public void BeginVersusIntro() { versusStarted = false; if (presentation) presentation.Restart(); }
 

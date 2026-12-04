@@ -372,6 +372,18 @@ final class LocalPlaySolidTests: XCTestCase {
         XCTAssertNil(MenuSetup.state("bay-tennis-exhibition")?.rows.first { $0.key == "phones" }, "tennis: always a phone each")
     }
 
+    /// 12-02 DOUBLES: the tennis exhibition's setup offers Singles or Doubles, and the pick goes into the match it starts.
+    func testTennisExhibitionOffersDoubles() throws {
+        let menu = TennisMenu.shared, saved = menu.quickDoubles; defer { menu.quickDoubles = saved }
+        let row = try XCTUnwrap(MenuSetup.state("bay-tennis-exhibition")?.rows.first { $0.key == "format" })
+        XCTAssertEqual(row.choices, ["Singles", "Doubles"])
+        MenuSetup.set("bay-tennis-exhibition", "format|1")
+        XCTAssertTrue(menu.quickDoubles); XCTAssertEqual(MenuSetup.state("bay-tennis-exhibition")?.rows.first { $0.key == "format" }?.value, 1)
+        MenuSetup.set("bay-tennis-exhibition", "format|0")
+        XCTAssertFalse(menu.quickDoubles)
+        XCTAssertNil(MenuSetup.state("bay-tennis-training")?.rows.first { $0.key == "format" }, "training stays one on one")
+    }
+
     /// "One phone" never hosts (no friends' banner, no Local Network prompt); "Everyone's phone" hosts on the setup screen, and its
     /// START with nobody in says how friends join instead of quietly turning into a one-phone game.
     func testOnePhoneNeverHostsAndEveryonesPhoneWaitsForFriends() throws {
