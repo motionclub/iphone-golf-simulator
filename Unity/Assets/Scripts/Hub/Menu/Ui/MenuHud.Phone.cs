@@ -53,7 +53,7 @@ namespace GolfArcade.Hub.Menu
             return new Rect(0, 1 - share, 1, share);
         }
 
-        /// POLISH 11-24 (Andrew: the Locker's and Clubhouse's hero had his head in the tabs and the Clubhouse tag over his face; Home's squad
+        /// POLISH 11-24 (Andrew: the Locker's and Clubhouse's (now the Shop's) hero had his head in the tabs and the Clubhouse tag over his face; Home's squad
         /// stood mid-screen over an empty floor): where your hero stands in the upright camera's view, as viewport heights (0 bottom, 1 top).
         /// `head` is the top of the cap, under the tab bar (NaN on Home, whose lens width is set by the squad, MenuStage); `feet` is just
         /// above the panel's fade. False when the phone is not upright with no TV.
@@ -102,7 +102,7 @@ namespace GolfArcade.Hub.Menu
         void Arrange()
         {
             foreach (var root in new List<RectTransform>(decks.Keys)) if (root) ArrangeDeck(root);
-            ArrangeChrome(); ArrangePanel();
+            ArrangeChrome(); ArrangePanel(); LayoutShop();
             if (previewRoot) previewRoot.localScale = fitted.upright ? Vector3.zero : Vector3.one;
             if (wipe) wipe.sizeDelta = new Vector2(1180, fitted.upright ? fitted.h : 1080);
         }
@@ -137,7 +137,8 @@ namespace GolfArcade.Hub.Menu
                 switch (id)
                 {
                     case Home: lists = new Vector2(0, fitted.homeTop + 40 - HomePlayY); break;   // PLAY at the top of Home's low panel
-                    case Locker: pops = new Vector2(400 - 1336, dy + 60); break;   // the swatches beside the rail
+                    case Locker: pops = new Vector2(LockerUprightX - LockerX, dy + 60); break;   // the sport row and picks beside the rail
+                    case Shop: lists = Vector2.zero; break;   // the item shop lays itself out for the tall frame (LayoutShop)
                     case Players: pops = new Vector2(Left - (RightEdge - 3 * 204 - 2 * 24 - 6), dy + ListTop + 130 - 308); break;   // the counts under the note
                     case Setup: pops = new Vector2(Left - RightX - 12, fitted.panelTop - 150 - (PreviewSetupY + PreviewH + 40)); break;   // the course strip just above the panel
                     default: hidePops = true; break;

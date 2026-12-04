@@ -61,7 +61,7 @@ final class ClubHubTests: XCTestCase {
         let p = Phone(nil, id: "guest", name: "Bea", friends: [])
         p.hub.now = { 100_000 }; p.context.inMatch = true
         let card = HubInvite(inviteID: "gc:held", from: HubPlayerRef(id: "a", name: "Ann"), sport: "tennis", lobbyCode: "held", group: 0x60000001, capacity: 2, expiresAt: 200_000)
-        p.hub.gameCenterInvitations([card]); XCTAssertNil(p.hub.banner); XCTAssertEqual(p.hub.unreadInvites, 1)
+        p.hub.gameCenterInvitations([card]); XCTAssertEqual(p.hub.banner?.id, card.id, "Join shows over a game too (12-01)"); XCTAssertEqual(p.hub.unreadInvites, 1)
         p.context.inMatch = false; p.hub.updateBanner(); XCTAssertEqual(p.hub.banner?.id, card.id)
         p.hub.gameCenterInvitations([]); XCTAssertTrue(p.hub.invites.isEmpty); XCTAssertNil(p.hub.banner)
         p.hub.debugReset()
@@ -103,24 +103,29 @@ final class ClubHubTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(GameCenterPartyInvitation.self, from: JSONEncoder().encode(go)), go)
     }
 
-    /// Join said during a match (or from Game Center's notification while the game was busy) is never dropped: no banner, no pill
-    /// over the match, and the join starts by itself the moment the player is back in the Plaza.
-    func testJoinSaidDuringAMatchHappensBackInThePlaza() async {
+    /// Join said during a game (or Game Center's notification tapped) works at once (Adnan, 12-01: "no button preventing ppl from
+    /// inviting/joining friends in game, it should just immediately work"): the banner shows over the game (no buzz mid-swing), Join
+    /// leaves the game and the join goes on in the Plaza with no second tap.
+    func testJoinSaidDuringAMatchLeavesTheGameAndJoins() async {
         let p = Phone(nil, id: "guest", name: "Bea", friends: [])
         defer { p.hub.debugReset() }
         p.hub.now = { 100_000 }
         var joined: [String] = []
         p.hub.nativeAccept = { joined.append($0.id) }
+        var left = 0
+        p.hub.leaveGame = { left += 1 }
         p.context.inMatch = true
         let card = GameCenterPartyInvitation(host: "a", recipient: "guest", name: "Ann", group: 0x60000003, players: ["a", "guest"], expiresAt: 100_000 + GameCenterPartyInvitation.lifetime).card("m3")
         p.hub.gameCenterInvitations([card])
-        XCTAssertNil(p.hub.banner, "nothing pops over a match")
+        XCTAssertEqual(p.hub.banner?.id, card.id, "Join is right there over the game")
         XCTAssertEqual(p.haptics, 0, "no buzz in the hand mid-swing")
-        p.hub.accept(card)   // e.g. Game Center's notification tapped
-        XCTAssertEqual(p.hub.joining, "Ann"); XCTAssertEqual(p.hub.joinStage, .later); XCTAssertTrue(p.hub.heldForGame)
+        p.hub.accept(card)   // the banner's Join, or Game Center's notification tapped
+        XCTAssertEqual(left, 1, "the game is left at once")
+        XCTAssertEqual(p.hub.joining, "Ann"); XCTAssertEqual(p.hub.joinStage, .later); XCTAssertFalse(p.hub.heldForGame)
+        XCTAssertEqual(p.hub.notice, "Leaving this game to join Ann…")
         p.hub.debugTick()
-        XCTAssertTrue(joined.isEmpty, "waits for the Plaza")
-        // the match ends: no second tap
+        XCTAssertTrue(joined.isEmpty, "goes in from the Plaza")
+        // back in the Plaza: no second tap
         p.context.inMatch = false; p.hub.updateBanner()
         await until("joined in the Plaza") { joined == [card.id] && p.hub.joining == nil }
         XCTAssertTrue(p.hub.invites.isEmpty); XCTAssertNil(p.hub.banner)
@@ -232,9 +237,12 @@ final class ClubHubTests: XCTestCase {
         var back = GameCenterPartyInvitation(host: "a", recipient: "guest", name: "Ann", group: 0x60000007, players: ["a", "guest"], expiresAt: 100_000 + GameCenterPartyInvitation.lifetime)
         back.rejoin = true
         XCTAssertEqual(try JSONDecoder().decode(GameCenterPartyInvitation.self, from: JSONEncoder().encode(back)).rejoin, true)
+        var left = 0
+        p.hub.leaveGame = { left += 1 }
         p.context.inMatch = true
         p.hub.gameCenterInvitations([back.card("m7")])
         XCTAssertEqual(p.hub.joinStage, .later, "said yes by itself; waits for the Plaza")
+        XCTAssertEqual(left, 0, "a join nobody tapped never ends a game")
         p.context.inMatch = false; p.hub.updateBanner()
         await until("back in") { joined == ["gc:m7"] && p.hub.joining == nil }
         let other = GameCenterPartyInvitation(host: "z", recipient: "guest", name: "Zed", group: 0x60000008, players: ["guest", "z"], expiresAt: 100_000 + GameCenterPartyInvitation.lifetime).card("m8")
@@ -741,17 +749,33 @@ final class ClubHubTests: XCTestCase {
         XCTAssertNil(bea.mp.lobby); XCTAssertNil(bea.hub.party)
     }
 
-    func testBannerWaitsDuringAMatchAndReturnsAfter() async {
+    func testBannerShowsDuringAMatchButNotOverALoad() async {
         let service = FakeService(); let (ann, bea) = await pair(service)
         defer { finish(ann, bea) }
         bea.context.inMatch = true
         ann.hub.invite(ann.hub.friends[0])
         await until("invite held") { bea.hub.invites.count == 1 }
-        XCTAssertNil(bea.hub.banner, "a swing is never interrupted")
-        XCTAssertTrue(bea.toasts.isEmpty, "not even a TV toast mid-match")
+        XCTAssertEqual(bea.hub.banner?.from.name, "Ann", "Join shows over a game too (12-01)")
+        XCTAssertTrue(bea.toasts.isEmpty, "no TV toast over the game")
         bea.context.inMatch = false; bea.hub.updateBanner()
-        XCTAssertEqual(bea.hub.banner?.from.name, "Ann", "shown the moment the match is over")
+        XCTAssertEqual(bea.hub.banner?.from.name, "Ann", "and after it")
         bea.context.busyLoading = true; bea.hub.updateBanner(); XCTAssertNil(bea.hub.banner, "also held while loading / the arrival plays")
+    }
+
+    /// Join on a Club Hub invite mid-game (12-01): the game is left at once, and Bea is in Ann's room once back in the Plaza.
+    func testJoinDuringAMatchLeavesTheGameAndEntersTheRoom() async {
+        let service = FakeService(); let (ann, bea) = await pair(service)
+        defer { finish(ann, bea) }
+        var left = 0
+        bea.hub.leaveGame = { left += 1; bea.context.inMatch = false }   // (the game's own leave, back to the Plaza)
+        bea.context.inMatch = true
+        ann.hub.invite(ann.hub.friends[0])
+        await until("banner over the game") { bea.hub.banner != nil }
+        bea.hub.accept(bea.hub.banner!)
+        XCTAssertEqual(left, 1)
+        bea.hub.updateBanner()
+        await until("Bea joined") { !bea.room.joined.isEmpty && bea.hub.joining == nil }
+        XCTAssertEqual(bea.room.joined.first?.host, "ann")
     }
 
     func testDoNotDisturbHoldsBannersButKeepsInvitesInTheHub() async {

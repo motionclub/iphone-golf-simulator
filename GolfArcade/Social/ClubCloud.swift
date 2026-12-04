@@ -387,7 +387,7 @@ final class ClubCloud {
             let r = try await db.record(for: CKRecord.ID(recordName: "c-" + code))
             guard let host = r["hostID"] as? String, let game = r["hostGameID"] as? String, let group = r["group"] as? Int64 else { return nil }
             return CloudParty(code: code, hostID: host, hostGameID: game, hostName: r["hostName"] as? String ?? "Your friend", group: UInt32(truncatingIfNeeded: group),
-                              size: r["size"] as? Int ?? 1, capacity: r["capacity"] as? Int ?? 4, open: (r["open"] as? Int ?? 1) == 1)
+                              size: r["size"] as? Int ?? 1, capacity: r["capacity"] as? Int ?? PartyLimits.maxPlayers, open: (r["open"] as? Int ?? 1) == 1)
         } catch let e as CKError where e.code == .unknownItem { return nil }
     }
     private static func type(_ kind: CloudNote.Kind) -> String { kind == .invite ? "Invite" : kind == .knock ? "Knock" : "Answer" }

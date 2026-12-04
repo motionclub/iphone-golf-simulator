@@ -10,7 +10,8 @@ namespace GolfArcade.Bowling
     /// every phone runs the whole game itself and only the balls travel: the bowler's phone bowls its own ball with its own swing,
     /// then sends the throw (board, speed, revs, axis, launch, loft, grade) and its pinfall as soon as its pin physics has settled
     /// it. Every other phone bowls that same throw on its own lane (the integrator is deterministic) and scores it with the
-    /// bowler's pinfall, so every score sheet agrees. A player who drops is bowled for by the host as a computer bowler.
+    /// bowler's pinfall, so every score sheet agrees. A player who drops is bowled for by the host as a computer bowler, and so is a
+    /// bot (12-02: quick play fills its table with them): the host's CPU bowler throws for it and the others see its balls arrive.
     public sealed partial class BowlingGame
     {
         [Serializable] public sealed class NetBall
@@ -71,8 +72,22 @@ namespace GolfArcade.Bowling
             CpuSkill.Clear(); Autoplay.Clear();
             PlayerFemale.Clear(); PlayerFemale.AddRange(seated.Select(p => p.female));
             PlayerLook.Clear(); PlayerLook.AddRange(seated.Select(p => (p.loadout?.skinHex ?? "", p.loadout?.shirtHex ?? "", p.loadout?.shortsHex ?? "", p.loadout?.shoesHex ?? "")));
+            PlayerBall.Clear(); PlayerBall.AddRange(seated.Select(p => p.loadout?.bowlingBallSkin ?? "standard"));
             EquipNetworkEmotes(seated.Select(p => p.loadout?.emotes));
+            // bots: the host bowls for them from the start, each with a skill of its own (BotSkills: one ace, decent and weaker ones)
+            if (HostPhone)
+            {
+                var skills = BotSkills.Deal(Enumerable.Range(0, seated.Count).Where(i => seated[i].bot), c.seed);
+                foreach (var kv in skills)
+                {
+                    hostBowls.Add(kv.Key);
+                    while (CpuSkill.Count <= kv.Key) CpuSkill.Add(-1);
+                    CpuSkill[kv.Key] = (float)kv.Value;
+                }
+            }
+            Elimination = c.mode == NetworkConfiguration.EliminationBowling;   // 12-04 (BowlingGame.Elimination)
             NewGame(seated.Select(p => string.IsNullOrEmpty(p.name) ? "Player" : p.name).ToList());
+            if (HostPhone && hostBowls.Contains(Current) && Flow == Phase.Setup) EnterSetup();
         }
 
         /// A packet from another phone (SportsMultiplayer's "peer").

@@ -5,30 +5,36 @@ using GolfArcade.Course;
 namespace GolfArcade.Game
 {
     /// DAILY HOLE IN ONE (Adnan 2026-11-15; PLAY → Daily Challenges): three shots a day on three of the modelled holes, each one
-    /// longer than the last (Adnan 11-22: "it should not be a chip in every time"): a chip from just off the green, a pitch of about
-    /// 100 yards, then a 150–175 yard iron (Bands). The cup is cut somewhere else on the green each day and drawn wider than a
+    /// longer than the last, and every one 100–175 yards out (Adnan 12-04: "keep every shot within 100-175 yards"; the 11-22 chip is
+    /// gone): 100–125, 125–150, then 150–175 yards (Bands). The cup is cut somewhere else on the green each day and drawn wider than a
     /// round's: 2.5× on every shot (CupBoost: "make the hole bigger or easier to make"). Like Wordle, the day is the only input: the
     /// UTC date (yyyymmdd) seeds a SplitMix64 stream (RoundEvents' Dice, never UnityEngine.Random or System.Random), so every phone in
     /// the world builds the same three holes, the same cups and the same spawns, and the round's wind and weather come from the same
     /// seed. A holed shot scores 1000; any other at most 800, less the farther it stops (Score); the day's total is out of 3000.
     ///
     /// The holes and cups come from the date alone, before anything is built (the cup is cut into the green as the hole is built).
-    /// The spawn comes once the hole is built, because only then are its ground, trees and props known: it must be on dry fairway
-    /// (or, failing that, rough), with nothing standing in the line to the pin and no hill or cliff in the way, so the shot can be made.
-    /// The built hole is the same on every phone, so the spawn is too.
+    /// The spawn comes once the hole is built, because only then are its ground, trees and props known: a random spot from the day's
+    /// stream (Adnan 12-04: "spawns need to be random but can't obstruct view"), on dry fairway or tee, with nothing standing in the
+    /// line to the pin, nothing across the address camera's view of the flag (ViewClear, plus the built hole's colliders through
+    /// StartFor's `clearView`) and no hill or cliff in the way, so the shot can be seen and made. A blocked spot is drawn again. The
+    /// built hole is the same on every phone, so the spawn is too. The wind is gentler than a round's (Calmer).
     public static class DailyHoleInOne
     {
         public const int Shots = 3, Holed = 1000, BestMiss = 800;
         public const int MaxTotal = Shots * Holed;
-        /// Each shot's distance from the cup, yards (the course's units), shortest first. The first is the chip: not a fixed band
-        /// but ChipPast–ChipPast+ChipReach yards beyond the edge of the green (fringe included) on its line, never past ChipMax.
-        public static readonly (double Min, double Max)[] Bands = { (0, 0), (90, 110), (150, 175) };
-        public const double ChipPast = 2, ChipReach = 10, ChipMax = 50;
+        /// Each shot's distance from the cup, yards (the course's units), shortest first: together they cover MinYards–MaxYards
+        /// and no shot is ever played from outside it (Adnan 12-04).
+        public static readonly (double Min, double Max)[] Bands = { (100, 125), (125, 150), (150, 175) };
+        public const double MinYards = 100, MaxYards = 175;
+        /// The challenge's wind (Adnan 12-04: "reduce the wind a bit"): WindShare of the round's draw, after the weather has had its
+        /// say, and never over MaxWindMPH, so a gusty day or a storm cannot push it back up. (A round's runs to 20 mph, a storm's 18.)
+        public const double WindShare = .6, MaxWindMPH = 10;
+        public static Wind Calmer(Wind drawn) => new(Math.Min(MaxWindMPH, Math.Round(drawn.SpeedMPH * WindShare)), drawn.DirectionDegrees);
         /// The cup's width over a round's (Hole.CupBoost), the same on all three shots (Adnan 11-22: 2.5× for every shot, not
         /// growing with the distance; a Bucket Cup twist is 2×).
         public const double CupBoost = 2.5;
-        /// The shot's words for the menus and plates: "CHIP SHOT", "90–110 YD", "150–175 YD".
-        public static string BandWords(int index) => index <= 0 ? "CHIP SHOT" : $"{Bands[Math.Min(index, Bands.Length - 1)].Min:F0}–{Bands[Math.Min(index, Bands.Length - 1)].Max:F0} YD";
+        /// The shot's words for the menus and plates: "100–125 YD", "125–150 YD", "150–175 YD".
+        public static string BandWords(int index) => $"{BandFor(index).Min:F0}–{BandFor(index).Max:F0} YD";
         /// Beyond this many feet a shot that is not holed scores nothing.
         public const double ZeroFeet = 150;
         public const string CourseKey = "holeinone";
@@ -59,56 +65,45 @@ namespace GolfArcade.Game
         static Dice DiceFor(int day, int salt) => new Dice(unchecked(day * 7919 + salt * 104729 + 17));
 
         /// The day's three holes, out of every modelled one, each with its cup moved about its green. Each shot takes the first hole
-        /// in the day's shuffle that suits its distance: ground to play from on its ring and, for the longer two, a hole long enough
-        /// that the spot can be back down its own fairway (else any hole with ground on the ring).
+        /// in the day's shuffle that suits its distance: ground to play from on its ring and a hole long enough that the spot can be
+        /// back down its own fairway (else any hole with ground on the ring).
+        /// 12-04 view sweep: holes where no spot 100–175 yd out sees the flag (22 Ember Causeway: a fairway crest hides the raised green;
+        /// 14 Witch's Lair: the ring sits below the green) are never dealt (work/hole-in-one-1204/proof/final).
+        public static readonly int[] NoView = { 14, 22 };
         public static Course.Course CourseFor(int day)
         {
             var pool = new List<Hole>();
-            // (a green so big that the chip would be a long pitch is left out, and a green ringed by water or lava — Crater's, over
-            // its lava inlet — has nowhere to play from at all)
-            foreach (var c in Course.Course.All()) foreach (var h in c.Holes) if (h.GreenRadius <= 30) pool.Add(h);
+            // (the biggest greens are left out, and a green ringed by water or lava — Crater's, over its lava inlet — has nowhere to
+            // play from at all)
+            foreach (var c in Course.Course.All()) foreach (var h in c.Holes) if (h.GreenRadius <= 30 && System.Array.IndexOf(NoView, h.Number) < 0) pool.Add(h);
             pool.Sort((a, b) => a.Number.CompareTo(b.Number));   // one order on every phone, whatever All() deals
             var dice = DiceFor(day, 0);
             for (int i = pool.Count - 1; i > 0; i--) { int j = dice.Next(i + 1); (pool[i], pool[j]) = (pool[j], pool[i]); }
-            var holes = new List<Hole>();
+            var dealt = new Hole[Shots];
             var used = new bool[pool.Count];
-            for (int i = 0; i < Shots; i++)
+            // (the longest shot is dealt first: the most holes suit it, so every hole gets its turn rather than the few that only
+            // suit the long one piling up there)
+            for (int i = Shots - 1; i >= 0; i--)
             {
                 int pick = -1;
                 for (int pass = 0; pass < 2 && pick < 0; pass++)
                     for (int j = 0; j < pool.Count && pick < 0; j++)
-                        if (!used[j] && (pass == 1 || i == 0 || pool[j].Length >= Bands[i].Min) && HasGround(pool[j], pool[j].GreenCenter, i)) pick = j;
+                        if (!used[j] && (pass == 1 || pool[j].Length >= Bands[i].Min) && HasGround(pool[j], pool[j].GreenCenter, i)) pick = j;
                 if (pick < 0) continue;
                 used[pick] = true;
                 var h = pool[pick];
-                h.Ordinal = holes.Count + 1;
+                h.Ordinal = i + 1;
                 h.CupBoost = CupBoost;
                 h.CupOffset = CupFor(day, i, h);
-                holes.Add(h);
+                dealt[i] = h;
             }
+            var holes = new List<Hole>();
+            foreach (var h in dealt) if (h != null) holes.Add(h);
             return new Course.Course { Name = "Daily Hole in One", Key = CourseKey, Holes = holes.ToArray() };
         }
 
-        /// How far from `cup` shot `index` is played along `heading` (radians), yards: the chip's few yards off the green there,
-        /// else the shot's band.
-        public static (double Min, double Max) BandFor(int index, Hole hole, CoursePoint cup, double heading)
-        {
-            if (index > 0) return Bands[Math.Min(index, Bands.Length - 1)];
-            double edge = OffTheGreen(hole, cup, heading);
-            double min = Math.Min(edge + ChipPast, ChipMax);
-            return (min, Math.Min(min + ChipReach, ChipMax));
-        }
-
-        /// The yards from `cup` along `heading` (radians) to where the green and its fringe end.
-        static double OffTheGreen(Hole hole, CoursePoint cup, double heading)
-        {
-            for (double y = .5; y < ChipMax; y += .5)
-            {
-                var lie = hole.LieAt(new CoursePoint(cup.X + y * Math.Sin(heading), cup.D + y * Math.Cos(heading)));
-                if (lie != CourseLie.Green && lie != CourseLie.Fringe) return y;
-            }
-            return ChipMax;
-        }
+        /// How far from the cup shot `index` (0–2) is played, yards: its band, always inside MinYards–MaxYards.
+        public static (double Min, double Max) BandFor(int index) => Bands[Math.Max(0, Math.Min(index, Bands.Length - 1))];
 
         /// Where the day's cup is cut: up to half the green's radius (at most 9 yd, 27 ft) from its middle, on the green and never in
         /// a hazard; the middle itself when no try fits.
@@ -127,68 +122,118 @@ namespace GolfArcade.Game
             return CoursePoint.Zero;
         }
 
-        /// The spot the day's shot on a built hole is played from (index 0–2): the chip a few yards off the green, then the shot's
-        /// band (Bands), on the side the hole is played from, on dry fairway with a clear line to the pin. Tries rough, then any side,
-        /// before falling back to the hole's own line of play.
-        public static CoursePoint StartFor(int day, int index, Hole hole, Func<CoursePoint, string> drawnAt = null)
+        /// The spot the day's shot on a built hole is played from (index 0–2): a random spot of the shot's band (Bands, 100–175 yd),
+        /// drawn from the day's stream, on the side the hole is played from, on fairway or tee, with a clear line to the pin and a
+        /// clear view of the flag from the address camera. `drawnAt` names the modelled turf under a point (HoleView.GroundNameAt);
+        /// `clearView` (spot, cup) checks the built hole's colliders along the camera's view and the ball's flight
+        /// (GolfGame.DailyLinesClear); a blocked spot is drawn again. Tries any side and then every spot on the ring before falling
+        /// back to the hole's own line of play, and whatever it picks is MinYards–MaxYards from the cup.
+        public static CoursePoint StartFor(int day, int index, Hole hole, Func<CoursePoint, string> drawnAt = null, Func<CoursePoint, CoursePoint, bool> clearView = null)
         {
             // the turf as drawn (the model's FAIRWAY / TEE_BOX meshes; null: a hole without a model, where the lines are all there is)
             bool Turf(CoursePoint p) { var n = drawnAt?.Invoke(p); return n == null || n.StartsWith("FAIRWAY") || n.StartsWith("TEE_BOX"); }
             var cup = hole.Pin;
+            var band = BandFor(index);
+            bool Clear(CoursePoint p, bool roughOk) => Playable(hole, p, cup, roughOk) && ViewClear(hole, p, cup) && (clearView == null || clearView(p, cup));
             // "the side the hole is played from": back along the line of play from the green
-            double mid = index <= 0 ? hole.GreenRadius + ChipPast + ChipReach / 2 : (Bands[Math.Min(index, Bands.Length - 1)].Min + Bands[Math.Min(index, Bands.Length - 1)].Max) / 2;
+            double mid = (band.Min + band.Max) / 2;
             double back = cup.HeadingTo(BackAlong(hole, mid));
             // passes, strictest first: the middle of the fairway on drawn fairway turf (the modelled turf can be narrower than the
-            // fairway's width, and on the Magma holes the ash beside it still counts as fairway), any fairway on drawn turf, rough on
-            // drawn turf, then the lines alone, then any side of the green
+            // fairway's width, and on the Magma holes the ash beside it still counts as fairway), any fairway on drawn turf, fairway by
+            // the lines alone, then any side of the green (drawn turf, then the lines)
             for (int pass = 0; pass < 5; pass++)
             {
                 var dice = DiceFor(day, 10 + index * 5 + pass);   // each pass its own stream: a looser pass never changes a stricter one's picks
                 // (the long shots keep closer to the line of play: 55° off it 175 yd out is across the next fairway)
-                double spread = pass == 4 ? 180 : index >= 2 ? 25 : index == 1 ? 35 : 55;
+                double spread = pass >= 3 ? 180 : index >= 2 ? 30 : index == 1 ? 38 : 45;
                 for (int attempt = 0; attempt < 80; attempt++)
                 {
                     double u = dice.NextDouble();
                     double h = (back + (dice.NextDouble() * 2 - 1) * spread) * Math.PI / 180;
-                    var band = BandFor(index, hole, cup, h);
                     double yards = band.Min + (band.Max - band.Min) * u;
                     var spot = new CoursePoint(cup.X + yards * Math.Sin(h), cup.D + yards * Math.Cos(h));
                     if (pass == 0 && hole.DistanceFromCenterline(spot) > hole.FairwayWidth * .3) continue;
-                    if (pass < 3 && !Turf(spot)) continue;
-                    if (Playable(hole, spot, cup, roughOk: pass > 1)) return spot;
+                    if ((pass < 2 || pass == 3) && !Turf(spot)) continue;
+                    if (Clear(spot, roughOk: false)) return spot;
                 }
             }
-            // every spot on the ring in turn, nearest the line of play first: on drawn turf with the full checks, the full checks,
-            // then the lie alone
-            for (int pass = 0; pass < 3; pass++)
-                foreach (var spot in Ring(hole, cup, back, index))
-                    if (pass == 0 ? Turf(spot) && Playable(hole, spot, cup, roughOk: true) : pass == 1 ? Playable(hole, spot, cup, roughOk: true) : FairLie(hole, spot, true)) return spot;
-            var line = BackAlong(hole, mid);
-            double d = line.DistanceTo(cup);
-            return d < 1 ? line : new CoursePoint(cup.X + (line.X - cup.X) * mid / d, cup.D + (line.D - cup.D) * mid / d);
+            // nothing clear in the shot's band (a raised green behind a crest, a causeway lined with rock): anywhere 100–175 yd out,
+            // still random from the day
+            {
+                var dice = DiceFor(day, 40 + index);   // (its own stream, apart from the band passes 10–24)
+                for (int attempt = 0; attempt < 160; attempt++)
+                {
+                    double u = dice.NextDouble();
+                    double h = (back + (dice.NextDouble() * 2 - 1) * 180) * Math.PI / 180;
+                    double yards = MinYards + (MaxYards - MinYards) * u;
+                    var spot = new CoursePoint(cup.X + yards * Math.Sin(h), cup.D + yards * Math.Cos(h));
+                    if (Turf(spot) && Clear(spot, roughOk: false)) return spot;
+                }
+            }
+            // every spot on the ring in turn (the shot's band, then all of 100–175), nearest the line of play first: fairway on drawn turf
+            // with every check, fairway with every check, rough with every check, then a fair lie (fairway, then rough) that sees the flag.
+            // Every one of these sees the flag (ViewClear + the built hole's colliders): a blocked view is never dealt.
+            bool Sees(CoursePoint p) => ViewClear(hole, p, cup) && (clearView == null || clearView(p, cup));
+            for (int pass = 0; pass < 5; pass++)
+                for (int wide = 0; wide < 2; wide++)
+                    foreach (var spot in wide == 0 ? Ring(hole, cup, back, index) : Ring(hole, cup, back, MinYards, MaxYards))
+                        if (pass switch
+                        {
+                            0 => Turf(spot) && Clear(spot, false),
+                            1 => Clear(spot, false),
+                            2 => Clear(spot, true),
+                            3 => FairLie(hole, spot, false) && Sees(spot),
+                            _ => FairLie(hole, spot, true) && Sees(spot),
+                        }) return spot;
+            // known places that see the flag: the fairway centreline and the tee, 100–175 yd from the cup (fair lie first, then any dry land)
+            for (int dry = 0; dry < 2; dry++)
+            {
+                for (double y = MinYards; y <= MaxYards * 2; y += 1)
+                {
+                    var spot = BackAlong(hole, y); double d = spot.DistanceTo(cup);
+                    if (d >= MinYards && d <= MaxYards && (dry == 0 ? FairLie(hole, spot, true) : hole.OnLand(spot) && hole.HazardAt(spot) == null) && Sees(spot)) return spot;
+                }
+                var tee = hole.Tee; double td = tee.DistanceTo(cup);
+                if (td >= MinYards && td <= MaxYards && (dry == 0 ? FairLie(hole, tee, true) : hole.OnLand(tee) && hole.HazardAt(tee) == null) && Sees(tee)) return tee;
+            }
+            // any dry spot 100–175 yd out that sees the flag
+            foreach (var spot in Ring(hole, cup, back, MinYards, MaxYards))
+                if (hole.OnLand(spot) && hole.HazardAt(spot) == null && Sees(spot)) return spot;
+            // (nothing within 100–175 yd sees the flag at all: the old last resorts, so a shot is still dealt)
+            foreach (var spot in Ring(hole, cup, back, MinYards, MaxYards))
+                if (Playable(hole, spot, cup, roughOk: true) || FairLie(hole, spot, true)) return spot;
+            // (HasGround's own grid, which dealt this hole the shot: it has fairway somewhere on it)
+            foreach (var spot in Ring(hole, cup, 0, index)) if (FairLie(hole, spot, false)) return spot;
+            // nothing on the whole ring: the band's middle, back along the line of play
+            double b = back * Math.PI / 180;
+            return new CoursePoint(cup.X + mid * Math.Sin(b), cup.D + mid * Math.Cos(b));
         }
 
-        /// Shot `index`'s ring round `cup` (BandFor), as spots every 3° and 2 yd (1 yd for the chip), the ones nearest `back`
-        /// (degrees) first.
-        static IEnumerable<CoursePoint> Ring(Hole hole, CoursePoint cup, double back, int index)
+        /// Shot `index`'s ring round `cup` (BandFor), as spots every 3° and 2 yd, the ones nearest `back` (degrees) first.
+        static IEnumerable<CoursePoint> Ring(Hole hole, CoursePoint cup, double back, int index) => Ring(hole, cup, back, BandFor(index).Min, BandFor(index).Max);
+
+        /// The ring `min`–`max` yards round `cup`, as spots every 3° and 2 yd, the ones nearest `back` (degrees) first.
+        static IEnumerable<CoursePoint> Ring(Hole hole, CoursePoint cup, double back, double min, double max)
         {
+            var band = (Min: min, Max: max);
             for (int step = 0; step <= 60; step++)
                 for (int side = step == 0 ? 1 : -1; side <= 1; side += 2)
                 {
                     double h = (back + side * step * 3) * Math.PI / 180;
-                    var band = BandFor(index, hole, cup, h);
-                    double stride = index <= 0 ? 1 : 2;
-                    for (double yards = band.Min + stride / 2; yards <= band.Max; yards += stride)
+                    for (double yards = band.Min + 1; yards <= band.Max; yards += 2)
                         yield return new CoursePoint(cup.X + yards * Math.Sin(h), cup.D + yards * Math.Cos(h));
                 }
         }
 
-        /// The hole has dry, fair ground somewhere on shot `index`'s ring round `cup` (a hole with none is never dealt that shot).
+        /// The hole has dry fairway on shot `index`'s ring round `cup`, room for a few spots at least (a hole with less is never
+        /// dealt that shot: one lone spot on a lava rim is no random spawn).
         static bool HasGround(Hole hole, CoursePoint cup, int index)
         {
-            foreach (var spot in Ring(hole, cup, 0, index)) if (FairLie(hole, spot, false)) return true;
+            int found = 0;
+            foreach (var spot in Ring(hole, cup, 0, index)) if (FairLie(hole, spot, false) && ++found >= MinGround) return true;
             return false;
         }
+        const int MinGround = 12;
 
         static bool FairLie(Hole hole, CoursePoint spot, bool roughOk)
         {
@@ -244,11 +289,56 @@ namespace GolfArcade.Game
             return true;
         }
 
-        /// How high (yards) a shot of `yards` is taken to fly over the middle of its line, at the least: nothing for a chip or a
-        /// pitch, about 14 yd for a 175-yard iron (a real one peaks higher, so this keeps a margin).
-        static double Arc(double yards) => yards < 60 ? 0 : yards * .08;
+        /// How high (yards) a shot of `yards` is taken to fly over the middle of its line, at the least: 8 yd for a 100-yard wedge,
+        /// about 14 yd for a 175-yard iron (a real one peaks higher, so this keeps a margin).
+        public static double Arc(double yards) => yards < 60 ? 0 : yards * .08;
+
+        /// The address camera (CameraRig.FrameAddress: about 4 yd behind the ball and 2 yd up) and the point it must see, yards
+        /// above the cup: the flag at the top of the stick (a raised green may hide the cup itself, as on a real course).
+        public const double CameraBack = 4.2, CameraUp = 2.2, FlagUp = 2.0;
+        /// Where the address camera stands for a ball at `spot` aimed at `cup`.
+        public static CoursePoint CameraAt(CoursePoint spot, CoursePoint cup)
+        {
+            double d = Math.Max(spot.DistanceTo(cup), 1e-6);
+            return new CoursePoint(spot.X + (spot.X - cup.X) / d * CameraBack, spot.D + (spot.D - cup.D) / d * CameraBack);
+        }
+
+        /// The flag can be seen from the address camera (Adnan 12-04: spawns "can't obstruct view"): no tree, rock or wall of the
+        /// hole's (their full height, crowns included, even ones the ball would sail over) and no rise of the ground stands across
+        /// the line from the camera to the flagstick. The built hole's own colliders get the same test in GolfGame.DailyLinesClear.
+        public static bool ViewClear(Hole hole, CoursePoint spot, CoursePoint cup)
+        {
+            if (spot.DistanceTo(cup) < 1) return true;
+            var eye = CameraAt(spot, cup);
+            double eyeY = Math.Max(Height(hole, spot), Height(hole, eye)) + CameraUp, flagY = Height(hole, cup) + FlagUp;
+            for (int k = 1; k < 48; k++)
+            {
+                double t = k / 48.0;
+                var p = new CoursePoint(eye.X + (cup.X - eye.X) * t, eye.D + (cup.D - eye.D) * t);
+                if (Height(hole, p) > eyeY + (flagY - eyeY) * t - .15) return false;
+            }
+            if (hole.Obstacles == null) return true;
+            foreach (var o in hole.Obstacles)
+            {
+                var c = new CoursePoint(o.X, o.D);
+                if (c.DistanceTo(cup) < 3) continue;   // (the flagstick's neighbours stand beside it, not in front)
+                double reach = Math.Max(o.Radius, o.TrunkRadius) + .6;
+                if (SegmentDistance(eye, cup, c, out double t) >= reach) continue;
+                if (t >= .999 && Along(eye, cup, c) > 1) continue;   // (behind the flag: a backdrop, not in the way)
+                double sight = eyeY + (flagY - eyeY) * t;
+                if (o.Top > sight - .2 && o.Base < sight + .2) return false;
+            }
+            return true;
+        }
 
         static double Height(Hole hole, CoursePoint p) => hole.Ground != null ? hole.Ground(p) : 0;
+
+        /// How far along a→b (0 at a, 1 at b, past 1 beyond b) the point nearest `p` lies.
+        static double Along(CoursePoint a, CoursePoint b, CoursePoint p)
+        {
+            double dx = b.X - a.X, dd = b.D - a.D, l2 = Math.Max(dx * dx + dd * dd, 1e-6);
+            return ((p.X - a.X) * dx + (p.D - a.D) * dd) / l2;
+        }
 
         static double SegmentDistance(CoursePoint a, CoursePoint b, CoursePoint p, out double t)
         {

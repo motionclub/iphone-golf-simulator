@@ -164,7 +164,7 @@ namespace GolfArcade.Tests
             yield return Shot("01_home");
             Assert.IsTrue(hud.TryCentre("play", out var play)); hud.PointAt(play, false, presses); yield return Settle(.3f);
             yield return Shot("02_home_hover_play");
-            foreach (var (screen, name) in new[] { (MenuHud.Sport, "03_sport"), (MenuHud.TennisModes, "04_tennis_modes"), (MenuHud.GolfModes, "05_golf_modes"), (MenuHud.BowlingModes, "05b_bowling_modes"), (MenuHud.Locker, "06_locker"), (MenuHud.Clubhouse, "07_clubhouse") })
+            foreach (var (screen, name) in new[] { (MenuHud.Sport, "03_sport"), (MenuHud.TennisModes, "04_tennis_modes"), (MenuHud.GolfModes, "05_golf_modes"), (MenuHud.BowlingModes, "05b_bowling_modes"), (MenuHud.Locker, "06_locker"), (MenuHud.Shop, "07_shop") })
             {
                 hud.Go(screen); hud.Pointer(-1, -1, false, false, presses); yield return Settle(1.0f);
                 yield return Shot(name);

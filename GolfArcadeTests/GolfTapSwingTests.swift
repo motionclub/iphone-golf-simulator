@@ -78,52 +78,78 @@ final class GolfTapSwingTests: XCTestCase {
     }
 }
 
-/// 11-20: a quick swipe up on the aim pad goes to the aerial view, a swipe down comes back; slow or sideways drags stay aim.
-final class GolfLookFlickTests: XCTestCase {
-    private func flick(_ dx: CGFloat, _ dy: CGFloat, vy: CGFloat, distance: CGFloat = 45) -> Bool? {
-        GolfLookFlick.direction(translation: CGSize(width: dx, height: dy), velocity: CGSize(width: 0, height: vy), distance: distance)
+/// 11-30, Adnan: "Return to the classic joystick instead of the trackpad": the thumb's angle from the stick's centre is the aim.
+final class GolfAimStickTests: XCTestCase {
+    private let c = GolfAimStick.padCentre
+    private func read(_ dx: CGFloat, _ dy: CGFloat, reach: CGFloat = GolfAimStick.padReach) -> GolfAimStick.Reading? {
+        GolfAimStick.read(CGPoint(x: c.x + dx, y: c.y + dy), centre: c, reach: reach)
     }
-    func testAQuickSwipeUpIsAerial() {
-        XCTAssertEqual(flick(5, -80, vy: -900), true)
-        XCTAssertEqual(flick(0, -32, vy: -600, distance: 30), true, "the handheld pad's shorter swipe")
+    func testUpTheScreenIsUpTheCourse() throws {
+        let r = try XCTUnwrap(read(0, -30))
+        XCTAssertEqual(r.across, 0, accuracy: 1e-9); XCTAssertEqual(r.forward, 1, accuracy: 1e-9)
+        let down = try XCTUnwrap(read(0, 40))
+        XCTAssertEqual(down.forward, -1, accuracy: 1e-9, "pulled back aims down the course (the classic stick turns all the way)")
     }
-    func testAQuickSwipeDownComesBack() {
-        XCTAssertEqual(flick(-8, 90, vy: 1100), false)
+    func testTheAimIsTheThumbsAngleNotHowFarItWent() throws {
+        let near = try XCTUnwrap(read(12, -12)), far = try XCTUnwrap(read(200, -200))
+        XCTAssertEqual(near.across, far.across, accuracy: 1e-9); XCTAssertEqual(near.forward, far.forward, accuracy: 1e-9)
+        XCTAssertEqual(near.across, 1 / 2.squareRoot(), accuracy: 1e-9)
+        let left = try XCTUnwrap(read(-25, 0))
+        XCTAssertEqual(left.across, -1, accuracy: 1e-9); XCTAssertEqual(left.forward, 0, accuracy: 1e-9)
     }
-    func testASlowSlideIsNotAFlick() {
-        XCTAssertNil(flick(0, -120, vy: -120), "a slow slide follows the finger (GolfLookSlide) rather than jumping to the top")
+    func testAbsoluteNotRelative() throws {
+        // the trackpad nudged the last aim by the finger's movement; the stick sends the same aim for the same spot every time
+        XCTAssertEqual(read(30, -10), read(30, -10))
+        XCTAssertNotEqual(try XCTUnwrap(read(30, -10)).across, try XCTUnwrap(read(-30, -10)).across)
     }
-    func testSidewaysAndShortDragsStayAim() {
-        XCTAssertNil(flick(90, -60, vy: -900), "mostly sideways is aiming")
-        XCTAssertNil(flick(0, -20, vy: -900), "too short to be a swipe")
+    func testTheKnobFollowsTheThumbUpTo48Points() throws {
+        XCTAssertEqual(try XCTUnwrap(read(24, 0)).knob.width, 24, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(read(0, 300)).knob.height, 48, accuracy: 1e-9, "stops at the pad's rim")
+        // the TV panel's bigger stick: the thumb travels further for the same knob
+        let panel = try XCTUnwrap(read(GolfAimStick.panelReach / 2, 0, reach: GolfAimStick.panelReach))
+        XCTAssertEqual(panel.knob.width, 24, accuracy: 1e-9)
     }
-    func testADragThatReversesAtTheEndIsNotAFlick() {
-        XCTAssertNil(flick(0, -80, vy: 500), "up then flicked back down is not a swipe up")
+    func testTheMiddleLeavesTheAimAlone() {
+        XCTAssertNil(read(0, 0)); XCTAssertNil(read(6, -7), "still on the knob")
+        XCTAssertNotNil(read(0, -11))
+    }
+    func testAerialButtonGoesUpAndBack() {
+        XCTAssertEqual(GolfAimStick.toggledLook(0), 1)
+        XCTAssertEqual(GolfAimStick.toggledLook(1), 0)
+        XCTAssertEqual(GolfAimStick.toggledLook(0.3), 1, "part way up (the TV's own stick) goes the rest of the way")
     }
 }
 
-/// 11-23, Adnan: "it still doesnt let you slide up" — a slow slide up the aim pad is the aerial view, following the finger.
-final class GolfLookSlideTests: XCTestCase {
+/// 12-02, Adnan: "the joystick on golf moves waaay too drastically ... cannot zoom up in the air ... by sliding up on the joystick.
+/// the trackpad had a good sensitivity when aiming": while aiming the stick nudges like the trackpad and a slide up flies.
+final class GolfStickTrackpadTests: XCTestCase {
+    func testASmallThumbMoveTurnsTheAimALittle() {
+        let straight = CGVector(dx: 0, dy: 1)
+        let turned = GolfAimStick.nudged(straight, dx: 10, dy: 0)
+        let degrees = atan2(Double(turned.dx), Double(turned.dy)) * 180 / .pi
+        XCTAssertEqual(degrees, 2, accuracy: 0.1, "10 points of thumb is about 2 degrees, not the 45+ the angle stick gave")
+        XCTAssertEqual(hypot(turned.dx, turned.dy), 1, accuracy: 1e-9)
+        XCTAssertLessThan(GolfAimStick.nudged(straight, dx: -10, dy: 0).dx, 0, "left turns left")
+    }
+    func testRelativeToWhereTheAimWas() {
+        // the same thumb move from a different aim lands somewhere different (unlike the angle stick)
+        let a = GolfAimStick.nudged(CGVector(dx: 0, dy: 1), dx: 20, dy: 0)
+        let b = GolfAimStick.nudged(CGVector(dx: 0.5, dy: 0.866), dx: 20, dy: 0)
+        XCTAssertNotEqual(a.dx, b.dx, accuracy: 0.01)
+    }
     func testAMostlyVerticalDragIsALookSlide() {
-        XCTAssertEqual(GolfLookSlide.axis(translation: CGSize(width: 3, height: -20)), .look)
-        XCTAssertEqual(GolfLookSlide.axis(translation: CGSize(width: -4, height: 25)), .look, "down too, to come back")
+        XCTAssertNil(GolfAimStick.axis(translation: CGSize(width: 3, height: -8)), "not decided before 12 points")
+        XCTAssertEqual(GolfAimStick.axis(translation: CGSize(width: 6, height: -20)), .look, "a thumb's slide up drifts sideways a bit")
+        XCTAssertEqual(GolfAimStick.axis(translation: CGSize(width: 20, height: -10)), .aim)
     }
-    func testSidewaysDragsAim() {
-        XCTAssertEqual(GolfLookSlide.axis(translation: CGSize(width: 20, height: -5)), .aim)
-        XCTAssertEqual(GolfLookSlide.axis(translation: CGSize(width: 14, height: -14)), .aim, "a diagonal is aim")
+    func testSlidingUpClimbsAndDownComesBack() {
+        XCTAssertEqual(GolfAimStick.look(start: 0, dy: -GolfAimStick.padLookRange / 2, range: GolfAimStick.padLookRange), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(GolfAimStick.look(start: 0, dy: -500, range: GolfAimStick.panelLookRange), 1, "stops at the full aerial view")
+        XCTAssertEqual(GolfAimStick.look(start: 1, dy: 500, range: GolfAimStick.panelLookRange), 0, "back down to the golfer")
     }
-    func testAThumbsSlideUpThatDriftsSidewaysStillFliesUp() {
-        // 11-24, Adnan: "make sure its easy to fly up with the trackpad"
-        XCTAssertEqual(GolfLookSlide.axis(translation: CGSize(width: 9, height: -14)), .look)
-        XCTAssertEqual(GolfLookSlide.axis(translation: CGSize(width: -10, height: -13)), .look)
-    }
-    func testTooShortIsUndecided() {
-        XCTAssertNil(GolfLookSlide.axis(translation: CGSize(width: 0, height: -10)))
-    }
-    func testTheViewFollowsTheFinger() {
-        XCTAssertEqual(GolfLookSlide.value(start: 0, dy: -85, range: 170), 0.5, accuracy: 1e-9, "half the range, half the climb")
-        XCTAssertEqual(GolfLookSlide.value(start: 0, dy: -400, range: 170), 1, "stops at the full aerial view")
-        XCTAssertEqual(GolfLookSlide.value(start: 1, dy: 85, range: 170), 0.5, accuracy: 1e-9, "sliding down comes back")
-        XCTAssertEqual(GolfLookSlide.value(start: 0.2, dy: 300, range: 170), 0, "never below the golfer's view")
+    func testAFlickGoesAllTheWay() {
+        XCTAssertEqual(GolfAimStick.flick(translation: CGSize(width: 2, height: -20), velocity: CGSize(width: 0, height: -600)), true)
+        XCTAssertEqual(GolfAimStick.flick(translation: CGSize(width: 2, height: 20), velocity: CGSize(width: 0, height: 600)), false)
+        XCTAssertNil(GolfAimStick.flick(translation: CGSize(width: 2, height: -20), velocity: CGSize(width: 0, height: -50)), "a slow slide is no flick")
     }
 }

@@ -158,13 +158,6 @@ public class TennisPolishTests
         Assert.Greater(s.AverageFps, 55);
     }
 
-    [Test] public void FrameRateOnlyGoesTo120WhenAskedAndSupported()
-    {
-        Assert.AreEqual(60, FrameRate.Target(60, 120));
-        Assert.AreEqual(60, FrameRate.Target(120, 60));
-        Assert.AreEqual(120, FrameRate.Target(120, 120));
-    }
-
     [Test] public void QualityTierFollowsTheChip()
     {
         Assert.AreEqual(TennisQuality.Tier.Standard, TennisQuality.ForModel("iPhone15,4")); // iPhone 15, A16
@@ -175,15 +168,6 @@ public class TennisPolishTests
         Assert.AreEqual(TennisQuality.Tier.Low, TennisQuality.ForModel("iPhone13,2"));
         foreach (var tier in new[] { TennisQuality.Tier.Standard, TennisQuality.Tier.High })
             Assert.GreaterOrEqual(TennisQuality.For(tier).Msaa, 4, "every phone in the target range gets 4x MSAA");
-    }
-
-    [Test] public void GovernorStepsDownOnlyOnSustainedLateFrames()
-    {
-        // (FramePace's policy; LuminousCoastFrameBudgetTests has the rest)
-        var p = new GolfArcade.Game.PacePolicy();
-        var late = new GolfArcade.Game.FrameWindowResult { DrawRate = 60, Frames = 120, Late = 20, Seconds = 2 };
-        Assert.AreEqual(GolfArcade.Game.PacePolicy.Decision.Hold, p.Observe(late, false));
-        Assert.AreEqual(GolfArcade.Game.PacePolicy.Decision.StepDown, p.Observe(late, false));
     }
 
     // --- Moments ------------------------------------------------------------------------

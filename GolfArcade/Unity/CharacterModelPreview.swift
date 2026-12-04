@@ -298,6 +298,8 @@ struct CharacterModelPreview: UIViewRepresentable {
         func refreshCarry() {
             racket?.isHidden = framing == .head || outfitSport == .golf || outfitSport == .bowling || (carrying && backCarry == .bag)
             hero?.childNode(withName: MatchHeroData.bagPartName, recursively: false)?.isHidden = !(carrying && backCarry == .bag) || framing == .head
+            // TENNIS VISOR 12-02 (Adnan: "get rid of the golf hats or bowling hats"): the exported golf / bowling kit heroes are bare-headed here too
+            hero?.childNode(withName: "Acc_Cap", recursively: false)?.isHidden = outfitSport == .golf || outfitSport == .bowling
             rig?.racketOnBack = carrying && backCarry == .racket
         }
 
@@ -506,11 +508,44 @@ struct CharacterModelPreview: UIViewRepresentable {
         let root = MatchHeroData.buildHero(asset, picks: picks)
         root.setValue(sport == .golf, forKey: "heroGolf")
         if sport == .bowling { root.childNode(withName: racketName, recursively: false)?.isHidden = true }   // no racket in the alley
+        else if let skin = PartyCosmeticPreview.racketAsset(p.equipped(.racket, sport: .tennis).id),
+                let racket = root.childNode(withName: racketName, recursively: false) { wearRacketSkin(racket, asset: skin) }
         if sport == .golf, p.equipped(.club, sport: .golf).id.hasPrefix("party.") {
             for child in root.childNodes where child.name?.hasPrefix("Club_") == true { child.isHidden = true }
             root.addChildNode(golfClub(player: p))
         } else if sport == .golf, golfEquipment(in: root) == nil { root.addChildNode(golfClub(player: p)) }
         return root
+    }
+
+    /// CANDY CANE (11-30): a racket skin in place of the exported classic racket. The skin mesh is in Racket_Classic's own frame (grip centre
+    /// at 0, shaft +Y, string-bed centre at y .403); that frame is read back off the exported, posed parts: the grip's centre, the string
+    /// bed's centre (the shaft direction and the scale, the 1.3x match scale included) and the string bed's widest point (across the face).
+    static func wearRacketSkin(_ racket: SCNNode, asset: String) {
+        func points(_ name: String) -> [SIMD3<Float>] {
+            guard let node = racket.childNode(withName: name, recursively: false), let g = node.geometry,
+                  let src = g.sources(for: .vertex).first, src.usesFloatComponents, src.bytesPerComponent == 4, src.componentsPerVector >= 3 else { return [] }
+            var out: [SIMD3<Float>] = []; out.reserveCapacity(src.vectorCount)
+            src.data.withUnsafeBytes { raw in
+                for i in 0..<src.vectorCount {
+                    let o = src.dataOffset + i * src.dataStride
+                    let v = SCNVector3(raw.load(fromByteOffset: o, as: Float.self), raw.load(fromByteOffset: o + 4, as: Float.self), raw.load(fromByteOffset: o + 8, as: Float.self))
+                    out.append(SIMD3<Float>(node.convertPosition(v, to: racket)))
+                }
+            }
+            return out
+        }
+        func centre(_ p: [SIMD3<Float>]) -> SIMD3<Float> { (p.reduce(SIMD3(repeating: .infinity)) { simd_min($0, $1) } + p.reduce(SIMD3(repeating: -.infinity)) { simd_max($0, $1) }) / 2 }
+        let grip = points("Racket_Grip"), strings = points("Racket_StringBed")
+        guard !grip.isEmpty, !strings.isEmpty, let mesh = NativeGolfEquipment.make(asset) else { return }
+        let g = centre(grip), c = centre(strings), along = c - g, length = simd_length(along)
+        guard length > 0.05 else { return }
+        let y = along / length
+        let wide = strings.max { simd_length_squared(($0 - c) - simd_dot($0 - c, y) * y) < simd_length_squared(($1 - c) - simd_dot($1 - c, y) * y) }!
+        let x = simd_normalize((wide - c) - simd_dot(wide - c, y) * y), z = simd_cross(x, y), s = length / 0.403
+        mesh.simdTransform = simd_float4x4(SIMD4(x * s, 0), SIMD4(y * s, 0), SIMD4(z * s, 0), SIMD4(g, 1))
+        mesh.name = "racketSkin"
+        for child in racket.childNodes { child.isHidden = true }
+        racket.addChildNode(mesh)
     }
 
     static func golfEquipment(in root: SCNNode?) -> SCNNode? {

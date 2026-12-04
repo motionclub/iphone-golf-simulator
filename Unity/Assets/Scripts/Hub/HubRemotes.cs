@@ -27,7 +27,11 @@ namespace GolfArcade.Hub
 
         sealed class Remote
         {
-            public string id; public GameObject root; public HubHeroAnimator hero; public MatchHeroLook look;
+            public string id; public GameObject root;
+            /// MENU POSES 12-04: each friend is a HubPlayer (the menu's sport pose, kit and gaze work on it as on yours).
+            public HubPlayer player; public MatchHeroLook dressed;
+            public HubHeroAnimator hero => player ? player.hero : null;
+            public MatchHeroLook look => player ? player.look : null;
             /// The newest state they sent (null until the first).
             public RemoteState last; public string lookKey, emote; public bool female;
             public Vector3 shown; public float yaw;
@@ -87,6 +91,8 @@ namespace GolfArcade.Hub
         readonly List<string> ids = new List<string>();
         /// A friend's hero animator (null until their hero has spawned): the menu line-up holds a pose on it.
         public HubHeroAnimator HeroOf(string id) => remotes.TryGetValue(id, out var r) ? r.hero : null;
+        /// MENU POSES 12-04: a friend's menu hero (null until spawned).
+        public HubPlayer PlayerOf(string id) => remotes.TryGetValue(id, out var r) ? r.player : null;
         /// Friends here now, ordered by id (a stable line-up order on every TV).
         public List<string> Ids { get { ids.Clear(); ids.AddRange(remotes.Keys); ids.Sort(System.StringComparer.Ordinal); return ids; } }
         /// A friend's name and party colour (for the menu's name plates).
@@ -107,7 +113,10 @@ namespace GolfArcade.Hub
             if (s == null || string.IsNullOrEmpty(s.id) || float.IsNaN(s.x) || float.IsNaN(s.z)) return;
             if (!remotes.TryGetValue(s.id, out var r)) remotes[s.id] = r = new Remote { id = s.id };
             string key = $"{s.female}|{s.skinHex}|{s.shirt}|{s.shorts}|{s.accent}|{s.name}|{s.colour}";
-            if (!r.root || r.female != s.female) Spawn(r, s);
+            bool joined = !r.root || r.female != s.female;
+            if (joined) Spawn(r, s);
+            // OG MOVES 12-02: a friend arriving in the line-up waves hello (react_wave; an emote they sent still plays over it)
+            if (joined && r.hero && GolfArcade.Tennis.OgMoves.On && string.IsNullOrEmpty(s.emote)) r.hero.Play("Og_react_wave");
             if (r.lookKey != key) { Dress(r, s); r.lookKey = key; }
             r.last = s;
             if (!string.IsNullOrEmpty(s.emote) && s.emote != r.emote && r.hero) r.hero.Play(s.emote);
@@ -126,13 +135,11 @@ namespace GolfArcade.Hub
             if (r.root) Destroy(r.root);
             r.female = s.female;
             r.root = new GameObject("Friend " + s.name); r.root.transform.SetParent(world.transform, false);
-            var prefab = TennisCustomization.HeroBase(s.female); if (!prefab) return;
-            var go = Instantiate(prefab, r.root.transform, false); go.name = "Friend hero";
-            r.look = go.GetComponent<MatchHeroLook>();
-            if (r.look) HeroAccessories.For(r.look).SetCarry(true);   // ACCESSORIES: friends in the menu carry the golf bag too
-            if (r.look && r.look.racketGrip) foreach (var rend in r.look.racketGrip.GetComponentsInChildren<Renderer>(true)) rend.enabled = false;
-            r.hero = HubHeroAnimator.Attach(go);
             r.root.transform.position = new Vector3(s.x, s.y, s.z); r.shown = r.root.transform.position;
+            // MENU POSES 12-04: a HubPlayer (the tennis kit, the golf bag on the back, empty-handed, as before) so the menu can put the
+            // friend in a sport kit and pose like your hero
+            r.player = HubPlayer.Spawn(r.root.transform, s.female, r.root.transform.position, r.yaw); r.dressed = null;
+            if (r.player.hero) r.player.hero.gameObject.name = "Friend hero";
             HubWorld.SetLayer(r.root.transform);
         }
 
@@ -140,8 +147,10 @@ namespace GolfArcade.Hub
         void Dress(Remote r, RemoteState s)
         {
             if (!r.look) return;
-            r.look.SetSkin(!string.IsNullOrEmpty(s.skinHex) ? HeroKit.Hex(s.skinHex) : HeroKit.Hex(HeroKit.SkinHex[2]));
+            var skin = !string.IsNullOrEmpty(s.skinHex) ? HeroKit.Hex(s.skinHex) : HeroKit.Hex(HeroKit.SkinHex[2]);
+            r.look.SetSkin(skin);
             r.look.SetKit(s.shirt, s.shorts, s.accent);
+            r.player.RememberLook(skin, s.shirt, s.shorts, s.accent); r.dressed = r.look;
         }
 
         void LateUpdate()
@@ -158,7 +167,9 @@ namespace GolfArcade.Hub
                 var o = placed.Value;
                 r.shown = o.pos; r.root.transform.position = o.pos;
                 r.yaw = Mathf.MoveTowardsAngle(r.yaw, o.yaw, 900 * dt);
-                if (r.hero) { r.hero.Seated = false; r.hero.transform.localRotation = Quaternion.Euler(0, r.yaw, 0); r.hero.Tick(0, dt); }
+                if (r.player) r.player.Face(r.yaw);   // (HubPlayer turns and ticks its hero)
+                if (r.hero) r.hero.Seated = false;
+                if (r.look && r.dressed != r.look) { Dress(r, r.last); HubWorld.SetLayer(r.root.transform); }   // MENU POSES: rebuilt in another sport's kit: their look again
             }
             UpdateSpeech();
         }

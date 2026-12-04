@@ -6,7 +6,7 @@ using UnityEngine;
 namespace GolfArcade.Tennis
 {
     /// The three accessory slots. Each holds at most one item; slots never touch each other or the body, head, clothes, rig or clips.
-    public enum AccessorySlot { Headwear, Glove, BackCarry }
+    public enum AccessorySlot { Headwear, Glove, BackCarry, Face }
 
     /// ACCESSORIES (work/accessories): basic hero accessories as separate swappable items. An item is its own skinned piece (renderer `Acc_*`), bound BY NAME to
     /// the hero's own bones or to a socket this component creates under a bone (`Headwear` under Head, `Back_Bag` under UpperChest; `HairRoot` is reserved
@@ -30,13 +30,19 @@ namespace GolfArcade.Tennis
         }
         public static readonly ItemDef[] Catalog =
         {
+            // TENNIS VISOR 12-02: the six heroes' headwear (HeroVisor: fitted per hero to the head + hair). The caps below stay for the classic heroes only.
+            new ItemDef(HeroVisor.Item, AccessorySlot.Headwear, "Tennis visor", "F3F2EE", "1F2B57"),
             new ItemDef("tennis_cap", AccessorySlot.Headwear, "Tennis cap", "F3F2EE", "1F2B57"),
             new ItemDef("golf_cap", AccessorySlot.Headwear, "Golf cap", "1F2B57", "F3F2EE"),
             new ItemDef("golf_glove", AccessorySlot.Glove, "Golf glove", "F1F0EC", "1F2B57"),
             new ItemDef("golf_bag", AccessorySlot.BackCarry, "Golf carry bag", "F1F0EC", "1F2B57"),
             // MENU HERO (work/menu-hero): the hero's own classic racket slung across the back (built from the racket in the hand, no item data)
             new ItemDef("racket_back", AccessorySlot.BackCarry, "Racket on back", "FFFFFF", "FFFFFF"),
+            // COSMETICS 11-29: the lit cigar in the corner of the mouth, smoking (HeroCigar builds and fits it; no item data)
+            new ItemDef("cigar", AccessorySlot.Face, "Cigar", "FFFFFF", "FFFFFF"),
         };
+        /// The face items the locker offers ("none" = nothing).
+        public static readonly string[] FaceItems = { "cigar" };
         /// The back items the locker switches between (the player's pick is saved on the phone and sent with the plaza look).
         public static readonly string[] BackCarryItems = { "golf_bag", "racket_back" };
         public static ItemDef Def(string id) => Catalog.FirstOrDefault(d => d.id == id);
@@ -50,6 +56,10 @@ namespace GolfArcade.Tennis
             public bool visible = true; public Color? baseColour, trimColour; public List<(Material m, bool metal)> materials = new List<(Material, bool)>();
             /// racket_back: the cloned racket (plain mesh renderers under the Back_Racket socket, the racket's own materials).
             public GameObject rigidRoot; public List<Renderer> rigid = new List<Renderer>();
+            /// cigar: the prop + its smoke (HeroCigar on the Head bone).
+            public HeroCigar cigar;
+            /// tennis_visor: materials drawn in the trim colour (sweatband, rolled edges, brim underside).
+            public HashSet<Material> trimOnly = new HashSet<Material>();
         }
 
         public MatchHeroLook look;
@@ -79,11 +89,33 @@ namespace GolfArcade.Tennis
         {
             if (!look || !look.body) return;
             var a = For(look);
+            // TENNIS VISOR 12-02: the classic golf kit's own hair piece (Hair_F, a rigid mesh sized for the classic head) drew as a dark wrap over the six
+            // heroes' own hair in the golf kit (read as a golf hat): the six heroes bring their own hair, so it stays off for them
+            if (look.IsHero1130) foreach (var r in look.GetComponentsInChildren<MeshRenderer>(true)) if (r.name.StartsWith("Hair_")) r.enabled = false;
             if (Environment.GetEnvironmentVariable("ACC_DEFAULTS") == "0") return;
             string list = Environment.GetEnvironmentVariable("ACC_ITEMS");
             var items = !string.IsNullOrEmpty(list) ? list.Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToArray()
-                : look.golfKit ? new[] { "golf_cap", "golf_glove" } : new[] { "tennis_cap" };
+                : look.IsHero1130 ? new string[0]   // 12-02: no hat by default (the visor is the locker's HAT pick, applied by HeroKit / HubPlayer); the glove is cut for the classic hand
+                : look.golfKit ? new[] { "golf_glove" } : new string[0];   // 12-02: no cap by default anywhere
             foreach (var id in items) a.Equip(id);
+        }
+
+        /// What a hero wears on the head when nobody picked. TENNIS VISOR 12-02 gave tennis the visor by default; 12-02 later (Adnan: that "was
+        /// just for a build i was running, set it to be equippable like it should be in the locker"): nothing, for every kit. The visor is the
+        /// locker's HAT pick (ResolveHat). null = bare-headed.
+        public static string DefaultHeadwear(MatchHeroLook look) => null;
+
+        /// The locker's hat pick resolved for this hero: "tennis_visor" (legacy "tennis_cap") = the visor; "", "none", legacy "golf_cap" (or
+        /// anything else) = bare-headed. Classic heroes have no visor fit and wear the tennis cap instead.
+        public static string ResolveHat(MatchHeroLook look, string pick)
+        {
+            // 12-02 (Adnan: "visor can only play for tennis"): a hero in the golf or bowling kit goes bare-headed whatever the pick.
+            if (look && (look.golfKit || look.kitSport == "Bowling")) return null;
+            pick = pick ?? "";
+            if (pick == "golf_cap") pick = "";
+            string item = pick == "" ? DefaultHeadwear(look) : pick == HeroVisor.Item || pick == "tennis_cap" ? HeroVisor.Item : null;
+            if (item == HeroVisor.Item && look && !look.IsHero1130) item = "tennis_cap";
+            return item;
         }
 
         // ---------------------------------------------------------------- queries
@@ -94,7 +126,7 @@ namespace GolfArcade.Tennis
         public IEnumerable<SkinnedMeshRenderer> AllRenderers() => worn.Values.SelectMany(e => e.renderers).Where(r => r);
 
         // ---------------------------------------------------------------- slot operations
-        public bool Equip(string itemId) { var d = Def(itemId); return d != null && Equip(d.slot, itemId); }
+        public bool Equip(string itemId) { var d = Def(itemId); if (d != null && d.slot == AccessorySlot.Glove && look && look.IsHero1130) return false; return d != null && Equip(d.slot, itemId); }
 
         /// Puts `itemId` in `slot` (replacing what is there). False when the item has no data for this hero's body.
         public bool Equip(AccessorySlot slot, string itemId)
@@ -108,6 +140,24 @@ namespace GolfArcade.Tennis
             {
                 var racket = BuildBackRacket(def); if (racket == null) return false;
                 worn[slot] = racket; Apply(racket); return true;
+            }
+            if (itemId == HeroVisor.Item)
+            {
+                var r = HeroVisor.Build(look, out _); if (!r) return false;
+                var ve = new Equipped { def = def }; ve.renderers.Add(r);
+                var mats = new Material[2];
+                mats[0] = look.AccessoryCloth("Acc_Cap (hero)", null, .5f, Color.white, Color.white); mats[0].name = "Acc_Visor (hero)";
+                mats[1] = look.AccessoryCloth("Acc_Cap (hero)", null, .5f, Color.white, Color.white); mats[1].name = "Acc_VisorTrim (hero)";
+                foreach (var m in mats) ve.materials.Add((m, false));
+                ve.trimOnly.Add(mats[1]);
+                r.sharedMaterials = mats;
+                worn[slot] = ve; Apply(ve); return true;
+            }
+            if (itemId == "cigar")
+            {
+                var c = HeroCigar.Build(look); if (!c) return false;
+                var ce = new Equipped { def = def, cigar = c, rigidRoot = c.gameObject };
+                worn[slot] = ce; Apply(ce); return true;
             }
             string sex = look.female ? "Female" : "Male";
             var json = Resources.Load<TextAsset>($"Accessories/{sex}/{itemId}/item");
@@ -130,6 +180,7 @@ namespace GolfArcade.Tennis
         public void Unequip(AccessorySlot slot)
         {
             if (!worn.TryGetValue(slot, out var e)) return;
+            if (e.def.id == HeroVisor.Item) HeroVisor.Remove(look);
             foreach (var r in e.renderers) if (r) { r.enabled = false; Kill(r.gameObject); }
             if (e.rigidRoot) { foreach (var r in e.rigid) if (r) r.enabled = false; Kill(e.rigidRoot); }
             foreach (var (m, _) in e.materials) Kill(m);
@@ -156,9 +207,37 @@ namespace GolfArcade.Tennis
         public void SetCarry(bool carried, string item = null)
         {
             if (item != null && Array.IndexOf(BackCarryItems, item) >= 0) CarryItem = item;
-            carry = carried;
+            carry = carried; bagShown = -1;
             if (carried && Item(AccessorySlot.BackCarry) != CarryItem && !Equip(AccessorySlot.BackCarry, CarryItem)) Equip(AccessorySlot.BackCarry, "golf_bag");
             SetVisible(AccessorySlot.BackCarry, carried);
+        }
+
+        // ---------------------------------------------------------------- GOLF BAG POSE GATE (12-02, coordinator decision for the rip pass)
+        /// The golf bag stays off the back while the golfer's torso is twisted or bent (address, swing, finish, the held post-shot pose): it cut
+        /// through the turned chest at every finish. Back on once the body has been upright for BagUprightHold seconds. Golf kit heroes only;
+        /// the plaza and the walk between shots are unchanged. GOLF_BAG_GATE=0 = off.
+        public static bool BagGate = Environment.GetEnvironmentVariable("GOLF_BAG_GATE") != "0";
+        public const float BagMaxTwist = 25f, BagMaxBend = 20f, BagUprightHold = .35f;
+        float bagUprightSince = -1; int bagShown = -1;   // -1 unknown (SetCarry just ran), 0 hidden by the gate, 1 shown
+        void LateUpdate()
+        {
+            if (!BagGate || !carry || !look || !look.golfKit) { bagUprightSince = -1; bagShown = -1; return; }
+            bool up = BagPoseUpright();
+            if (!up) bagUprightSince = -1; else if (bagUprightSince < 0) bagUprightSince = Time.time;
+            int want = up && Time.time - bagUprightSince >= BagUprightHold ? 1 : 0;
+            if (want != bagShown) { bagShown = want; SetVisible(AccessorySlot.BackCarry, want == 1); }
+        }
+        /// Shoulder line vs hip line in the ground plane (twist) and hips-to-neck vs up (bend): independent of the bones' own axes.
+        bool BagPoseUpright()
+        {
+            Transform B(HumanBodyBones b) => look.Bone(b);
+            var la = B(HumanBodyBones.LeftUpperArm); var ra = B(HumanBodyBones.RightUpperArm); var ll = B(HumanBodyBones.LeftUpperLeg); var rl = B(HumanBodyBones.RightUpperLeg);
+            var neck = B(HumanBodyBones.Neck); if (!la || !ra || !ll || !rl || !neck) return true;
+            var sh = Vector3.ProjectOnPlane(la.position - ra.position, Vector3.up); var hp = Vector3.ProjectOnPlane(ll.position - rl.position, Vector3.up);
+            if (sh.sqrMagnitude < 1e-6f || hp.sqrMagnitude < 1e-6f) return true;
+            float twist = Vector3.Angle(sh, hp);
+            float bend = Vector3.Angle(neck.position - (ll.position + rl.position) * .5f, Vector3.up);
+            return twist <= BagMaxTwist && bend <= BagMaxBend;
         }
 
         // ---------------------------------------------------------------- the racket on the back
@@ -318,9 +397,10 @@ namespace GolfArcade.Tennis
             {
                 if (!m) continue;
                 if (metal) { if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", new Color(.78f, .79f, .81f, 1)); continue; }
-                m.SetColor("_BaseColor", MatchHeroLook.KitTint(b)); m.SetColor("_TrimColor", MatchHeroLook.KitTint(t));
+                m.SetColor("_BaseColor", MatchHeroLook.KitTint(e.trimOnly.Contains(m) ? t : b)); m.SetColor("_TrimColor", MatchHeroLook.KitTint(t));
             }
             foreach (var r in e.rigid) if (r) r.enabled = e.visible;
+            if (e.cigar) e.cigar.SetShown(e.visible);
             // hidden pieces are disabled, not deactivated: the lobby export keeps its part list stable and only draws enabled renderers
             foreach (var r in e.renderers)
             {
@@ -358,7 +438,7 @@ namespace GolfArcade.Tennis
             foreach (var e in worn.Values)
                 foreach (var r in e.renderers)
                 {
-                    if (!r || !r.enabled || e.data == null) continue;
+                    if (!r || !r.enabled || e.data == null || e.data.pieces == null) continue;
                     var p = e.data.pieces.FirstOrDefault(q => q.renderer == r.name);
                     if (p == null) continue;
                     var ta = Resources.Load<TextAsset>($"Accessories/{sex}/{e.def.id}/Acc_{sex}_{e.def.id}_{p.maps}_hide");

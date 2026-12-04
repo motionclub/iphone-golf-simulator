@@ -27,10 +27,14 @@ struct MenuLaunch: Equatable {
     var difficulty: Double?
     var sets: Int?
     var games: Int?
+    /// 12-02 DOUBLES: two a side (you and a CPU partner against two CPUs), exhibition only.
+    var doubles = false
     /// Golf's daily forecast round (yyyymmdd), played again by Play Again; nil an ordinary round.
     var daily: Int?
     /// The Daily Hole in One (yyyymmdd, UTC: DailyHoleInOne.swift), launched from PLAY → Daily Challenges; nil any other round.
     var holeInOne: Int?
+    /// 12-04: a tennis tournament's match against a CPU (TennisTournament.swift): its result moves the bracket on.
+    var tournament = false
     init(sport: Sport = .tennis, mode: Mode, round: Int? = nil) { self.sport = sport; self.mode = mode; self.round = round }
     /// A campaign round (non-nil) or tennis training.
     init(round: Int?) { self.init(mode: round == nil ? .training : .campaign, round: round) }
@@ -50,7 +54,7 @@ enum SettingsTab: String, CaseIterable { case gameplay, controls, guide, display
     }
     var title: String {
         switch self {
-        case .gameplay: "Gameplay"; case .controls: "Controls"; case .guide: "Guide"; case .display: "Display"
+        case .gameplay: "Gameplay"; case .controls: "Controls"; case .guide: "How to Play"; case .display: "Display"
         case .audio: "Audio & voice"; case .access: "Accessibility"; case .developer: "Developer"
         }
     }
@@ -83,7 +87,14 @@ final class TennisMenu {
     var trainingLevel = 1
     var quickOpponent = 0
     var quickDifficulty = 1
-    var quickLength = 0
+    /// The exhibition's match length (TennisMenu.matchLength): 0 three games, 1 one set, 2 best of 3 sets, 3 best of 3 games.
+    /// 12-04 (Adnan: "for tennis we are going to best of 3 games instead of a full set"): best of 3 games by default.
+    var quickLength = 3
+    /// The lengths quickLength picks from (D's TennisMatchLength, TennisTournament.swift; the old three kept their numbers).
+    static let quickLengths: [TennisMatchLength] = [.threeGames, .oneSet, .bestOfThreeSets, .bestOfThreeGames]
+    static func matchLength(_ index: Int) -> TennisMatchLength { quickLengths[min(max(0, index), quickLengths.count - 1)] }
+    /// Exhibition: singles (false) or doubles (true), picked on the TV's match setup (MenuSetup "format").
+    var quickDoubles = false
     var selectedRound = 0
     /// Campaign → More → New tournament asks once before it erases the draw.
     private(set) var confirmingRestart = false
@@ -188,9 +199,9 @@ final class TennisMenu {
     static func settingsRows(_ tab: SettingsTab) -> [String] {
         switch tab {
         case .gameplay: ["level", "presentationIntros", "holeFlyover", "presentationBigMoments", "golfBounties", "replayOnboarding", "resetProgress"]
-        case .controls: ["swingPrediction", "fastInput", "range", "hand", "relock", "timing"]
+        case .controls: ["swingPrediction", "range", "hand", "relock", "timing"]
         case .guide: GuideDeck.allCases.map(\.rowID)
-        case .display: ["tennisCamera", "picture", "fps", "overscan"]
+        case .display: ["tennisCamera", "quality", "fps", "overscan"]
         case .audio: ["sound", "haptics", "hapticStrength", "racketSound", "feelTest"] + (PartyChat.enabled ? ["partyVoice"] : [])
         case .access: ["bigText", "reduceMotion"]
         case .developer: ["bench"]
@@ -226,7 +237,8 @@ final class TennisMenu {
         case .character: return lockerRows()
         case .settings:
             return [SettingsTab.visible.map { "tab-\($0.rawValue)" }] + Self.settingsRows(settingsTab).map { [$0] } + [["back"]]
-        case .howTo: return [["prev", "nextPage", "back"]]
+        // 12-03: the last card has no Next; its Done is Back (paging still stops on the last card)
+        case .howTo: return howToPage >= guideDeck.cards.count - 1 ? [["prev", "back"]] : [["prev", "nextPage", "back"]]
         case .connect: return [["back"]]
         case .loading: return (SportsSession.shared.loading.isStalled || SportsSession.shared.loading.phase == .failed) ? [["loadingBack", "loadingRetry"]] : [["loadingBack"]]
         case .results:
@@ -271,6 +283,7 @@ final class TennisMenu {
         case .character, .online(.clothes): lockerOpen()
         case .gameSelect: row = 0; column = Sport.allCases.filter(\.playable).firstIndex(of: homeSport) ?? 0; updateSportPreview()
         case .map: row = 0; column = mapChoices.firstIndex { $0.id == selectedMap } ?? 0   // start on the last court
+        case .howTo: row = 0; column = 1   // 12-03: a topic opens on Next (Done on a one-card topic)
         default: row = 0; column = 0
         }
     }
@@ -347,7 +360,8 @@ final class TennisMenu {
         case "quickStart":
             var match = MenuLaunch(mode: .exhibition, round: quickOpponent)
             match.difficulty = Self.trainingLevels[quickDifficulty].difficulty
-            match.sets = quickLength == 2 ? 2 : 1; match.games = quickLength == 0 ? 3 : 6
+            let length = Self.matchLength(quickLength); match.sets = length.sets; match.games = length.games
+            match.doubles = quickDoubles
             begin(match)
         case "quickPlay", "partySolo": show(.gameSelect)
         case "partyLocalGolf": localPlayersSport = .golf; show(.localPlayers)
@@ -528,11 +542,10 @@ final class TennisMenu {
         switch id {
         case "quickOpponent": quickOpponent = cycle(quickOpponent, min(TennisCampaign.draw.count, campaign.nextRound + 1))
         case "quickDifficulty": quickDifficulty = cycle(quickDifficulty, Self.trainingLevels.count)
-        case "quickLength": quickLength = cycle(quickLength, 3)
+        case "quickLength": quickLength = cycle(quickLength, Self.quickLengths.count)
         case "level": trainingLevel = cycle(trainingLevel, Self.trainingLevels.count); s.tennisDifficulty = Self.trainingLevels[trainingLevel].difficulty
         case "hand": s.players[p].handedness = s.players[p].handedness == .left ? .right : .left; s.savePlayers()
         case "swingPrediction": s.swingPrediction.toggle()
-        case "fastInput": s.fastInput.toggle()
         case "presentationIntros":
             let values = ["full", "short", "off"]
             s.presentationIntros = values[cycle(values.firstIndex(of: s.presentationIntros) ?? 0, values.count)]
@@ -553,10 +566,10 @@ final class TennisMenu {
             feelTestLabel = RacketFeel.playDemo(i) ?? "Open the plaza or a match first: the feel test plays through the game."
         case "partyVoice": PartyUI.shared.settingsOpen = true
         case "tennisCamera": s.tennisCamera = s.tennisCamera == "elevated" ? "chase" : "elevated"
-        case "fps":
-            let values = ["auto", "60", "120"]
-            s.phoneFrameRate = values[cycle(values.firstIndex(of: s.phoneFrameRate) ?? 0, values.count)]
-        case "picture": s.picture = s.picture == "sharp" ? "smooth" : "sharp"
+        case "quality":
+            let values = GraphicsSettings.choices
+            s.graphicsQuality = values[cycle(values.firstIndex(of: s.graphicsQuality) ?? 0, values.count)]
+        case "fps": break   // always 60 (GraphicsSettings)
         case "range": s.travel = min(1.2, max(0.3, s.travel + Double(step) * 0.1))
         case "overscan": s.overscan = min(0.1, max(0, s.overscan + Double(step) * 0.02))
         case "bigText": s.bigText.toggle()
@@ -700,7 +713,7 @@ final class TennisMenu {
                                 round: launch.mode == .campaign ? launch.round : nil,
                                 mode: launch.mode.rawValue, difficulty: difficulty,
                                 coach: launch.mode == .campaign ? launch.round.map { TennisStory.changeovers($0) } ?? [] : [],
-                                preview: onPhone, sets: launch.sets, games: launch.games)
+                                preview: onPhone, sets: launch.sets, games: launch.games, doubles: launch.mode == .exhibition && launch.doubles)
         }
         if !session.active, screen == .loading { launchFailed(session.status) }
     }
@@ -723,6 +736,7 @@ final class TennisMenu {
     func matchFinished(won: Bool, score: String) {
         guard session.active, let launch else { return }
         progress.recordMatch(won: won)
+        if launch.tournament { TennisTournamentPlay.shared.record(MatchResult(won: won, score: score, round: launch.round ?? 0)) }
         if launch.mode == .campaign, let round = launch.round {
             campaign.record(round: round, won: won)
             result = MatchResult(won: won, score: score, round: round)
@@ -901,7 +915,7 @@ extension TennisMenu {
         ("Sun", "FFC233"), ("Coral", "FF6B4A"), ("Violet", "8A4FFF"), ("Charcoal", "2E3138"),
     ]
 
-    var lockerShelf: [LockerItem] { LockerCatalog.items(sport: lockerSport, slot: lockerSlot) }
+    var lockerShelf: [LockerItem] { LockerCatalog.shelf(sport: lockerSport, slot: lockerSlot, wearing: player?.equipped(lockerSlot, sport: lockerSport).id) }
     var lockerEquipped: LockerItem? { player.map { $0.equipped(lockerSlot, sport: lockerSport) } }
     /// Changed since the locker opened (Revert shows only then).
     var lockerDirty: Bool { player != nil && lockerOpening != nil && player != lockerOpening }
@@ -920,13 +934,14 @@ extension TennisMenu {
         switch lockerTab {
         case .gear:
             var rows = [LockerCatalog.sports.map { "lk-sport-\($0.rawValue)" }, tabs,
-                        LockerCatalog.slots(for: lockerSport).map { "lk-slot-\($0.rawValue)" },
+                        LockerCatalog.shelfSlots(for: lockerSport).map { "lk-slot-\($0.rawValue)" },
                         lockerShelf.map { "lk-item-\($0.id)" }]
             if lockerItemColourSlot != nil { rows.append(["lk-colour"]) }
+            rows.append(["lk-face"])   // 12-04: ACCESSORIES (the cigar) under the racket / club / ball
             rows.append(actions)
             return rows
         case .customize:
-            return [LockerCatalog.sports.map { "lk-sport-\($0.rawValue)" }, tabs, ["lk-body"], ["lk-hand"], ["lk-back"], ["lk-skin"], ["lk-shirt"], ["lk-shorts"], ["lk-shoes"], actions]
+            return [LockerCatalog.sports.map { "lk-sport-\($0.rawValue)" }, tabs, ["lk-body"], ["lk-hand"], ["lk-hat"], ["lk-skin"], ["lk-shirt"], ["lk-shorts"], ["lk-shoes"], actions]
         case .emotes:
             // one focus row per three emotes, in the locker grid's own order (three columns)
             let emoteRows = stride(from: 0, to: EmoteCatalog.ids.count, by: 3).map { start in
@@ -939,7 +954,7 @@ extension TennisMenu {
     fileprivate func lockerOpen() {
         lockerOpening = player; lockerTab = .gear; lockerEmoteSlot = 0; lockerRange = nil; lockerRangeFrom = nil
         if !LockerCatalog.sports.contains(lockerSport) { lockerSport = .tennis }
-        if !LockerCatalog.slots(for: lockerSport).contains(lockerSlot) { lockerSlot = LockerCatalog.slots(for: lockerSport)[0] }
+        if !LockerCatalog.shelfSlots(for: lockerSport).contains(lockerSlot) { lockerSlot = LockerCatalog.shelfSlots(for: lockerSport)[0] }
         row = 3
         column = max(0, lockerShelf.firstIndex { $0.id == lockerEquipped?.id } ?? 0)
     }
@@ -970,7 +985,7 @@ extension TennisMenu {
         case let s where s.hasPrefix("lk-sport-"):
             guard let sport = Sport(rawValue: String(s.dropFirst(9))), LockerCatalog.sports.contains(sport) else { break }
             lockerSport = sport
-            if !LockerCatalog.slots(for: lockerSport).contains(lockerSlot) {
+            if !LockerCatalog.shelfSlots(for: lockerSport).contains(lockerSlot) {
                 lockerSlot = lockerSlot == .racket && sport == .golf ? .club : lockerSlot == .club && sport == .tennis ? .racket : .skin
             }
         case let s where s.hasPrefix("lk-slot-"):
@@ -988,7 +1003,8 @@ extension TennisMenu {
         case "lk-shoes": lockerOpenRange("accent", from: id)
         case "lk-body": lockerEdit { $0.standardFemale.toggle() }
         case "lk-hand": lockerEdit { $0.handedness = $0.handedness == .left ? .right : .left }
-        case "lk-back": lockerEdit { $0.backCarry = $0.backCarry == .bag ? .racket : $0.backCarry == .racket ? .nothing : .bag }   // MENU HERO: racket / golf bag / nothing on the back
+        case "lk-hat": lockerEdit { $0.hat = $0.hat == .visor ? .bare : .visor }
+        case "lk-face": ItemShop.claim(FaceChoice.cigar.rawValue); lockerEdit { $0.face = $0.face == .cigar ? .nothing : .cigar }
         case "lk-shuffle": lockerShuffle()
         case "lk-revert": lockerRevert(); if screen == .online(.clothes) { show(.online(.lobby)) }
         case "lk-done":
@@ -1011,7 +1027,7 @@ extension TennisMenu {
             let next = i < 0 ? (step > 0 ? 0 : presets.count - 1) : (i + step + presets.count) % presets.count
             lockerEdit { $0.setSkin(presets[next]) }
             return true
-        case "lk-body", "lk-hand", "lk-back": lockerSelect(id); return true
+        case "lk-body", "lk-hand", "lk-hat", "lk-face": lockerSelect(id); return true
         case "lk-range-hue", "lk-range-shade":
             guard let slot = lockerRange else { return false }
             lockerEdit { p in
@@ -1102,7 +1118,8 @@ extension TennisMenu {
         case "lk-shorts": return "\(TennisMenu.shared.lockerBottomName) colour"
         case "lk-body": return "Player"
         case "lk-hand": return "Plays"
-        case "lk-back": return "On your back"
+        case "lk-hat": return "Hat"
+        case "lk-face": return "Accessories"
         case "lk-shuffle": return "Shuffle"
         case "lk-revert": return "Revert changes"
         case "lk-done": return "Done"

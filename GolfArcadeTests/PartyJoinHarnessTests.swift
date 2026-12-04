@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import GolfArcade
 
@@ -178,6 +179,49 @@ final class PartyJoinHarnessTests: XCTestCase {
         XCTAssertNotEqual(PartyGroup.of("H"), PartyGroup.of("J"))
         let gc = GameCenterTransport(); gc.localIDOverride = "H"
         XCTAssertEqual(gc.hostGroup(), PartyGroup.of("H"), "a phone's own party meets in its own group")
+    }
+
+    /// Invite friends (11-30): Game Center's own invite screen on the host makes the match; the friend's phone took the invite from
+    /// Messages (player(_:didAccept:) → GKMatchmaker.match(for:) → the same attach, for the sender's party). Both end in ONE party,
+    /// led by the phone that invited, each lobby listing both.
+    func testGameCenterInviteScreenMatchIsTheHostsParty() async {
+        let net = Net()
+        let host = phone("H", "Ann"), friend = phone("J", "Bea")
+        defer { host.service.leave("test over"); friend.service.leave("test over") }
+        let hl = Link("H", net: net), jl = Link("J", net: net)
+        hl.other = jl; jl.other = hl; hl.gc = host.gc; jl.gc = friend.gc
+        hl.present = ["J"]; hl.expected = 0; jl.present = ["H"]; jl.expected = 0
+        GameCenterTransport.connectPollMilliseconds = 1
+        defer { GameCenterTransport.connectPollMilliseconds = 200 }
+        host.gc.debugInvitedMatch(hl)
+        try? await friend.gc.debugAttachParty(jl, leader: "H", need: ["H"])
+        for _ in 0..<300 { net.time += 0.01; clock += 0.01; net.flush(); host.service.update(); friend.service.update(); await Task.yield() }
+        XCTAssertFalse(hl.hungUp || jl.hungUp, "nobody hung up")
+        XCTAssertTrue(host.service.isOwner, "the phone that invited leads"); XCTAssertFalse(friend.service.isOwner)
+        XCTAssertEqual(host.service.lobby?.id, friend.service.lobby?.id, "one party")
+        XCTAssertEqual(host.service.lobby?.participants.map(\.id).sorted(), ["H", "J"])
+        XCTAssertEqual(friend.service.lobby?.participants.map(\.id).sorted(), ["H", "J"])
+    }
+
+    /// Signed out, Game Center's invite screen never shows (the Game Center sign-in comes first, in ClubHub.inviteFriends).
+    func testInviteScreenNeedsGameCenter() {
+        let gc = GameCenterTransport(); gc.localIDOverride = "H"; gc.signedIn = { false }
+        XCTAssertThrowsError(try gc.presentInviteScreen(on: UIViewController(), message: "hi")) {
+            XCTAssertEqual($0.localizedDescription, "Sign in to Game Center first.")
+        }
+        XCTAssertFalse(gc.inviteScreenUp)
+    }
+
+    /// Invite friends works from inside a game (Adnan, 12-01: "no button preventing ppl from inviting/joining friends in game"): the
+    /// only thing between the tap and Apple's invite screen is Game Center itself, never "Return to the Plaza".
+    func testInviteFriendsIsNotBlockedInAGame() {
+        let session = SportsSession.shared, was = session.active
+        session.active = true; defer { session.active = was }
+        let p = phone("H", "Ann"); p.gc.signedIn = { false }
+        defer { p.service.leave("test over") }
+        XCTAssertThrowsError(try p.service.presentGameCenterInvites(message: "hi")) {
+            XCTAssertFalse($0.localizedDescription.contains("Plaza"), $0.localizedDescription)
+        }
     }
 
     /// The symptom, replayed: two phones that both bring each other in (one shared group) are both hosts. Each lobby lists the other,
@@ -394,6 +438,8 @@ final class PartyLinkHarnessTests: XCTestCase {
         @MainActor final class RoomLink: PartyMatchLink {
             let me: String; let room: Room; weak var gc: GameCenterTransport?
             var hungUp = false
+            /// 12-02: one-way delay in the test clock's seconds (0: at once), and that clock.
+            var delay = 0.0, now: () -> Double = { 0 }
             init(_ me: String, _ room: Room, _ gc: GameCenterTransport?) { self.me = me; self.room = room; self.gc = gc }
             var playerIDs: [String] { hungUp ? [] : room.links.keys.filter { $0 != me }.sorted() }
             var expectedPlayerCount: Int { 0 }
@@ -401,8 +447,11 @@ final class PartyLinkHarnessTests: XCTestCase {
                 // (what iOS 26 throws for a match Apple has ended)
                 guard !hungUp else { throw NSError(domain: "GameCenterFoundation.FastSyncTransportError", code: 4) }
                 for (id, other) in room.links where id != me && (ids?.contains(id) ?? true) {
-                    let from = me
-                    Task { @MainActor in if !other.hungUp, let gc = other.gc { gc.received(data, from: from, on: other) } }
+                    let from = me, due = now() + delay, delayed = delay > 0, clock = now
+                    Task { @MainActor in
+                        while delayed, clock() < due { try? await Task.sleep(for: .milliseconds(1)) }
+                        if !other.hungUp, let gc = other.gc { gc.received(data, from: from, on: other) }
+                    }
                 }
             }
             func finish() {}
@@ -945,6 +994,47 @@ final class PartyLinkHarnessTests: XCTestCase {
         await movesCross(h, hb, j, jb, match, "\(who) back", file: file, line: line)
     }
     func testAQuickMatchHostLeavingTheAppComesBackIntoTheSameMatch() async { await quickAway(.host) }
+
+    /// 12-02 (Adnan: "make sure no one is playing on an unbearable delay unless they are specifically inviting ppl"): two strangers
+    /// paired by quick play on a 400 ms round trip never start their tennis match: the owner hears the guest's check, tells it, and
+    /// neither plays the other again for a while.
+    func testAQuickTennisMatchOnAnUnbearableDelayNeverStarts() async {
+        let server = Server()
+        let hb = Bridge(), jb = Bridge(), h = phone("H", "Ann", server, bridge: hb), j = phone("J", "Bea", server, bridge: jb)
+        for p in [h, j] { p.service.setScreen(true); try? p.service.connect(using: p.gc, quick: .tennis) }
+        let (lh, lj) = server.pairQuick("H", h.gc, "J", j.gc)
+        for l in [lh, lj] { l.delay = 0.2; l.now = { [unowned self] in clock } }
+        h.gc.debugAttachQuick(lh); j.gc.debugAttachQuick(lj)
+        for _ in 0..<700 { clock += 0.02; h.service.update(); j.service.update(); try? await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertEqual(hb.launches.count + jb.launches.count, 0, "no match on a 400 ms round trip")
+        XCTAssertTrue(h.service.avoiding("J"), "the owner turned the guest down")
+        XCTAssertTrue(j.service.debugLeaves.contains { $0.contains("too slow") }, "the guest left to look again: \(j.service.debugLeaves)")
+        XCTAssertTrue(j.service.avoiding("H"), "and never pairs with the same owner again for a while")
+    }
+    /// The same two on a usual connection: the check passes in about a second and the match starts; the lobby shows the round trip.
+    func testAQuickTennisMatchOnAUsualConnectionChecksThenStarts() async {
+        let server = Server()
+        let hb = Bridge(), jb = Bridge(), h = phone("H", "Ann", server, bridge: hb), j = phone("J", "Bea", server, bridge: jb)
+        for p in [h, j] { p.service.setScreen(true); try? p.service.connect(using: p.gc, quick: .tennis) }
+        let (lh, lj) = server.pairQuick("H", h.gc, "J", j.gc)
+        for l in [lh, lj] { l.delay = 0.03; l.now = { [unowned self] in clock } }
+        h.gc.debugAttachQuick(lh); j.gc.debugAttachQuick(lj)
+        var rtt: Int?
+        await run([h, j], "quick tennis loading after the connection check") {
+            if rtt == nil { rtt = h.service.lobby?.participants.first { $0.id == "J" }?.rttMs }
+            return hb.launches.count == 1 && jb.launches.count == 1
+        }
+        XCTAssertNotNil(rtt, "the owner heard the guest's round trip before the start")
+        XCTAssertLessThan(rtt ?? 999, 150)
+        XCTAssertEqual(h.service.debugLeaves + j.service.debugLeaves, [])
+    }
+    /// A friends' party is never turned down for its delay (Adnan: "unless they are specifically inviting ppl"): only quick play checks.
+    func testAFriendsPartyIsNeverCheckedForDelay() {
+        let h = phone("H", "Ann", Server())
+        XCTAssertFalse(h.service.quickDelayChecked, "no lobby")
+        try? h.service.createOnlineLobby()
+        XCTAssertFalse(h.service.quickDelayChecked, "a lobby that is not quick play")
+    }
     func testAQuickMatchGuestLeavingTheAppComesBackIntoTheSameMatch() async { await quickAway(.guest) }
 
     /// Leaving a quick match on purpose is the end of it: the other phone is told (it never waits), nothing comes back by itself, and

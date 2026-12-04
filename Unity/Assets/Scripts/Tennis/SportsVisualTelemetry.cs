@@ -69,7 +69,7 @@ namespace GolfArcade.Tennis
             if (!float.IsFinite(dt) || dt <= 0) return;
             elapsed += dt; windowTime += dt;
             frameMs.Add(dt*1000); currentWindow.Add(dt*1000);
-            targets.Add(Application.targetFrameRate); reductions.Add(game ? TennisQuality.Reductions : 0);
+            targets.Add(Application.targetFrameRate); reductions.Add(0);   // (11-30: nothing steps the picture down any more)
             if (nextPhoto < PhotoTimes.Length && elapsed >= PhotoTimes[nextPhoto])
             {
                 string path = Path.Combine(directory, "gameplay-"+PhotoTimes[nextPhoto].ToString("000")+"s.png");
@@ -109,7 +109,7 @@ namespace GolfArcade.Tennis
             float Percentile(float p) => sorted[Mathf.Clamp(Mathf.CeilToInt((sorted.Length-1)*p),0,sorted.Length-1)];
             return new Sample { seconds=seconds,frames=sorted.Length,meanFps=(float)(sorted.Length*1000.0/sum),
                 medianMs=Percentile(.5f),p95Ms=Percentile(.95f),p99Ms=Percentile(.99f),worstMs=sorted[^1],
-                targetFps=Application.targetFrameRate,quality=Quality,qualityReductions=game ? TennisQuality.Reductions : 0,
+                targetFps=Application.targetFrameRate,quality=Quality,qualityReductions=0,
                 phase=game ? game.Flow.ToString() : golf.Current+" hole"+golf.CurrentHole.Number,allocatedBytes=Profiler.GetTotalAllocatedMemoryLong(),managedBytes=GC.GetTotalMemory(false) };
         }
         void Save(string status)

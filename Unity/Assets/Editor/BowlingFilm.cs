@@ -150,6 +150,9 @@ namespace GolfArcade.EditorTools
             game.CpuSkill.Clear(); if (cpu) { game.CpuSkill.Add(-1); game.CpuSkill.Add(.5f); }
             // BOWL_FILM_PLAYERS="A|B|C": who bowls (default two)
             var filmPlayers = Environment.GetEnvironmentVariable("BOWL_FILM_PLAYERS");
+            // BASIC HEROES 11-30: BOWL_FILM_FEMALE="0|1" fixes each bowler's body (else the game picks)
+            var filmFemale = Environment.GetEnvironmentVariable("BOWL_FILM_FEMALE");
+            if (!string.IsNullOrEmpty(filmFemale)) { game.PlayerFemale.Clear(); foreach (var f in filmFemale.Split('|')) game.PlayerFemale.Add(f == "1"); }
             game.NewGame(cpu ? new[] { "Adnan", "Steady Sam" } : !string.IsNullOrEmpty(filmPlayers) ? filmPlayers.Split('|') : new[] { "Adnan", "Sam" });
             // BOWL_FILM_STILLS=1: the venue from four fixed angles first (stills/*.jpg; BOWL_VENUE picks the venue)
             if (Environment.GetEnvironmentVariable("BOWL_FILM_STILLS") == "1")
@@ -297,6 +300,10 @@ namespace GolfArcade.EditorTools
                 csv.Append(string.Join(",", balls++, game.Players[game.Current], th.Grade, F(th.Board), F(th.Speed * 2.237f), F(th.RevRpm), F(th.AxisDeg),
                     F(th.LaunchDeg), F(th.LoftHeight), act.Knocked, BowlingLeave.Numbers(act.StandingAfter), F(act.SettleTime))).Append('\n');
             };
+            // 12-01: BOWL_HOLDCAM=<BowlingGame.HoldCams name> films one hold lean-in look; BOWL_HOLDCAM_CYCLE=1 films them in turn,
+            // one per ball (Off, PushIn, SnapZoom, Shoulder, …)
+            if (Enum.TryParse(Environment.GetEnvironmentVariable("BOWL_HOLDCAM") ?? "", out BowlingGame.HoldCams holdCam)) BowlingGame.HoldCam = holdCam;
+            bool holdCycle = Environment.GetEnvironmentVariable("BOWL_HOLDCAM_CYCLE") == "1";
             bool noFrames = Environment.GetEnvironmentVariable("BOWL_FILM_NOFRAMES") == "1";
             var gripCsv = new StringBuilder("frame,clip,flow,female,rPalmGap,rTouch,rInside,lPalmGap,lTouch,lInside\n");
             var bones = new StringBuilder("frame,player,t,hipsX,hipsY,hipsZ,headX,headY,headZ,rhX,rhY,rhZ,lhX,lhY,lhZ,rfX,rfY,rfZ,lfX,lfY,lfZ,reX,reY,reZ,ballX,ballY,ballZ,flow\n");
@@ -305,6 +312,7 @@ namespace GolfArcade.EditorTools
             float filmLimit = float.TryParse(Environment.GetEnvironmentVariable("BOWL_FILM_SECONDS"), NumberStyles.Float, Inv, out float fl) ? fl : 120;
             while (Time.time - start < filmLimit)   // (game time: 30 fps captures, real time when recording audio)
             {
+                if (holdCycle && game.Flow == BowlingGame.Phase.Setup) BowlingGame.HoldCam = (BowlingGame.HoldCams)(balls % 4);
                 if (!audio && !noFrames) GameCapture.Save(Path.Combine(output, "frames", $"f_{frame:00000}.jpg"), 1280, 720);
                 var heroes = (System.Collections.Generic.List<BowlingHero>)heroesField.GetValue(game);
                 var bowler = heroes.Count > game.Current ? heroes[game.Current] : null;

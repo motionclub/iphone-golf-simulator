@@ -38,6 +38,7 @@ namespace GolfArcade.Bowling
         readonly RectTransform sheet, mini;
         readonly CanvasGroup sheetGroup, miniGroup;
         readonly Text miniFrame;
+        readonly HashSet<int> outRows = new HashSet<int>();
         readonly List<(Image dot, Text name, Text total)> miniRows = new List<(Image, Text, Text)>();
         float sheetLeft, sheetOpen = 1;   // seconds the sheet stays open (counted in frames' time, a load hitch can't eat it)
         bool sheetPinned;
@@ -263,16 +264,27 @@ namespace GolfArcade.Bowling
                 var c = s.Cumulative(f);
                 r.cumulative[f].text = c.HasValue ? c.Value.ToString() : "";
             }
-            r.total.text = s.Total.ToString();
+            r.total.text = outRows.Contains(player) ? "OUT" : s.Total.ToString();
             var card = miniRows[player];
             card.dot.enabled = current; card.total.text = r.total.text;
             if (current) miniFrame.text = s.Complete ? "FINAL" : "FRAME " + Mathf.Min(10, s.Frame + 1);
         }
 
+        /// Elimination bowling (12-04): a bowler who is out has their name greyed and "OUT" for a total, on the sheet and the mini card.
+        public void MarkOut(int player, bool isOut)
+        {
+            if (player < 0 || player >= rows.Count) return;
+            var r = rows[player]; var card = miniRows[player];
+            var grey = new Color(1, 1, 1, .38f);
+            r.name.color = card.name.color = isOut ? grey : BrandColors.White;
+            if (isOut) outRows.Add(player); else outRows.Remove(player);
+            if (isOut) { r.total.text = card.total.text = "OUT"; r.total.color = card.total.color = BrandColors.Error; }
+        }
+
         /// The leader's total is gold, the rest white (brand HUD score plate).
         public void Leader(int player)
         {
-            for (int i = 0; i < rows.Count; i++) rows[i].total.color = miniRows[i].total.color = i == player ? BrandColors.Gold : BrandColors.White;
+            for (int i = 0; i < rows.Count; i++) rows[i].total.color = miniRows[i].total.color = outRows.Contains(i) ? BrandColors.Error : i == player ? BrandColors.Gold : BrandColors.White;
         }
 
         /// A result banner. Big: STRIKE!-class (gold, arc, sparkles). Nice: SPARE! (gold, small arc).

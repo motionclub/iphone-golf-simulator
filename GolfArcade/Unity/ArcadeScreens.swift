@@ -38,12 +38,11 @@ import SceneKit
         case "relock": ("Court direction", "Set again")
         case "timing": ("TV timing check", "Run next match")
         case "swingPrediction": ("Swing prediction", s.swingPrediction ? "On" : "Off")
-        case "fastInput": ("120 Hz swing input", s.fastInput ? "On" : "Off")
         case "howto":
             ("How to connect a TV or Mac", SportsDisplays.displayKind == .mac ? "Mac connected" : SportsDisplays.displayKind == .tv ? "TV connected" : "Open")
         case "tennisCamera": ("Tennis camera", s.tennisCamera == "elevated" ? "Elevated" : "Chase")
-        case "fps": ("Phone frame rate", s.phoneFrameRate == "auto" ? "Auto" : s.phoneFrameRate)
-        case "picture": ("Picture", s.picture == "sharp" ? "Sharp" : "Smooth")
+        case "fps": ("Frame rate", "60 fps")
+        case "quality": ("Quality", GraphicsSettings.title(choice: s.graphicsQuality))
         case "overscan": ("Screen edge margin", s.overscan == 0 ? "None" : "\(Int(s.overscan * 100))%")
         case "sound": ("Sound", s.sound ? "On" : "Off")
         case "haptics": ("Haptics", s.haptics ? "On" : "Off")
@@ -369,6 +368,36 @@ extension Color {
 /// Loading into a match (venue tips, picked 2026-10-25): the venue's key art full screen, a tip card (TENNIS TIP 1/2) with a
 /// headline and one line of how to play, and the bar with what is loading and how far. The TV draws it on its 1280×720 canvas;
 /// the phone stacks the same pieces upright, with Leave match. The bar is LoadingModel.pace (steady, on Core Animation).
+/// ITEM SHOP 12-03 (Adnan: "add to the loading screen into the game and the loading screens in between games that theres a new item shop
+/// and to claim their free items"): a navy card with a gold gift, on the boot screen and every match / return loading screen, while any
+/// free item in the shop is still unclaimed on this phone (ItemShop).
+struct ShopNewsBadge: View {
+    var scale: CGFloat = 1
+    var body: some View {
+        if ItemShop.unclaimedCount > 0 {
+            HStack(spacing: 14 * scale) {
+                Image(systemName: "gift.fill").font(.system(size: 26 * scale, weight: .bold)).foregroundStyle(MSBrand.navyInk)
+                    .frame(width: 54 * scale, height: 54 * scale)
+                    .background(MSBrand.gold, in: RoundedRectangle(cornerRadius: 12 * scale, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12 * scale, style: .continuous).strokeBorder(.white, lineWidth: 2 * scale))
+                VStack(alignment: .leading, spacing: 3 * scale) {
+                    Text("NEW ITEM SHOP").font(MSLoadingFont.display(17 * scale)).tracking(1.5).foregroundStyle(MSBrand.gold)
+                    Text("Claim your free items: Candy Cane gear + cigar").font(MSLoadingFont.body(18 * scale)).foregroundStyle(.white)
+                        .lineLimit(2).minimumScaleFactor(0.7)
+                    Text("Menu › SHOP").font(MSLoadingFont.body(14 * scale)).foregroundStyle(.white.opacity(0.75))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16 * scale).padding(.vertical, 12 * scale)
+            .background(LinearGradient(colors: [Color(hex: "1A3FA0"), MSBrand.navyDeep], startPoint: .top, endPoint: .bottom),
+                        in: RoundedRectangle(cornerRadius: 16 * scale, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16 * scale, style: .continuous).strokeBorder(MSBrand.gold, lineWidth: 3 * scale))
+            .shadow(color: MSBrand.shadowInk.opacity(0.4), radius: 12 * scale, y: 8 * scale)
+            .accessibilityElement(children: .combine).accessibilityIdentifier("loading-shop-news")
+        }
+    }
+}
+
 struct LoadingScreen: View {
     let menu: TennisMenu
     let compact: Bool
@@ -465,6 +494,8 @@ struct LoadingScreen: View {
             .frame(width: 620, height: 270, alignment: .bottomLeading).position(x: 60 + 310, y: 465)
             // (top right: the art keeps that corner clear, and the player under it in view)
             readyList(width: 330).frame(width: 330, height: 330, alignment: .top).position(x: 1280 - 56 - 165, y: 46 + 165)
+            // top left (clear of the title and the ready list): the new item shop
+            ShopNewsBadge().frame(width: 470).mapEntrance(delay: 0.45, from: CGSize(width: -60, height: 0)).position(x: 60 + 235, y: 46 + 50)
             if needsControls { controls.position(x: 640, y: 300) }
             footBar.mapEntrance(from: CGSize(width: 0, height: 110), scale: 1, tilt: 0).frame(width: 1280, height: 104).position(x: 640, y: 720 - 52)
             // the rim of the map's material round the screen
@@ -567,6 +598,7 @@ struct LoadingScreen: View {
                     .overlay(Rectangle().fill(skin.frame).frame(height: 4), alignment: .bottom)
                     VStack(spacing: 18) {
                         readyList(width: min(360, g.size.width - 44))
+                        ShopNewsBadge(scale: 0.82).frame(maxWidth: min(400, g.size.width - 44))
                         Spacer(minLength: 0)
                         VStack(spacing: 10) {
                             HStack {
@@ -645,9 +677,11 @@ struct LoadingScreen: View {
         HStack(spacing: 16) {
             if session.multiplayerMatchID != nil || lobbyLoading {
                 if service.loadingNeedsDecision {
-                    IslandAction(title: "Keep waiting", focused: menu.isFocused("net-wait"), primary: true, compact: true) { menu.tap("net-wait") }
+                    IslandAction(title: "Keep waiting", focused: menu.isFocused("net-wait"), primary: true, compact: true) { menu.online.select("net-wait", menu: menu) }
                 }
-                IslandAction(title: "Leave match", focused: menu.isFocused("net-leave"), compact: true) { menu.tap("net-leave") }
+                // (straight to the action: menu.tap goes through the focus grid, which has none of these once the menu has left its
+                // online screens, as it does for a match started from the Plaza; the tap then did nothing, 11-30)
+                IslandAction(title: "Leave match", focused: menu.isFocused("net-leave"), compact: true) { menu.online.select("net-leave", menu: menu) }
             } else {
                 IslandAction(title: "Leave match", focused: menu.isFocused("loadingBack"), compact: true) { menu.tap("loadingBack") }
                 if loading.isStalled || loading.phase == .failed {

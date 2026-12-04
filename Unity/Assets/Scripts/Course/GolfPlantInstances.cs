@@ -10,10 +10,11 @@ namespace GolfArcade.Course
         sealed class Group {public Material material;public ShadowCastingMode shadows;public bool receive;public int layer;public readonly List<CombineInstance> parts=new();public readonly HashSet<MeshRenderer> source=new();}
         readonly List<Mesh> owned=new();
         public static bool ProofMask;
+        public const string BatchName = "Golf pivot-preserving plant batch";
         public static void Apply(GameObject model)
         {
             if(!GolfLook.UseSurfaceShaders||model.GetComponent<GolfPlantInstances>())return;
-            var owner=model.AddComponent<GolfPlantInstances>();var groups=new Dictionary<string,Group>();
+            var owner=model.AddComponent<GolfPlantInstances>();var groups=new Dictionary<string,Group>();var temp=new List<Mesh>();
             int hole=model.GetComponentInParent<HoleView>()?.Hole.Number??0;
             float cell=hole is 8 or 9?160:80;
             foreach(var r in model.GetComponentsInChildren<MeshRenderer>(true))
@@ -23,7 +24,9 @@ namespace GolfArcade.Course
                 var mats=r.sharedMaterials;bool plants=mats.Length>0;
                 foreach(var m in mats)if(!m||m.shader.name!="GolfArcade/GolfPlants")plants=false;
                 if(!plants)continue;
-                var mesh=Instantiate(mf.sharedMesh);owner.owned.Add(mesh);
+                // a working copy (the plant's pivot goes into UV3) that only feeds the merge below: freed as soon as the batches are
+                // built (12-02 memory: 1,600+ of these, ~30 MB on Cliffside, were kept for the life of the hole)
+                var mesh=Instantiate(mf.sharedMesh);temp.Add(mesh);
                 var pivot=r.transform.position;var uv=new List<Vector3>(mesh.vertexCount);
                 for(int i=0;i<mesh.vertexCount;i++)uv.Add(new Vector3(pivot.x,pivot.z,1));mesh.SetUVs(3,uv);
                 if(mesh.colors.Length!=mesh.vertexCount){var colours=new Color[mesh.vertexCount];for(int i=0;i<colours.Length;i++)colours[i]=Color.white;mesh.colors=colours;}
@@ -39,11 +42,12 @@ namespace GolfArcade.Course
             int count=0,source=0;
             foreach(var g in groups.Values)
             {
-                var mesh=new Mesh{name="Golf pivot-preserving plant batch",indexFormat=IndexFormat.UInt32};mesh.CombineMeshes(g.parts.ToArray(),true,true,false);owner.owned.Add(mesh);
+                var mesh=new Mesh{name=BatchName,indexFormat=IndexFormat.UInt32};mesh.CombineMeshes(g.parts.ToArray(),true,true,false);owner.owned.Add(mesh);
                 var go=new GameObject("GOLF_PLANT_BATCH_"+count++);go.layer=g.layer;go.transform.SetParent(model.transform,false);go.AddComponent<MeshFilter>().sharedMesh=mesh;
                 var r=go.AddComponent<MeshRenderer>();r.sharedMaterial=g.material;r.shadowCastingMode=g.shadows;r.receiveShadows=g.receive;
                 foreach(var old in g.source){if(old.enabled)source++;old.enabled=false;}
             }
+            foreach(var m in temp)Destroy(m);
             Debug.Log($"[GolfPlantInstances] {source} original plant renderers into {count} pivot-preserving visual batches");
         }
         void OnDestroy(){foreach(var mesh in owned)if(mesh)Destroy(mesh);}

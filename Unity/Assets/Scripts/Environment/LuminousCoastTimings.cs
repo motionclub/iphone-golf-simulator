@@ -47,7 +47,7 @@ namespace GolfArcade.EnvironmentArt
                 width=Screen.width,height=Screen.height,target=Application.targetFrameRate,
                 renderScale=pipeline?pipeline.renderScale:1,msaa=pipeline?pipeline.msaaSampleCount:QualitySettings.antiAliasing,
                 shadowResolution=pipeline?pipeline.mainLightShadowmapResolution:0,shadowCascades=pipeline?pipeline.shadowCascadeCount:0,
-                qualityReductions=GolfArcade.Tennis.TennisQuality.Reductions,scene=SceneManager.GetActiveScene().name});
+                qualityReductions=0,scene=SceneManager.GetActiveScene().name});
             // Persist after the active 120-second benchmark window, avoiding
             // large JSON serialization/write spikes inside that window.
         }

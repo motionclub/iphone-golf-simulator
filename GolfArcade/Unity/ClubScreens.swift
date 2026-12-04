@@ -138,43 +138,168 @@ struct IslandTrainingScreen: View {
     }
 }
 
+/// Settings › Guide: one card of a topic at a time. 12-03 (Adnan: the cards must "fit the screen properly" and "look like it
+/// belongs"): built like the permission and lesson cards (gold-ringed icon, italic title, one navy panel of numbered steps, brand
+/// pills), the steps shrink to fit the screen before they ever scroll, and the buttons are only Previous and Next (Done on the last
+/// card). The phone's own top bar carries Back; on the TV, Back sits at the left of the same row the remote moves along.
 struct IslandGuideScreen: View {
     let menu: TennisMenu
     let compact: Bool
     let golf: Bool
     var body: some View {
+        // 12-04: How to Play Golf is the full-screen lesson set Adnan approved (GolfGuideLessons.swift).
+        if !golf && menu.guideDeck == .golf { GolfGuideScreen(menu: menu, compact: compact) } else { deck }
+    }
+
+    @ViewBuilder private var deck: some View {
         let cards = golf ? GolfLesson.cards : menu.guideDeck.cards
         let index = min(golf ? menu.lessonCard : menu.howToPage, cards.count - 1)
-        let card = cards[index]
+        let card = cards[index], last = index == cards.count - 1
+        // (the last card's primary is Done, i.e. back; the golf lesson's is Practice)
+        let primaryID = golf ? "nextCard" : last ? "back" : "nextPage"
+        let primaryTitle = golf && last ? "Practice" : last ? "Done" : "Next"
         IslandShell(title: golf ? "Golf Lesson" : menu.guideDeck.title, compact: compact) {
-            VStack(alignment: .leading, spacing: 24) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        Text("\(index + 1) / \(cards.count)").font(IslandUI.font(17)).foregroundStyle(IslandUI.muted)
-                        HStack(spacing: 14) {
-                            Image(systemName: card.icon).font(.system(size: compact ? 24 : 30, weight: .bold)).foregroundStyle(IslandUI.navy)
-                                .frame(width: compact ? 46 : 56, height: compact ? 46 : 56).background(IslandUI.lime, in: Circle()).accessibilityHidden(true)
-                            Text(card.title).font(IslandUI.font(compact ? 27 : 34, bold: true)).fixedSize(horizontal: false, vertical: true)
-                        }
-                        ForEach(Array(card.steps.enumerated()), id: \.offset) { i, text in
-                            HStack(alignment: .top, spacing: 16) {
-                                Text("\(i + 1)").font(IslandUI.font(20, bold: true)).foregroundStyle(IslandUI.navy).frame(width: 34, height: 34).background(IslandUI.lime, in: Circle())
-                                Text(text).font(IslandUI.font(compact ? 18 : 23)).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }.foregroundStyle(IslandUI.ink).padding(28).frame(maxWidth: compact ? .infinity : 800, alignment: .leading)
-                        .background(IslandUI.card.opacity(0.92), in: RoundedRectangle(cornerRadius: 20))
-                }
-                HStack {
-                    IslandAction(title: "Back", focused: menu.isFocused("back"), compact: compact) { menu.tap("back") }
-                    if index > 0 { IslandAction(title: "Previous", focused: menu.isFocused("prev"), compact: compact) { menu.tap("prev") } }
-                    let id = golf ? "nextCard" : "nextPage"
-                    if index < cards.count - 1 || golf {
-                        IslandAction(title: golf && index == cards.count - 1 ? "Practice" : "Next", focused: menu.isFocused(id), primary: true, compact: compact) { menu.tap(id) }
+            if compact {
+                VStack(spacing: 16) {
+                    GuideProgress(count: cards.count, index: index)
+                    ViewThatFits(in: .vertical) {
+                        phoneCard(card, index: index, count: cards.count, scale: 1)
+                        phoneCard(card, index: index, count: cards.count, scale: 0.9)
+                        phoneCard(card, index: index, count: cards.count, scale: 0.8)
+                        phoneCard(card, index: index, count: cards.count, scale: 0.72)
+                        // (a small phone with the longest cards: it scrolls, and the fade says there is more)
+                        ScrollView { phoneCard(card, index: index, count: cards.count, scale: 0.72).padding(.bottom, 28) }.scrollIndicators(.hidden)
+                            .mask(GuideFade())
                     }
-                }.frame(maxWidth: 780)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    HStack(spacing: 12) {
+                        GuideButton(title: "Previous", focused: menu.isFocused("prev"), identifier: "guide-prev") { menu.tap("prev") }
+                            .opacity(index == 0 ? 0.35 : 1).disabled(index == 0)
+                        GuideButton(title: primaryTitle, kind: .primary, focused: menu.isFocused(primaryID), identifier: "guide-next") { menu.tap(primaryID) }
+                    }
+                }
+            } else {
+                HStack(alignment: .top, spacing: 48) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        GuideIcon(symbol: card.icon, diameter: 108)
+                        Text("\(index + 1) OF \(cards.count)").font(MotionBrand.font(.extraBold, 18)).tracking(1.6).foregroundStyle(MotionBrand.gold)
+                        Text(card.title).font(MotionBrand.font(.extraBoldItalic, 50)).foregroundStyle(.white)
+                            .lineLimit(3).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
+                            .shadow(color: MotionBrand.textShadow.opacity(0.5), radius: 0, y: 3)
+                        GuideProgress(count: cards.count, index: index).frame(width: 320)
+                    }.frame(width: 360, alignment: .leading)
+                    VStack(spacing: 24) {
+                        ViewThatFits(in: .vertical) {
+                            GuideSteps(steps: card.steps, size: 25)
+                            GuideSteps(steps: card.steps, size: 22)
+                            GuideSteps(steps: card.steps, size: 19)
+                            GuideSteps(steps: card.steps, size: 17)
+                            ScrollView { GuideSteps(steps: card.steps, size: 17).padding(.bottom, 28) }.scrollIndicators(.hidden).mask(GuideFade())
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        HStack(spacing: 18) {
+                            if !golf && !last {
+                                GuideButton(title: "Back", kind: .ghost, focused: menu.isFocused("back"), identifier: "guide-back") { menu.tap("back") }
+                            }
+                            Spacer(minLength: 0)
+                            GuideButton(title: "Previous", focused: menu.isFocused("prev"), identifier: "guide-prev") { menu.tap("prev") }
+                                .frame(width: 250).opacity(index == 0 ? 0.35 : 1).disabled(index == 0)
+                            GuideButton(title: primaryTitle, kind: .primary, focused: menu.isFocused(primaryID), identifier: "guide-next") { menu.tap(primaryID) }
+                                .frame(width: 270)
+                        }
+                    }
+                }
             }
         }
+        .accessibilityIdentifier("guide-card-\(card.id)")
+    }
+
+    private func phoneCard(_ card: HowToCard, index: Int, count: Int, scale s: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 16 * s) {
+            HStack(alignment: .center, spacing: 14) {
+                GuideIcon(symbol: card.icon, diameter: 60 * s)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(index + 1) OF \(count)").font(MotionBrand.font(.extraBold, 13)).tracking(1.3).foregroundStyle(MotionBrand.gold)
+                    Text(card.title).font(MotionBrand.font(.extraBoldItalic, 28 * s)).foregroundStyle(.white)
+                        .lineLimit(2).minimumScaleFactor(0.75).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            GuideSteps(steps: card.steps, size: 17 * s)
+        }
+    }
+}
+
+/// The bottom of a scrolling card fades out, so more below is plain to see.
+private struct GuideFade: View {
+    var body: some View {
+        LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.88), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// The topic's cards as a row of segments, filled up to the one shown.
+private struct GuideProgress: View {
+    let count: Int
+    let index: Int
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<count, id: \.self) { i in
+                Capsule().fill(i <= index ? MotionBrand.gold : .white.opacity(0.22)).frame(height: 6)
+            }
+        }.accessibilityElement().accessibilityLabel("Card \(index + 1) of \(count)")
+    }
+}
+
+/// The card's symbol in the gold ring the permission and lesson cards use.
+private struct GuideIcon: View {
+    let symbol: String
+    let diameter: CGFloat
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: diameter * 0.44, weight: .bold)).foregroundStyle(MotionBrand.gold)
+            .frame(width: diameter, height: diameter)
+            .background(MotionBrand.navyInk.opacity(0.55), in: Circle())
+            .overlay(Circle().strokeBorder(MotionBrand.gold, lineWidth: 2.5))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The numbered steps in one navy panel, as on the permission card; `size` is the step text's point size.
+private struct GuideSteps: View {
+    let steps: [String]
+    let size: CGFloat
+    var body: some View {
+        VStack(alignment: .leading, spacing: size * 0.8) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, line in
+                HStack(alignment: .top, spacing: 12) {
+                    Text("\(i + 1)").font(MotionBrand.font(.extraBold, size * 0.85)).foregroundStyle(MotionBrand.navyInk)
+                        .frame(width: size * 1.6, height: size * 1.6).background(MotionBrand.gold, in: Circle())
+                    Text(line).font(MotionBrand.font(.medium, size)).foregroundStyle(.white)
+                        .lineSpacing(size * 0.12).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, size * 0.18)
+                }
+            }
+        }
+        .padding(size * 0.95).frame(maxWidth: .infinity, alignment: .leading)
+        .background(MotionBrand.navyInk.opacity(0.55), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 1.5))
+    }
+}
+
+/// A brand pill (MotionButtonStyle) that also shows the TV remote's focus.
+private struct GuideButton: View {
+    let title: String
+    var kind: MotionButtonStyle.Kind = .secondary
+    var focused = false
+    var identifier = ""
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        Button(action: action) { Text(title).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, kind == .ghost ? 6 : 16) }
+            .buttonStyle(MotionButtonStyle(kind: kind))
+            .overlay(Capsule().strokeBorder(MotionBrand.glow, lineWidth: 4).padding(-6).opacity(focused ? 1 : 0))
+            .scaleEffect(focused && !reduceMotion ? 1.04 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: focused)
+            .accessibilityLabel(title).accessibilityIdentifier(identifier)
+            .accessibilityAddTraits(focused ? .isSelected : [])
     }
 }
 
@@ -322,122 +447,75 @@ struct IslandStoryScreen: View {
     }
 }
 
+/// The pause screen on the TV (and, unreachable in practice, the phone's own menu with no TV). 11-30: the TV only says what is going on
+/// (its buttons could never be pressed during a match, and named things differently from the phone's menu); the phone in the player's
+/// hand has Resume and Leave match.
 struct IslandPauseScreen: View {
     var compact: Bool
     var dismiss: () -> Void = {}
-    @State private var options = false
-    private enum Leaving { case game, party }
-    @State private var leaving: Leaving?
-    @State private var partySettings = false
+    @State private var confirmingLeave = false
     private var session: SportsSession { .shared }
-    private var hub: HubSession { .shared }
-    private var online: Bool { session.multiplayerMatchID != nil }
+    private var service: MultiplayerService { HubSession.shared.partyService }
+    /// Who has it paused, as the TV says it: this phone's player, or a friend's name in a match.
+    private var line: String {
+        let others = service.pausedByOthers
+        if session.multiplayerMatchID != nil, !others.isEmpty, !session.paused { return "Paused by \(ListFormatter.localizedString(byJoining: others))" }
+        return session.multiplayerMatchID != nil ? "Paused by \(MapSkin.playerName(session))" : "Game paused"
+    }
     var body: some View {
         IslandShell(title: "Paused", compact: compact) {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 12) {
-                    IslandAction(title: "Resume game", primary: true, compact: compact) { session.readyToPlay(); dismiss() }
-                    IslandAction(title: "Settings", compact: compact) { options.toggle() }
-                    IslandAction(title: PartyChat.enabled ? "Voice, chat & recording" : "Sound & diagnostics", compact: compact) { partySettings = true }
-                    if options {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Toggle("Sound", isOn: Binding(get:{session.sound},set:{session.sound=$0}))
-                                if session.sport == "tennis" {
-                                    Divider()
-                                    Text("Recording").font(.headline)
-                                    PointRecordingSettings(session: session)
-                                    Divider()
-                                }
-                                Button("Point at the TV again") { session.menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true; session.beginAxisCapture(); dismiss() }
-                                if session.sport == "tennis" {
-                                    Button("Recenter racket") { session.recalibrateAiming(); dismiss() }
-                                        .disabled(!session.motion.axisLocked || session.checkingTiming || session.measuringDelay)
-                                }
-                                Button("Flip left / right") { session.flipSteering() }
-
-                            }.font(IslandUI.font(18)).islandMenuPanel()
-                        }
+            if compact {
+                PauseMenuActions(session: SportsSession.shared, dismiss: dismiss, confirmingLeave: $confirmingLeave)
+            } else {
+                VStack(alignment: .leading, spacing: 22) {
+                    Text(line).font(MotionBrand.font(.extraBoldItalic, 56)).foregroundStyle(IslandUI.ink).lineLimit(2).minimumScaleFactor(0.6)
+                    HStack(spacing: 18) {
+                        Image(systemName: "iphone").font(.system(size: 44, weight: .bold)).foregroundStyle(IslandUI.lime)
+                        Text(session.multiplayerMatchID != nil ? "Anyone can resume from their phone: Resume, or Leave match."
+                                                               : "On your phone: Resume, or Leave match.")
+                            .font(IslandUI.font(30, bold: true)).foregroundStyle(IslandUI.ink).fixedSize(horizontal: false, vertical: true)
                     }
-                    if let leaving {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(leaving == .party ? "Leave the party?" : online ? "Leave this game?" : "Leave this match?").font(IslandUI.font(20, bold: true))
-                            Text(leaving == .party ? hub.leavePartyLine : online ? hub.leaveGameLine : "Your score in this match will be lost.")
-                                .font(IslandUI.font(15)).foregroundStyle(IslandUI.muted)
-                            HStack(spacing: 10) {
-                                IslandAction(title: "Keep playing", primary: true, compact: compact) { self.leaving = nil }
-                                IslandAction(title: leaving == .party ? "Leave party" : online ? "Leave game" : "Leave", compact: compact) {
-                                    // Online: Leave game keeps the party (only the game is left); Leave party leaves both. finishMatch(.menu)
-                                    // only ends this phone's session: the opponent's match froze behind a phone that was gone.
-                                    if leaving == .party { hub.leaveParty() }
-                                    else if online { hub.leaveOnlineMatch() }
-                                    else { TennisMenu.shared.finishMatch(.menu) }
-                                    self.leaving = nil; dismiss()
-                                }
-                            }
-                        }.islandMenuPanel()
-                    } else if online {
-                        IslandAction(title: "Leave game", compact: compact) { leaving = .game }
-                        if hub.inParty { IslandAction(title: "Leave party", compact: compact) { leaving = .party } }
-                    } else {
-                        IslandAction(title: "Main Menu", compact: compact) { leaving = .game }
-                    }
+                    .padding(28).frame(maxWidth: 900, alignment: .leading)
+                    .background(IslandUI.card.opacity(0.94), in: RoundedRectangle(cornerRadius: 26))
+                    Spacer(minLength: 0)
                 }
-                .islandMenuPanel(padding: compact ? 14 : 20)
-                Spacer(minLength: 0)
-                if !compact { Text("Use your phone to continue.").font(IslandUI.font(17)) }
-            }.foregroundStyle(IslandUI.ink).frame(maxWidth: compact ? .infinity : 485, alignment: .leading)
+                .accessibilityIdentifier("tv-pause-screen")
+            }
         }
-        .sheet(isPresented: $partySettings) { PartySettingsView(dismiss: { partySettings = false }).presentationDetents([.large]) }
     }
 }
 
 /// The one pause menu on the phone, every sport (2026-11-16, Adnan: "make a standard pause menu … match all of them to be similar to
 /// golf"): resume, sound and haptics (and tennis's own setup checks), voice, chat and
 /// recording; feedback; leave the game or the party, each asked once.
-/// 11-28: a Local Play golf or bowling game someone else paused: who, over the controller, until they are back.
-struct PartyHoldBanner: View {
-    var session: SportsSession
-    var body: some View {
-        if !session.partyHoldText.isEmpty && !session.menuPauseVisible {
-            Label(session.partyHoldText, systemImage: "pause.circle.fill")
-                .font(.headline).foregroundStyle(.white)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(.black.opacity(0.72), in: Capsule())
-                .padding(.top, 12)
-                .accessibilityIdentifier("party-hold")
-                .allowsHitTesting(false)
-        }
-    }
-}
-
+/// 11-28 PartyHoldBanner ("X paused the game", not tappable) became MatchPausedByOverlay (MatchPause.swift, 11-30): the same news on
+/// every sport, with Resume for everyone and Leave match.
 struct GamePauseMenu: View {
     @Bindable var session: SportsSession
     /// Closes an options sheet opened while already paused (tennis's gear); Resume also ends the pause.
     var dismiss: () -> Void = {}
-    private enum Leaving { case game, party }
-    @State private var leaving: Leaving?
+    var service: MultiplayerService = HubSession.shared.partyService
+    @State var confirmingLeave = false
+    @State private var leavingParty = false
     private var hub: HubSession { .shared }
-    private var online: Bool { session.multiplayerMatchID != nil }
     private var canResume: Bool { session.displayConnected || session.multiplayerControllerOnly || session.phonePlay || session.castScreen }
     var body: some View {
         IslandShell(title: "Paused", compact: true) {
             Form {
+                // 11-30: RESUME and LEAVE MATCH first, big, the same on every phone (MatchPause.swift); settings below
                 Section {
-                    IslandAction(title: "Resume game", primary: true, compact: true, identifier: "pause-resume") {
-                        session.readyToPlay(); dismiss()
-                    }.disabled(!canResume).opacity(canResume ? 1 : 0.55)
-                    if !canResume {
+                    PauseMenuActions(session: session, canResume: canResume, dismiss: dismiss, confirmingLeave: $confirmingLeave, service: service)
+                    if !canResume && !confirmingLeave {
                         // the TV went away: the sheet, and the game resumes on its own once the TV is back
-                        Button("Connect TV") {
+                        PauseBigButton(title: "Connect TV", icon: "tv", style: .quiet, identifier: "pause-connect-tv") {
                             session.menuPauseVisible = false; dismiss()
                             TVConnect.shared.present(title: "Reconnect your TV", sport: Sport(rawValue: session.sport),
                                                      onConnected: { session.readyToPlay() }, onCancel: { session.menuPauseVisible = true })
-                        }.accessibilityIdentifier("pause-connect-tv")
+                        }
                     }
                 }
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                 Section {
                     Toggle("Sound", isOn: $session.sound)
                         .onChange(of: session.sound) { _, enabled in session.command("sound", value: enabled ? 1 : 0) }
@@ -466,8 +544,8 @@ struct GamePauseMenu: View {
                 }.listRowBackground(IslandUI.paper) }
                 Section {
                     Button("Send feedback") { BetaFeedback.open() }
-                    Button("Leave game", role: .destructive) { leaving = .game }.accessibilityIdentifier("controller-exit")
-                    if hub.inParty { Button("Leave party", role: .destructive) { leaving = .party }.accessibilityIdentifier("controller-leave-party") }
+                    // leaving the party is a bigger step than leaving the match: down here, asked once
+                    if hub.inParty { Button("Leave party", role: .destructive) { leavingParty = true }.accessibilityIdentifier("controller-leave-party") }
                 }
                 .listRowBackground(IslandUI.paper)
             }
@@ -475,20 +553,14 @@ struct GamePauseMenu: View {
             .contentMargins(.horizontal, 0, for: .scrollContent)
             .contentMargins(.top, 0, for: .scrollContent)
             .font(IslandUI.font(17))
-            .confirmationDialog(leaving == .party ? "Leave the party?" : "Leave this game?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), titleVisibility: .visible) {
-                if leaving == .party { Button("Leave party", role: .destructive) { leaving = nil; dismiss(); hub.leaveParty() } }
-                else { Button("Leave game", role: .destructive) { leaving = nil; dismiss(); leaveGame() } }
-                Button("Keep playing", role: .cancel) { leaving = nil }
-            } message: { Text(leaving == .party ? hub.leavePartyLine : online ? hub.leaveGameLine : "Your score in this game will be lost.") }
+            .confirmationDialog("Leave the party?", isPresented: $leavingParty, titleVisibility: .visible) {
+                Button("Leave party", role: .destructive) { leavingParty = false; dismiss(); session.menuPauseVisible = false; hub.leaveParty() }
+                Button("Keep playing", role: .cancel) { leavingParty = false }
+            } message: { Text(hub.leavePartyLine) }
         }
         .interactiveDismissDisabled().presentationDetents([.large])
         .presentationBackground(IslandUI.dark).tint(IslandUI.lime)
         .environment(\.colorScheme, .dark).foregroundStyle(IslandUI.ink)
         .accessibilityIdentifier("game-pause-menu")
-    }
-    /// Each sport leaves its game the way it always has (tennis's match ends through the menu; online, only the game is left).
-    private func leaveGame() {
-        if session.sport == "tennis" { if online { hub.leaveOnlineMatch() } else { TennisMenu.shared.finishMatch(.menu) } }
-        else { session.exitGame() }
     }
 }

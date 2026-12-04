@@ -28,12 +28,19 @@ struct PartySettingsSections: View {
     @State private var showSetup = false
 
     var body: some View {
+        // Invite friends from inside a game too (12-01): Game Center's own invite screen, sign-in first; whoever joins comes into the
+        // game being played (a party's) or the party when it ends (a solo game).
+        Section {
+            Button { ClubHub.shared.inviteFriends() } label: { Label("Invite friends", systemImage: "paperplane.fill") }
+                .accessibilityIdentifier("settings-invite-friends")
+        } header: { Text("Friends") }
         GameAudioSettingsSection()
         if PartyChat.enabled {
             voiceSection
             chatSection
             safetySection
         }
+        NotificationSettingsSection()
         diagnosticsSection
     }
 

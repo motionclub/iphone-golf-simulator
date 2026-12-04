@@ -17,7 +17,11 @@ namespace GolfArcade.Game
         {
             var camera = Camera.main;
             if (!camera) return null;
-            var rt = RenderTexture.GetTemporary(width, height, 24);
+            // FILM_SS=2 renders at 2x and box-downsamples, FILM_MSAA=4|8 multisamples (film capture only; default 1/1 = the old behaviour)
+            int ss = Mathf.Clamp(int.TryParse(System.Environment.GetEnvironmentVariable("FILM_SS"), out var s0) ? s0 : 1, 1, 3);
+            int msaa = int.TryParse(System.Environment.GetEnvironmentVariable("FILM_MSAA"), out var m0) ? Mathf.Clamp(Mathf.ClosestPowerOfTwo(m0), 1, 8) : 1;
+            int outW = width, outH = height; width *= ss; height *= ss;
+            var rt = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default, msaa);
             Graphics.SetRenderTarget(rt); GL.Clear(true, true, Color.black); Graphics.SetRenderTarget(null);
             // The phone's picture: every camera that draws to the phone (display 0), in its own
             // rect, in depth order — the course view may keep to the top of the screen.
@@ -64,12 +68,22 @@ namespace GolfArcade.Game
                 foreach (var scorebook in scorebooks) scorebook.Apply();
             }
 
-            var tex = new Texture2D(width, height, TextureFormat.RGB24, false);
+            var src = rt;
+            while (ss > 1 && src.width > outW)   // halve until the output size (bilinear 2:1 = box filter)
+            {
+                int w2 = Mathf.Max(outW, src.width / 2), h2 = Mathf.Max(outH, src.height / 2);
+                var half = RenderTexture.GetTemporary(w2, h2, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default);
+                half.filterMode = FilterMode.Bilinear; Graphics.Blit(src, half);
+                if (src != rt) RenderTexture.ReleaseTemporary(src);
+                src = half;
+            }
+            var tex = new Texture2D(outW, outH, TextureFormat.RGB24, false);
             var active = RenderTexture.active;
-            RenderTexture.active = rt;
-            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+            RenderTexture.active = src;
+            tex.ReadPixels(new Rect(0, 0, outW, outH), 0, 0);
             tex.Apply();
             RenderTexture.active = active;
+            if (src != rt) RenderTexture.ReleaseTemporary(src);
             RenderTexture.ReleaseTemporary(rt);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
             // a .jpg is for the frames of a video (a PNG a frame is gigabytes a minute)

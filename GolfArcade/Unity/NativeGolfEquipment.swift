@@ -24,9 +24,10 @@ import simd
     static func asset(_ id: String) -> Asset? {
         let families = ["Driver", "Iron", "Wedge", "Putter"]
         var keys = families
-        for style in ["hockey", "slugger", "balloon", "candy"] {
+        for style in ["hockey", "slugger", "balloon", "candy", "candycane"] {
             for family in families { keys.append(style + "_" + family) }
         }
+        keys.append("candycane_Racket")   // racket.candycane in Racket_Classic's own frame (X across, Y shaft, Z face; grip centre at 0)
         let key = keys.first { $0.caseInsensitiveCompare(id) == .orderedSame }
         guard let key else { return nil }
         if let a = assets[key] { return a }
@@ -79,7 +80,7 @@ import simd
 /// Original equipment is shared with Unity's bound FBXs, with the same grip-local geometry.
 @MainActor enum PartyCosmeticPreview {
     static func clubAsset(_ id: String) -> String {
-        let style = ["party.hockey", "party.slugger", "party.balloon", "party.candy"].contains(id) ? String(id.dropFirst(6)) : nil
+        let style = ["party.hockey", "party.slugger", "party.balloon", "party.candy", "party.candycane"].contains(id) ? String(id.dropFirst(6)) : nil
         return style.map { $0 + "_Iron" } ?? "Iron"
     }
     static func extraColours(_ id: String) -> (String, String)? {
@@ -90,9 +91,12 @@ import simd
         default: return nil
         }
     }
-    static func ballMaterial(_ id: String) -> SCNMaterial {
+    static func ballMaterial(_ id: String, sport: Sport = .golf) -> SCNMaterial {
         let m = SCNMaterial(); m.lightingModel = .physicallyBased; m.roughness.contents = 0.3
-        if ["ball.orbit", "ball.melon", "ball.checker", "ball.sunset"].contains(id),
+        if sport == .bowling, id == LockerCatalog.standardID {   // the club ball's teal
+            m.diffuse.contents = CGColor(red: 0.30, green: 0.41, blue: 0.40, alpha: 1); m.roughness.contents = 0.15; return m
+        }
+        if ["ball.orbit", "ball.melon", "ball.checker", "ball.sunset", "bowl.candycane"].contains(id),
            let u = NativeGolfEquipment.locate(id.replacingOccurrences(of: ".", with: "_"), "png") {
             m.diffuse.contents = u
         } else { m.diffuse.contents = CGColor(gray: 0.97, alpha: 1) }
@@ -115,8 +119,15 @@ import simd
         node.eulerAngles.z = -.pi / 7
         return snapshot(node, target: SIMD3(-0.16, -0.43, 0), span: 0.65)
     }
-    static func ballThumbnail(_ id: String) -> UIImage? {
-        let n = SCNNode(geometry: SCNSphere(radius: 0.28)); n.geometry?.materials = [ballMaterial(id)]
+    static func ballThumbnail(_ id: String, sport: Sport = .golf) -> UIImage? {
+        let n = SCNNode(geometry: SCNSphere(radius: 0.28)); n.geometry?.materials = [ballMaterial(id, sport: sport)]
         return snapshot(n, target: .zero, span: 0.38)
+    }
+    /// The racket skins' own mesh (Racket_Classic frame), or nil for the classic racket (its tile is the hero holding it).
+    static func racketAsset(_ id: String) -> String? { id == "racket.candycane" ? "candycane_Racket" : nil }
+    static func racketThumbnail(_ id: String) -> UIImage? {
+        guard let name = racketAsset(id), let node = NativeGolfEquipment.make(name) else { return nil }
+        node.eulerAngles.z = -.pi / 6
+        return snapshot(node, target: SIMD3(0.06, 0.22, 0), span: 0.78)
     }
 }

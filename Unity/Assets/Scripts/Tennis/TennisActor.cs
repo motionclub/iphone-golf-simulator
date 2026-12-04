@@ -652,11 +652,16 @@ namespace GolfArcade.Tennis
 
         public void Swing(float power, bool useBackhand, Stroke kind) => Swing(power, useBackhand, kind, false);
 
+        /// Counts strokes started: a stroke called off and another started in the same step (a versus rival's stroke taking over the
+        /// one started for them, TennisGame.Versus) is a new swing to the hero's clip choice even though Swinging never went false.
+        public int SwingSerial { get; private set; }
+
         /// Start a stroke. `provisional` swings begin on the phone's first sign of a stroke and
         /// are either confirmed (`Confirm`) or written off (`CancelSwing`) a few samples later.
         public void Swing(float power, bool useBackhand, Stroke kind, bool provisional)
         {
             if (Swinging) return;
+            SwingSerial++;
             SwingAge = 0; Power = Mathf.Clamp01(power); backhand = useBackhand; cancelled = false; recoveringStroke = false;
             Kind = kind; serving = kind == Stroke.Serve; Overhead = kind == Stroke.Smash || kind == Stroke.Serve;
             Provisional = provisional;

@@ -147,6 +147,8 @@ struct TennisRacketController: View {
         .sheet(isPresented: Binding(get: { showOptions || (session.menuPauseVisible && session.active) }, set: { if !$0 { showOptions = false } })) {
             GamePauseMenu(session: session) { showOptions = false }
         }
+        // (resumed from another phone, Resume for everyone: the options sheet goes with the pause)
+        .onChange(of: session.paused) { _, paused in if !paused { showOptions = false } }
     }
 
     /// The player's name on the map's plate (usernames only: no YOU, no score on the phone; the TV has it) and pause. Pause needs a
@@ -154,11 +156,17 @@ struct TennisRacketController: View {
     private var topBar: some View {
         MapControllerHeader(skin: skin, name: MapSkin.playerName(session), plateHeight: 104) {
             MapPauseFace(skin: skin, size: 48, symbol: session.paused ? "slider.horizontal.3" : "pause.fill")
-                .onTapGesture { if session.paused { showOptions = true } else { withAnimation { holdHint = true } } }
+                // (11-30: a hold only while a ball is in play, where a swing could land on it; between points one tap pauses)
+                .onTapGesture {
+                    if session.paused { showOptions = true }
+                    else if ["rally", "serve", "toss", "receive"].contains(session.tennisPhase) { withAnimation { holdHint = true } }
+                    else { session.pause(); showOptions = true }
+                }
                 .onLongPressGesture(minimumDuration: 0.5) { if !session.paused { session.pause() }; showOptions = true }
                 .accessibilityLabel(session.paused ? "Options" : "Pause. Hold to pause.")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(named: "Pause") { if !session.paused { session.pause() }; showOptions = true }
+                .accessibilityIdentifier("tennis-pause")
         }
         .overlay(alignment: .leading) {
             if !session.trackingWarning.isEmpty {
@@ -1125,26 +1133,38 @@ struct PointHoldButton: View {
 /// Phone casting (PLAN_PhoneCasting_GolfBowling.md): over the screen phone's game. The game fills the screen sideways under it, like a
 /// TV, so this is see-through and offers only Leave (the players play from their own phones; touch gameplay stays removed).
 struct CastScreenOverlay: View {
-    let session: SportsSession
-    @State private var leaving = false
+    @Bindable var session: SportsSession
     var body: some View {
+        // 11-30: the screen phone pauses like every phone (the same button, the same menu: Resume, and Leave match, which ends the
+        // game for everyone and says so). Before it had only an X that ended the game, and a pause from leaving the app had no menu
+        // to resume from.
         Color.clear.ignoresSafeArea()
             .overlay(alignment: .topTrailing) {
-                Button { leaving = true } label: {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 40, height: 40).background(.black.opacity(0.35), in: Circle())
+                Button { session.pause() } label: {
+                    Image(systemName: "pause.fill").font(.system(size: 20, weight: .black)).foregroundStyle(.white)
+                        .frame(width: 52, height: 52).background(.black.opacity(0.45), in: Circle())
+                        .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 2.5))
                 }
-                .buttonStyle(.plain).padding(12).accessibilityLabel("Leave game").accessibilityIdentifier("cast-screen-leave")
+                .buttonStyle(.plain).contentShape(Circle()).padding(12).accessibilityLabel("Pause").accessibilityIdentifier("cast-screen-pause")
             }
-            .confirmationDialog("End the game for everyone?", isPresented: $leaving, titleVisibility: .visible) {
-                Button("End game", role: .destructive) { session.exitGame() }
-                Button("Keep playing", role: .cancel) {}
-            } message: { Text("This phone is the screen: the game stops on every player's phone too.") }
+            .sheet(isPresented: $session.menuPauseVisible) { GamePauseMenu(session: session) }
             .accessibilityIdentifier("cast-screen")
     }
 }
 
 /// Phone casting, on a player's phone: the screen phone is away. The game waits for it (up to the away limit) and goes on when it is back.
+/// 11-30: a Nearby guest's link to the host broke mid-match and is being dialled again: the game waits, and says so (it used to
+/// end on the spot, or sit silent).
+struct NearbyReconnectingBanner: View {
+    let host: String
+    var body: some View {
+        MapStatusCard(skin: .current, title: "Reconnecting to \(host)…",
+                      detail: "Keep the phones close together. Your place in the game is kept.") {
+            ProgressView().controlSize(.small)
+        }
+        .accessibilityIdentifier("nearby-reconnecting")
+    }
+}
 struct CastScreenAwayBanner: View {
     var body: some View {
         MapStatusCard(skin: .current, title: "Waiting for the screen phone",

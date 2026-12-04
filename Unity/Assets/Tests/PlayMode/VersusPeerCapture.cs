@@ -26,7 +26,7 @@ namespace GolfArcade.PlayTests
     /// syncs: what a real link loses only when it breaks or the bridge overflows); MP_CUT_AT / MP_CUT_FOR cut the link both ways for a
     /// while, as a dropped connection does, with the phone's silence watch (MultiplayerService) played here: this phone's game is told
     /// the other is away after MP_SILENCE (1.5 s) and back after a few packets. The gate is vcheck.py: both matches finish, same score.
-    public class VersusPeerCapture
+    public partial class VersusPeerCapture
     {
         static string Env(string key, string fallback) { var v = Environment.GetEnvironmentVariable(key); return string.IsNullOrEmpty(v) ? fallback : v; }
         static double Now => Time.realtimeSinceStartupAsDouble;
@@ -34,12 +34,17 @@ namespace GolfArcade.PlayTests
 
         sealed class Link : IDisposable
         {
-            readonly UdpClient udp; readonly IPEndPoint peer;
-            readonly List<(double due, string text)> inbox = new(); readonly System.Random rng = new(17);
+            readonly UdpClient udp; readonly IPEndPoint[] peers;
+            /// When each sender (packet `sender`) was last heard (four-phone doubles: a silence watch per phone).
+            public readonly Dictionary<string, double> HeardFrom = new();
+            readonly List<(double due, string text)> inbox = new(); readonly System.Random rng;
             public double Latency, Jitter, PoseLoss, ReliableLoss, CutUntil = -1, LastHeard = Now; public int Sent, Received, Dropped, ReliableDropped, CutDropped;
             static bool IsPose(string text) => text.Contains("\"payload\":\"P|") || text.Contains("\\\"k\\\":\\\"pose\\\"");
-            public Link(int self, int other) { udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, self)); peer = new IPEndPoint(IPAddress.Loopback, other); }
-            public void Send(string text) { if (Now < CutUntil && text.StartsWith("{")) { CutDropped++; return; } var b = Encoding.UTF8.GetBytes(text); try { udp.Send(b, b.Length, peer); Sent++; } catch { } }
+            public Link(int self, int other) : this(self, new[] { other }) { }
+            /// (12-03: every other phone of the match, each on its own port)
+            public Link(int self, IEnumerable<int> others, int seed = 17) { udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, self)); peers = others.Select(o => new IPEndPoint(IPAddress.Loopback, o)).ToArray(); rng = new System.Random(seed); }
+            public void Send(string text) { if (Now < CutUntil && text.StartsWith("{")) { CutDropped++; return; } var b = Encoding.UTF8.GetBytes(text); foreach (var peer in peers) try { udp.Send(b, b.Length, peer); Sent++; } catch { } }
+            static string SenderOf(string text) { int i = text.IndexOf("\"sender\":\"", StringComparison.Ordinal); if (i < 0) return null; i += 10; int j = text.IndexOf('"', i); return j > i ? text.Substring(i, j - i) : null; }
             /// Datagrams that have "arrived" (after the simulated delay), in send order.
             public IEnumerable<string> Pump()
             {
@@ -51,7 +56,7 @@ namespace GolfArcade.PlayTests
                     if (text.StartsWith("{") && Now < CutUntil) { CutDropped++; continue; }
                     if (text.StartsWith("{") && PoseLoss > 0 && IsPose(text) && rng.NextDouble() < PoseLoss) { Dropped++; continue; }
                     if (text.StartsWith("{") && ReliableLoss > 0 && text.Contains("\"kind\":\"peer\"") && !IsPose(text) && rng.NextDouble() < ReliableLoss) { ReliableDropped++; continue; }
-                    if (text.StartsWith("{")) LastHeard = Now;
+                    if (text.StartsWith("{")) { LastHeard = Now; var from2 = SenderOf(text); if (from2 != null) HeardFrom[from2] = Now; }
                     double delay = text.StartsWith("{") ? Math.Max(.002, Latency + (rng.NextDouble() * 2 - 1) * Jitter) : 0;
                     inbox.Add((Now + delay, text)); Received++;
                 }
@@ -121,6 +126,12 @@ namespace GolfArcade.PlayTests
             public double cutAt, cutFor; public string finalSeat0;
             // MP_LAG_SEAT: that phone's TV runs MP_LAG s behind (DisplayLatency); every toss as each phone draws it, for vtoss.py
             public float lag; public List<string> tossTrack = new(), tossFalls = new();
+            // MP_DOUBLES=1: online doubles (one phone per team, partner beside you); the far team's live player follows the remote phone
+            public bool doubles; public int remoteLiveSwitches; public float giveBackMax; public int giveBacks;
+            // MP_TEAMS=1 (12-03): four seats, two a side, each hero its own phone's; MP_GHOSTS: the ghost phones this editor hosts
+            public bool ghost; public int humans, picksTaken, mateHits, mateSwings, mateHolds, mateServes, seatTakeovers, seatHandBacks, versusTeam;
+            public bool splitDrawn, pictureCredited; public int mateMeterFrames;
+            public string ghosts;
         }
 
         [UnityTest, Timeout(3600000)]
@@ -147,24 +158,36 @@ namespace GolfArcade.PlayTests
             } catch (Exception e) { Debug.LogWarning("[versus] game view: " + e.Message); }
 #endif
             SportsMultiplayer.TestOutput = null; SportsMultiplayer.Shutdown();
+            // MP_TEAMS=1 (12-03, four-phone doubles): seats 0-3 (team = seat % 2), each on port MP_PORT_BASE + seat; MP_GHOSTS="1,3": the
+            // ghost phones this editor hosts (VersusPeerGhost), MP_REAL: the other real editor's seat (its HELLO is the one waited for)
+            bool teams = Env("MP_TEAMS", "0") == "1";
+            string[] ids = { "a", "b", "c", "d" };
             var c = new NetworkConfiguration
             {
-                lobbyID = "versus", matchID = Env("MP_MATCH", "match-1"), hostID = "a", localID = seat == 0 ? "a" : "b", sport = "tennis", venue = Env("MP_VENUE", "resort"),
-                sets = 1, games = int.Parse(Env("MP_GAMES", "1")), seed = 3,
+                lobbyID = "versus", matchID = Env("MP_MATCH", "match-1"), hostID = "a", localID = ids[seat], sport = "tennis", venue = Env("MP_VENUE", "resort"),
+                sets = 1, games = int.Parse(Env("MP_GAMES", "1")), seed = 3, doubles = teams || Env("MP_DOUBLES", "0") == "1",
                 participants = new[] {
                     new NetworkParticipant { id = "a", name = "Adnan", seat = 0, view = view == "split" ? "split" : view == "none" ? "none" : "near", loadout = new NetworkEmoteLoadout { emotes = new[] { "wave", "spike", "scuba" } } },
                     new NetworkParticipant { id = "b", name = "Sam", seat = 1, female = true, view = view == "split" ? "none" : view == "none" ? "split" : "near", loadout = new NetworkEmoteLoadout { emotes = new[] { "bringIt", "thrust", "pushups" }, shirtHex = "FF7A45" } } }
             };
+            if (teams) c.participants = c.participants.Concat(new[] {
+                new NetworkParticipant { id = "c", name = "Cy", seat = 2, view = view == "split" || view == "none" ? "none" : "near", loadout = new NetworkEmoteLoadout { emotes = new[] { "wave", "bringIt", "scuba" }, shirtHex = "3FA7FF" } },
+                new NetworkParticipant { id = "d", name = "Di", seat = 3, female = true, view = view == "split" || view == "none" ? "none" : "near", loadout = new NetworkEmoteLoadout { emotes = new[] { "spike", "thrust", "pushups" }, shirtHex = "9B5CFF" } } }).ToArray();
             Assert.IsTrue(c.Valid, "configuration");
-            using var link = new Link(int.Parse(Env("MP_PORT_SELF", seat == 0 ? "47110" : "47111")), int.Parse(Env("MP_PORT_PEER", seat == 0 ? "47111" : "47110")))
-            { Latency = double.Parse(Env("MP_LATENCY", ".06"), Inv), Jitter = double.Parse(Env("MP_JITTER", ".025"), Inv), PoseLoss = double.Parse(Env("MP_LOSS", ".03"), Inv),
-              ReliableLoss = double.Parse(Env("MP_RELIABLE_LOSS", "0"), Inv) };
+            int portBase = int.Parse(Env("MP_PORT_BASE", "47110"));
+            int[] ghostSeats = Env("MP_GHOSTS", "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray();
+            int realPeer = int.Parse(Env("MP_REAL", seat == 0 ? "1" : "0"));
+            int seats = teams ? 4 : 2;
+            double latency = double.Parse(Env("MP_LATENCY", ".06"), Inv), jitter = double.Parse(Env("MP_JITTER", ".025"), Inv), poseLoss = double.Parse(Env("MP_LOSS", ".03"), Inv), reliableLoss = double.Parse(Env("MP_RELIABLE_LOSS", "0"), Inv);
+            using var link = teams ? new Link(portBase + seat, Enumerable.Range(0, seats).Where(x => x != seat).Select(x => portBase + x))
+                : new Link(int.Parse(Env("MP_PORT_SELF", seat == 0 ? "47110" : "47111")), int.Parse(Env("MP_PORT_PEER", seat == 0 ? "47111" : "47110")));
+            link.Latency = latency; link.Jitter = jitter; link.PoseLoss = poseLoss; link.ReliableLoss = reliableLoss;
             SportsMultiplayer.TestOutput = json => { if (json.Contains("\"kind\":\"peer\"") || json.Contains("\"kind\":\"result\"")) link.Send(json); };
 
             var root = new GameObject("Versus peer " + seat); Object.DontDestroyOnLoad(root);
             var bridge = root.AddComponent<NativeSportsSession>();
             const string id = "versus-tennis";
-            Recorder rec = null;
+            Recorder rec = null; var ghostsMade = new List<Ghost>();
             double epoch = DateTime.UtcNow.Subtract(DateTime.UnixEpoch).TotalSeconds - Now;
             try
             {
@@ -174,6 +197,7 @@ namespace GolfArcade.PlayTests
                 for (int i = 0; i < 4000 && !bridge.Ready; i++) { if (Application.isBatchMode && bridge.GameplayCamera) bridge.GameplayCamera.Render(); yield return null; }
                 Assert.IsTrue(bridge.Ready, "tennis loaded");
                 Msg(bridge, id, "resume");
+                Msg(bridge, id, "controllerSetup", 0);   // (since 10-28 the court holds for the phone's setup until the phone says it is done)
                 var net = SportsMultiplayer.Instance; var game = Object.FindFirstObjectByType<TennisGame>();
                 Assert.IsTrue(net && game && game.Versus, "versus configured");
                 Log($"loaded, versus seat {game.VersusSeat}, rival {game.VersusRivalName}, screen {Screen.width}x{Screen.height}");
@@ -182,6 +206,17 @@ namespace GolfArcade.PlayTests
                 float lag = seat == int.Parse(Env("MP_LAG_SEAT", "-1")) ? float.Parse(Env("MP_LAG", ".7"), Inv) : 0;
                 if (lag > 0) { game.DisplayLatency = lag; sum.lag = lag; Log($"slow TV: DisplayLatency {lag:0.00} s, Lag {game.Lag:0.00} s"); }
 
+                var ghosts = ghostsMade;
+                if (teams)
+                {
+                    float pace = 1.1f;
+                    try { pace = (float)typeof(TennisGame).GetProperty("SpeedScale", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(game); } catch { }
+                    foreach (int g in ghostSeats)
+                        ghosts.Add(new Ghost(g, c, new Link(portBase + g, Enumerable.Range(0, seats).Where(x => x != g).Select(x => portBase + x), 31 + g)
+                            { Latency = latency, Jitter = jitter, PoseLoss = poseLoss, ReliableLoss = reliableLoss }, () => net.SharedClock, pace));
+                    sum.ghosts = string.Join(",", ghostSeats); sum.versusTeam = game.VersusTeam;
+                    Log($"teams: seat {seat} (team {game.VersusTeam}) with {game.VersusHumans} people; ghost phones here: {sum.ghosts}; pace {pace:0.00}");
+                }
                 // hello: clock epochs (the shared clock is the host's), then the host starts the match
                 double peerEpoch = double.NaN, runAt = double.NaN, nextHello = 0, waitUntil = Now + double.Parse(Env("MP_JOIN_WAIT", "300"), Inv);   // (MP_JOIN_WAIT: the other editor may queue for a heavy.sh slot)
                 while ((double.IsNaN(peerEpoch) || double.IsNaN(runAt)) && Now < waitUntil)
@@ -189,7 +224,7 @@ namespace GolfArcade.PlayTests
                     if (Now >= nextHello) { nextHello = Now + .2; link.Send($"HELLO|{seat}|{epoch.ToString("R", Inv)}"); }
                     foreach (var text in link.Pump())
                     {
-                        if (text.StartsWith("HELLO|")) peerEpoch = double.Parse(text.Split('|')[2], Inv);
+                        if (text.StartsWith("HELLO|")) { var h = text.Split('|'); int from = int.Parse(h[1]); if (seat == 0 ? from == realPeer : from == 0) peerEpoch = double.Parse(h[2], Inv); }
                         else if (text.StartsWith("RUN|")) runAt = double.Parse(text.Split('|')[1], Inv);
                         else if (text.StartsWith("{")) net.Receive(text);
                     }
@@ -202,6 +237,7 @@ namespace GolfArcade.PlayTests
                 for (int i = 0; i < 20; i++) { link.Send($"RUN|{runAt.ToString("R", Inv)}"); yield return null; }
                 net.Receive(JsonUtility.ToJson(new NetworkPacket { lobbyID = c.lobbyID, matchID = c.matchID, sender = c.hostID, kind = "run", payload = runAt.ToString("R", Inv) }));
                 Log($"run at {runAt:F2} (shared), clock offset {(seat == 0 ? 0 : epoch - peerEpoch):F3}");
+                foreach (var g in ghosts) g.Start(runAt);
                 if (record) rec = new Recorder(dir, $"versus_seat{seat}_{view}");
 
                 var rng = new System.Random(seat == 0 ? 101 : 202);
@@ -209,7 +245,7 @@ namespace GolfArcade.PlayTests
                 double end = Now + double.Parse(Env("MP_SECONDS", "240"), Inv), completeAt = -1, lastFrame = Now;
                 double holdStart = -1, tossStart = -1, swingAtToss = 0, tossDelay = 1.2; bool tossed = false, serveSwung = false, introEmote = false;
                 long lastPoint = -1; int confirmIn = -1; float confirmPower = 0, confirmLift = 0, confirmFacing = 0; double nudgeUntil = 0; float nudge = 0;
-                float swingAt = .15f; bool planned = false; var flowSeen = TennisGame.Phase.MatchOver; int lastHits = 0;
+                float swingAt = .15f; bool planned = false; var flowSeen = TennisGame.Phase.MatchOver; int lastHits = 0; float lastGiveBack = 0;
                 // leaving the app: the main thread stops as iOS suspends it (no frames, nothing sent, datagrams pile up), with Unity's
                 // pause message around it as the phone's lifecycle forwarding sends it
                 // the link cut both ways (MP_CUT_AT s after the start, for MP_CUT_FOR s), and the phone's silence watch around it
@@ -217,12 +253,27 @@ namespace GolfArcade.PlayTests
                 if (cutAt >= 0) { link.CutUntil = -1; sum.cutAt = cutAt; sum.cutFor = cutFor; cutAt += Now; }
                 double nextState = 0;
                 bool cutDone = false, peerHeld = false; int heardSinceHeld = 0; double lastHeardSeen = link.LastHeard;
-                string otherID = seat == 0 ? "b" : "a";
-                void Local(string kind) => net.Receive(JsonUtility.ToJson(new NetworkPacket { lobbyID = c.lobbyID, matchID = c.matchID, sender = c.localID, kind = kind, payload = otherID }));
+                string otherID = teams ? ids[realPeer] : seat == 0 ? "b" : "a";
+                void Local(string kind, string who = null) => net.Receive(JsonUtility.ToJson(new NetworkPacket { lobbyID = c.lobbyID, matchID = c.matchID, sender = c.localID, kind = kind, payload = who ?? otherID }));
+                // (teams: a silence watch per phone, as MultiplayerService keeps one per peer)
+                var heldPeers = new HashSet<string>(); var heardCount = new Dictionary<string, int>(); var heardSeen = new Dictionary<string, double>();
                 int awaySeat = int.Parse(Env("MP_AWAY_SEAT", "-1"));
                 double awayAt = Now + double.Parse(Env("MP_AWAY_AT", "45"), Inv), awayFor = double.Parse(Env("MP_AWAY_FOR", "20"), Inv); bool wentAway = false;
+                // MP_SNAPS=n: n stills of this phone's picture during rallies, every cut of the screen drawn into one 1280x720 image
+                // (batch mode too: the cameras are drawn by hand; the HUD's overlay canvases are not in them)
+                int snapsLeft = int.Parse(Env("MP_SNAPS", "0")); double nextSnap = Now + 20;
+                void Snap()
+                {
+                    var rt = new RenderTexture(1280, 720, 24); var shot = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+                    foreach (var cam in Camera.allCameras.Where(x => x.enabled && x.targetTexture == null).OrderBy(x => x.depth).ToArray())
+                    { cam.targetTexture = rt; cam.Render(); cam.targetTexture = null; }
+                    var was = RenderTexture.active; RenderTexture.active = rt; shot.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); shot.Apply(); RenderTexture.active = was;
+                    File.WriteAllBytes(Path.Combine(dir, $"seat{seat}_{view}_snap{snapsLeft}.png"), shot.EncodeToPNG());
+                    Object.DestroyImmediate(shot); rt.Release(); Object.DestroyImmediate(rt);
+                }
                 while (Now < end)
                 {
+                    if (snapsLeft > 0 && Now >= nextSnap && game.Flow == TennisGame.Phase.Rally) { Snap(); snapsLeft--; nextSnap = Now + 25; }
                     if (seat == awaySeat && !wentAway && Now >= awayAt && !game.Match.Complete)
                     {
                         wentAway = true; sum.scoreBeforeAway = game.Match.Scoreboard + " " + game.Match.PlayerGames + "-" + game.Match.OpponentGames;
@@ -242,12 +293,27 @@ namespace GolfArcade.PlayTests
                     if (Now >= nextState) { nextState = Now + 10; Log("state " + game.VersusState); }
                     if (cutAt >= 0 && !cutDone && Now >= cutAt) { cutDone = true; link.CutUntil = Now + cutFor; Log($"LINK CUT for {cutFor:0} s at {game.Match.Scoreboard}"); }
                     foreach (var text in link.Pump()) if (text.StartsWith("{")) net.Receive(text);
+                    foreach (var g in ghosts) g.Step();
+                    if (teams)
+                    {
+                        for (int s = 0; s < 4; s++)
+                        {
+                            if (s == seat) continue; string who = ids[s];
+                            double heard = link.HeardFrom.TryGetValue(who, out var h) ? h : link.LastHeard;
+                            if (!heldPeers.Contains(who) && Now - heard > silenceLimit) { heldPeers.Add(who); heardCount[who] = 0; sum.localSuspends++; Local("suspend", who); Log($"silence watch: {who} quiet {Now - heard:0.0} s, held"); }
+                            if (heldPeers.Contains(who) && heardSeen.TryGetValue(who, out var seen) && heard != seen && (heardCount[who] = heardCount[who] + 1) >= 3) { heldPeers.Remove(who); sum.localResumes++; Local("resumePeer", who); Log($"silence watch: {who} heard again"); }
+                            heardSeen[who] = heard;
+                        }
+                    }
+                    else
+                    {
                     // the phone's silence watch (MultiplayerService): the other phone is away after silenceLimit, back after 3 packets
                     if (!peerHeld && Now - link.LastHeard > silenceLimit) { peerHeld = true; heardSinceHeld = 0; sum.localSuspends++; Local("suspend"); Log($"silence watch: {otherID} quiet {Now - link.LastHeard:0.0} s, held"); }
                     if (peerHeld && link.LastHeard != lastHeardSeen && ++heardSinceHeld >= 3) { peerHeld = false; sum.localResumes++; Local("resumePeer"); Log($"silence watch: {otherID} heard again"); }
                     lastHeardSeen = link.LastHeard;
+                    }
                     // (a match that a resync makes undecided again plays on: the wait after the end starts again when it is decided)
-                    if (game.Match.Complete) { if (completeAt < 0) { completeAt = Now; Log("MATCH COMPLETE " + game.Match.FinalScore); } if (Now - completeAt > 20) break; continue; }
+                    if (game.Match.Complete) { if (completeAt < 0) { completeAt = Now; Log("MATCH COMPLETE " + game.Match.FinalScore); } if (Now - completeAt > 20 && ghosts.All(g => g.Complete)) break; continue; }
                     if (completeAt >= 0) { Log("match undecided again (score sync)"); completeAt = -1; }
 
                     // ---- this phone's player, through single player's controls
@@ -287,8 +353,15 @@ namespace GolfArcade.PlayTests
                     if (game.EmoteWindow == "point" && R() < .03f) { int slot = rng.Next(3); if (game.RequestEquippedEmote(slot)) { sum.myEmotes++; Log("point emote " + slot); } }
                     if (game.VersusPoints != lastPoint) { lastPoint = game.VersusPoints; }
                     if (game.Hits != lastHits) { lastHits = game.Hits; sum.myHits = lastHits; }
+                    if (game.VersusLastGiveBack > 0 && game.VersusLastGiveBack != lastGiveBack) { sum.giveBacks++; sum.giveBackMax = Mathf.Max(sum.giveBackMax, game.VersusLastGiveBack); }
+                    lastGiveBack = game.VersusLastGiveBack;
                 }
                 sum.seconds = Now - (end - double.Parse(Env("MP_SECONDS", "240"), Inv));
+                sum.doubles = game.Doubles; sum.remoteLiveSwitches = game.RemoteLiveSwitches;
+                sum.humans = game.VersusHumans; sum.picksTaken = game.PicksTaken; sum.mateHits = game.MateHits; sum.mateSwings = game.MateSwings; sum.mateHolds = game.MateHolds;
+                sum.mateServes = game.MateServes; sum.seatTakeovers = game.SeatTakeovers; sum.seatHandBacks = game.SeatHandBacks;
+                sum.splitDrawn = game.VersusSplit; sum.pictureCredited = game.VersusPictureCredited; sum.mateMeterFrames = game.MateMeterFrames;
+                foreach (var g in ghosts) { g.Finish(sum.seconds); File.WriteAllText(Path.Combine(dir, $"seat{g.Seat}_summary.json"), JsonUtility.ToJson(g.Sum, true)); }
                 sum.complete = game.Match.Complete; sum.final = game.Match.Complete ? game.Match.FinalScore : game.Match.Scoreboard;
                 sum.scores = game.VersusScoreLog.ToList();
                 sum.rivalStrokes = game.VersusRivalStrokes.Select(kv => kv.Key + "=" + kv.Value).ToArray();
@@ -301,13 +374,14 @@ namespace GolfArcade.PlayTests
                 sum.reliableDropped = link.ReliableDropped; sum.cutDropped = link.CutDropped;
                 sum.mismatches = game.VersusMismatches; sum.resyncsSent = game.VersusResyncsSent; sum.resyncsTaken = game.VersusResyncsTaken; sum.stalls = game.VersusStalls;
                 sum.emitFailures = net.EmitFailures; sum.pointsPlayed = (int)game.VersusPoints;
-                var seat0 = VersusWire.SeatZeroView(game.Match, seat);
+                var seat0 = VersusWire.SeatZeroView(game.Match, seat % 2);
                 sum.finalSeat0 = $"{seat0.PlayerSets}-{seat0.OpponentSets} {seat0.PlayerGames}-{seat0.OpponentGames} {seat0.PlayerPoints}-{seat0.OpponentPoints} complete={seat0.Complete} seat0won={seat0.PlayerWonMatch}";
                 sum.finalSum = VersusWire.ScoreChecksum(seat0);
             }
             finally
             {
                 rec?.Close();
+                foreach (var g in ghostsMade) g.Dispose();
                 File.WriteAllText(Path.Combine(dir, $"seat{seat}_summary.json"), JsonUtility.ToJson(sum, true));
                 try { Msg(bridge, id, "end"); } catch { }
                 Object.DestroyImmediate(root); SportsMultiplayer.TestOutput = null; SportsMultiplayer.Shutdown();

@@ -31,10 +31,30 @@ final class LockerTests: XCTestCase {
         }
         XCTAssertEqual(LockerCatalog.slots(for: .tennis), [.skin, .racket, .accessory, .shoes])
         XCTAssertEqual(LockerCatalog.slots(for: .golf), [.skin, .club, .ball, .accessory, .shoes])
-        XCTAssertEqual(LockerCatalog.slots(for: .bowling), [.skin, .shoes])
-        XCTAssertEqual(Player(name: "B", colorIndex: 0).loadoutPayload(sport: .bowling), ["skin": "bowling-camp-kit", "shoes": "bowling-saddle"])
+        XCTAssertEqual(LockerCatalog.slots(for: .bowling), [.skin, .ball, .shoes])
+        XCTAssertEqual(Player(name: "B", colorIndex: 0).loadoutPayload(sport: .bowling), ["skin": "bowling-camp-kit", "ball": "standard", "shoes": "bowling-saddle"])
         XCTAssertNil(Player(name: "B", colorIndex: 0).multiplayerLoadout.gear["bowling"], "older peers reject unknown sports; bowling's colours travel without gear ids")
         XCTAssertTrue(Player(name: "B", colorIndex: 0).multiplayerLoadout.valid())
+    }
+
+    /// CANDY CANE (11-30): one look-only item per held gear; each travels to Unity on its own flat key and to peers in the loadout.
+    func testCandyCaneGearEquipsAndTravels() throws {
+        let club = LockerCatalog.item(id: "party.candycane", sport: .golf, slot: .club)
+        let racket = LockerCatalog.item(id: "racket.candycane", sport: .tennis, slot: .racket)
+        let ball = LockerCatalog.item(id: "bowl.candycane", sport: .bowling, slot: .ball)
+        XCTAssertEqual([club.id, racket.id, ball.id], ["party.candycane", "racket.candycane", "bowl.candycane"])
+        XCTAssertEqual(LockerCatalog.item(id: "bowl.candycane", sport: .golf, slot: .ball).id, "standard", "the bowling ball is not a golf ball")
+        var p = Player(name: "Candy", colorIndex: 0)
+        p.equip(club, sport: .golf); p.equip(racket, sport: .tennis); p.equip(ball, sport: .bowling)
+        let saved = try JSONDecoder().decode(Player.self, from: JSONEncoder().encode(p))
+        XCTAssertEqual(saved.loadoutPayload(sport: .bowling)["ball"], "bowl.candycane")
+        let look = saved.multiplayerLoadout
+        XCTAssertEqual(look.clubSkin, "party.candycane"); XCTAssertEqual(look.racketSkin, "racket.candycane"); XCTAssertEqual(look.bowlingBallSkin, "bowl.candycane")
+        XCTAssertTrue(look.valid())
+        XCTAssertNil(look.gear["bowling"], "older peers reject unknown sports in gear; the ball travels on its own key")
+        let peer = MultiplayerParticipant(id: UUID().uuidString, name: "Peer", loadout: look).lobbyPlayer
+        XCTAssertEqual(peer.equipped(.racket, sport: .tennis).id, "racket.candycane")
+        XCTAssertEqual(peer.equipped(.ball, sport: .bowling).id, "bowl.candycane")
     }
 
     func testLoadoutSurvivesSavingAndOldProfilesStillDecode() throws {
@@ -134,32 +154,40 @@ final class LockerTests: XCTestCase {
         let gear = menu.rows(.character)
         XCTAssertEqual(gear[0], ["lk-sport-tennis", "lk-sport-golf", "lk-sport-bowling"])
         XCTAssertEqual(gear[1], ["lk-tab-gear", "lk-tab-customize", "lk-tab-emotes"])
-        XCTAssertEqual(gear[2], ["lk-slot-skin", "lk-slot-racket", "lk-slot-accessory", "lk-slot-shoes"])
+        XCTAssertEqual(gear[2], ["lk-slot-skin", "lk-slot-racket", "lk-slot-shoes"], "12-02: no Extras (hats) slot on the shelf")
         XCTAssertEqual(gear[3], ["lk-item-standard", "lk-item-skin.coastal", "lk-item-skin.arcade", "lk-item-skin.citrus"])
         XCTAssertFalse(gear.contains(["lk-colour"]), "the Standard skin has no colour row: colours live in Customize")
         menu.tap("lk-slot-racket")
-        XCTAssertTrue(menu.rows(.character).contains(["lk-colour"]), "a racket has a colour row")
+        XCTAssertFalse(menu.rows(.character).contains(["lk-colour"]), "12-02: the racket's colour is fixed")
         menu.tap("lk-tab-customize")
         let customize = menu.rows(.character)
         XCTAssertEqual(customize[0], ["lk-sport-tennis", "lk-sport-golf", "lk-sport-bowling"], "Customize switches sports too")
-        XCTAssertEqual(customize.dropFirst(2).prefix(7).map { $0 }, [["lk-body"], ["lk-hand"], ["lk-back"], ["lk-skin"], ["lk-shirt"], ["lk-shorts"], ["lk-shoes"]])
+        XCTAssertEqual(customize.dropFirst(2).prefix(6).map { $0 }, [["lk-body"], ["lk-hand"], ["lk-hat"], ["lk-skin"], ["lk-shirt"], ["lk-shorts"]], "12-02: a Hat row, no Back or Face rows")
     }
 
-    /// MENU HERO: the Customize tab's "Back" row flips racket / golf bag, the pick is part of the saved player, and a profile saved before it existed carries the bag.
-    func testBackPickTogglesAndIsSaved() throws {
-        let menu = TennisMenu.shared
-        menu.debugShow(.character)
-        menu.tap("lk-tab-customize")
-        let before = menu.player?.backCarry ?? .bag
-        menu.tap("lk-back")
-        XCTAssertNotEqual(menu.player?.backCarry, before)
-        menu.tap("lk-back")
-        XCTAssertEqual(menu.player?.backCarry, before)
+    /// MENU HERO: the back pick is part of the saved player, and a profile saved before it existed carries the bag (12-02: no longer picked in the locker).
+    func testBackPickIsSaved() throws {
         var p = Player(name: "P", colorIndex: 0); XCTAssertEqual(p.backCarry, .bag)
         p.backCarry = .racket
         let decoded = try JSONDecoder().decode(Player.self, from: JSONEncoder().encode(p))
         XCTAssertEqual(decoded.backCarry, .racket)
         XCTAssertEqual(BackCarry.racket.accessoryID, "racket_back"); XCTAssertEqual(BackCarry.bag.accessoryID, "golf_bag")
+    }
+
+    /// CANDY CANE: the phone locker's Gear shelf lists it for every sport, and picking it equips it.
+    func testCandyCaneOnTheGearShelf() {
+        let shop = ItemShop.defaults.stringArray(forKey: ItemShop.key); ItemShop.offers.forEach { ItemShop.claim($0.id) }   // ITEM SHOP 12-03: claimed first
+        defer { ItemShop.defaults.set(shop, forKey: ItemShop.key) }
+        let menu = TennisMenu.shared
+        menu.debugShow(.character)
+        for (sport, slot, id) in [("tennis", "racket", "racket.candycane"), ("golf", "club", "party.candycane"), ("bowling", "ball", "bowl.candycane")] {
+            menu.tap("lk-sport-\(sport)"); menu.tap("lk-slot-\(slot)")
+            XCTAssertTrue(menu.rows(.character).contains { $0.contains("lk-item-\(id)") }, "\(id) on the \(sport) shelf")
+            menu.tap("lk-item-\(id)")
+            XCTAssertEqual(menu.player?.equipped(LockerSlot(rawValue: slot)!, sport: Sport(rawValue: sport)!).id, id)
+            menu.tap("lk-item-standard")
+        }
+        menu.tap("lk-sport-tennis"); menu.tap("lk-slot-skin")   // leave the shared menu as the other tests expect it
     }
 
     func testSportToggleSwapsRacketForClubAndBack() {
@@ -168,7 +196,7 @@ final class LockerTests: XCTestCase {
         menu.tap("lk-slot-racket"); XCTAssertEqual(menu.lockerSlot, .racket)
         menu.tap("lk-sport-golf"); XCTAssertEqual(menu.lockerSport, .golf)
         XCTAssertEqual(menu.lockerSlot, .club, "the racket slot becomes the club slot for golf")
-        XCTAssertEqual(menu.rows(.character)[2], ["lk-slot-skin", "lk-slot-club", "lk-slot-ball", "lk-slot-accessory", "lk-slot-shoes"])
+        XCTAssertEqual(menu.rows(.character)[2], ["lk-slot-skin", "lk-slot-club", "lk-slot-ball", "lk-slot-shoes"])
         menu.tap("lk-sport-tennis"); XCTAssertEqual(menu.lockerSlot, .racket)
     }
 
@@ -189,14 +217,17 @@ final class LockerTests: XCTestCase {
     }
 
     func testBowlingKitInTheLocker() {
+        let shop = ItemShop.defaults.stringArray(forKey: ItemShop.key); ItemShop.offers.forEach { ItemShop.claim($0.id) }   // ITEM SHOP 12-03: claimed first
+        defer { ItemShop.defaults.set(shop, forKey: ItemShop.key) }
         let menu = TennisMenu.shared
         menu.debugShow(.character)
         menu.tap("lk-slot-racket")
         menu.tap("lk-sport-bowling"); XCTAssertEqual(menu.lockerSport, .bowling)
         XCTAssertEqual(menu.lockerSlot, .skin, "bowling has no racket slot")
-        XCTAssertEqual(menu.rows(.character)[2], ["lk-slot-skin", "lk-slot-shoes"])
+        XCTAssertEqual(menu.rows(.character)[2], ["lk-slot-skin", "lk-slot-ball", "lk-slot-shoes"])
         XCTAssertEqual(menu.rows(.character)[3], ["lk-item-bowling-camp-kit", "lk-item-skin.coastal", "lk-item-skin.arcade", "lk-item-skin.citrus"])
         XCTAssertTrue(menu.rows(.character).contains(["lk-colour"]), "the bowling shirt takes a colour")
+        menu.tap("lk-slot-ball"); XCTAssertEqual(menu.lockerShelf.map(\.id), ["standard", "bowl.candycane"], "CANDY CANE 11-30: the club ball and its skin")
         menu.tap("lk-slot-shoes"); XCTAssertEqual(menu.lockerShelf.map(\.id), ["bowling-saddle"])
         XCTAssertEqual(menu.lockerBottomName, "Pants")
         menu.tap("lk-tab-customize"); XCTAssertEqual(menu.lockerSport, .bowling, "the sport stays picked on Customize")

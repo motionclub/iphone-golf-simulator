@@ -338,7 +338,7 @@ namespace GolfArcade.Game
             if (graph.IsValid()) graph.Destroy();
             heroFigure?.Dispose(); heroFigure = null; footwork = null;
             swingClearance = null; poseSafety = null; poseTransition = null; leadToeAnchored = false; solesKnown = false;
-            heroLook = null; headFaceKnown = false; EndWatch(true); waggleClock = 0; waggleWeight = 0;
+            heroLook = null; headFaceKnown = false; EndWatch(true); waggleClock = 0; waggleWeight = 0; heroRest = null; heroRestKnown = false;
             baseRot = Quaternion.identity;   // (the Hero sets its own; a rebuilt V4 figure must not keep the last Hero's quarter turn)
             if (modelGo) Destroy(modelGo);
             faceMaterial = null;
@@ -371,6 +371,14 @@ namespace GolfArcade.Game
             // EMOTE STANDARD: the empty-handed emotion set and the standard Walk / Run (they replace the borrowed tennis ones)
             foreach (var c in Resources.LoadAll<AnimationClip>("HeroMoves/" + (look.Hero.Value.Female ? "Female" : "Male")))
                 if (!c.name.StartsWith("__preview__")) clips[c.name] = c;
+            // OG MOVES 12-02 (OG_MOVES=0 off): the OG idle stands between shots ("Idle"; the shipped one stays as "IdleShipped" for the feet
+            // measure) and the Og_* one-shots are moves (the post-hole reactions, GolfGame.HoleOutReaction). No club-hold idle (Adnan 12-01).
+            if (GolfArcade.Tennis.OgMoves.On)
+            {
+                var og = GolfArcade.Tennis.OgMoves.For(look.Hero.Value.Female);
+                foreach (var kv in og.clips) clips["Og_" + kv.Key] = kv.Value;
+                if (og.Clip("idle")) { if (clips.TryGetValue("Idle", out var shipped)) clips["IdleShipped"] = shipped; clips["Idle"] = og.Clip("idle"); }
+            }
             var json = Resources.Load<TextAsset>(path + "_clips");
             if (json)
                 foreach (var info in JsonUtility.FromJson<ClipSet>(json.text).clips) landmarks[info.name] = info;
@@ -403,8 +411,14 @@ namespace GolfArcade.Game
             Head = heroFigure.Bones.TryGetValue("Head", out var head) ? head : null;
             footwork = spectator ? null : GolferFootwork.Build(model.transform, heroFigure.Bones);
             swingClearance = new GolfSwingClearance(heroFigure);
+            // GOLF FINISHES 12-03: heroes kept on install 1's finish behaviour (per-hero gate; see GolfSwingClearance.Legacy)
+            swingClearance.Legacy = LegacyFinish(heroFigure.Root);
+            // GOLF ELBOWS 12-02: the elbows kept out of the body, as the frame's last arm pass (after the late hand seat); hands and club untouched
+            heroFigure.Root.AddComponent<GolfElbowGuard>().Init(swingClearance, () => phase != 4, PastImpact, RescueScale);   // after impact (any swing: the post-shot watch turns the body under the held arms)
             poseSafety = new GolfArcade.Tennis.HeroPoseSafety(heroFigure.Root.GetComponent<GolfArcade.Tennis.MatchHeroLook>());
             heroLook = heroFigure.Root.GetComponent<GolfArcade.Tennis.MatchHeroLook>();
+            // SOFT HAIR 12-03: curls yield to the arms (heroes with a hair volume only), and the arm clearance then measures the head at the skull
+            if (!spectator) GolfSoftHair.Attach(heroLook);
             poseTransition = new GolfArcade.Tennis.HeroPoseTransition(model.transform);
             StartGraph(model);
             return true;
@@ -512,7 +526,7 @@ namespace GolfArcade.Game
         void MeasureFeet(GameObject model)
         {
             feetFix.Clear();
-            if (!clips.TryGetValue("Idle", out var idle)) return;
+            if (!clips.TryGetValue("IdleShipped", out var idle) && !clips.TryGetValue("Idle", out idle)) return;   // OG MOVES: measured on the studio's idle
             SkinnedMeshRenderer skin = null;
             foreach (var smr in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 if (!skin || smr.sharedMesh.vertexCount > skin.sharedMesh.vertexCount) skin = smr;
@@ -543,13 +557,15 @@ namespace GolfArcade.Game
             if (phase == 4 && (clipName == "Wave" || clipName == "Intro_Wave")) poseSafety?.RelaxWaveWrist();
             if (phase != 4)
             {
-                if (clipName == "Drive" && clip.IsValid())
+                // GOLF FINISHES 12-02: every full swing (driver / hybrid, irons, full wedges) wraps behind the head, each from its own impact (GolfSwingClearance.WrapFor)
+                if (clip.IsValid() && GolfSwingClearance.WrapFor(clipName, ImpactTime, out var wrap))
                 {
                     // The driver's wrap belongs to the pose on screen: while a crossfade leaves the finish behind (Settle, the next backswing) it fades
                     // out with that pose, instead of vanishing on the crossfade's first frame (the club jumped ~1.2 m back to the raw clip's finish).
-                    if (fade > 0 && ghost.IsValid() && ghost.GetTime() >= 2.5) swingClearance?.ApplyDriveFollowThrough((float)ghost.GetTime(), fade);
-                    else swingClearance?.ApplyDriveFollowThrough((float)clip.GetTime());
+                    if (fade > 0 && ghost.IsValid() && ghost.GetTime() >= wrap.start) swingClearance?.ApplyFollowThrough(clipName, (float)ghost.GetTime(), ImpactTime, fade);
+                    else swingClearance?.ApplyFollowThrough(clipName, (float)clip.GetTime(), ImpactTime);
                 }
+                if (swingClearance != null) swingClearance.ConeLimited = PastImpact();
                 swingClearance?.Apply();
                 Mannerisms();
             }
@@ -579,10 +595,16 @@ namespace GolfArcade.Game
                 if (finishClock >= 0) swingClearance?.CapturePostShotStart();
                 swingClearance?.RelaxPostShotElbows(postShotDrop, Vector3.zero, true);
             }
+            // HERO GRIPS 12-01: the new heroes' hands back on the club after the classic-tuned clearance tracks and arm limits above
+            if (phase != 4 && heroLook) GolfArcade.Tennis.HeroGripPolish.SeatGolfHands(heroLook);
             if (phase == 4) FitMoveToClothes();
             PlantSwingLeadFoot();
             PostShotFootsteps();
+            // GOLF ADDRESS 12-01: the new heroes' rest pass must not add the hips' rest offset again for what this pass did after the clip
+            if (!heroRestKnown) { heroRestKnown = true; heroRest = heroLook ? heroLook.GetComponent<GolfArcade.Tennis.Hero1130Rest>() : null; }
+            if (heroRest && AddressFix) heroRest.Keep();
         }
+        GolfArcade.Tennis.Hero1130Rest heroRest; bool heroRestKnown;
 
         void PlantSwingLeadFoot()
         {
@@ -627,7 +649,18 @@ namespace GolfArcade.Game
         System.Func<Vector3?> watchBall;
         float watchClock = -1, finishClock = -1, watchFade;   // seconds since contact (-1: not watching); since then to the finish; weight
         bool watchEnding;
-        float postShotStride, postShotDrop, dropHeld = -1;
+        static readonly string[] LegacyHeroes = (System.Environment.GetEnvironmentVariable("GOLF_LEGACY_FINISH_HEROES") ?? "hispanic_female").Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries);
+        /// The Hero1130 hero this figure is (from its body mesh's name), when it is one of LegacyHeroes.
+        static bool LegacyFinish(GameObject root)
+        {
+            var look = root ? root.GetComponent<GolfArcade.Tennis.MatchHeroLook>() : null; var mesh = look && look.body ? look.body.sharedMesh : null;
+            string name = (mesh ? mesh.name : "") + "|" + (look && look.body ? look.body.name : "");
+            bool hit = false; foreach (var id in LegacyHeroes) if (name.Contains("Hero1130_" + id.Trim()) || name.Contains(id.Trim() + "|") || name.EndsWith(id.Trim())) hit = true;
+            Debug.Log($"[GolfFinish] hero body '{name}' legacy finish {hit}"); return hit;
+        }
+        bool PastImpact() { bool past = clip.IsValid() && clipName != "Putt" && landmarks.TryGetValue(clipName, out var li) && li.impact > 0 && clip.GetTime() > ImpactTime + .15f; if (!past) rescueDrop = 0; return past; }
+        float RescueScale() => 1 - .6f * Mathf.SmoothStep(0, 1, (rescueDrop = Mathf.Max(rescueDrop, postShotDrop)) / .35f);
+        float postShotStride, postShotDrop, dropHeld = -1, rescueDrop;   // (rescueDrop: the most of the lowering reached since the shot; by .35 the finish rescue may push the grip 40 % as far)
         float waggleClock, waggleWeight;
         Vector3 standBall, standAim = Vector3.forward; bool hasStand;
         /// The face's direction in the Head bone's frame, measured on the clean address pose (the clip has the eyes on the ball).
@@ -637,10 +670,10 @@ namespace GolfArcade.Game
         /// The finish is held this long before the club comes down, which takes DropTime; the hands end this far below the shoulders.
         const float HoldFinish = .7f, DropTime = 2.1f, DropBelow = 40f, MaxLook = 55f;
         /// The address routine starts this long after the golfer is settled and repeats every WaggleEvery seconds while they wait.
-        const float WaggleDelay = .45f, WaggleEvery = 7f, WaggleRelease = .08f;
+        const float WaggleDelay = .45f, WaggleEvery = 7f, WaggleRelease = .2f;   // (GOLF ADDRESS 12-01: .08 s snapped a hinged club or a turned head back as the backswing began; eased in Waggle)
 
         /// The golfer has hit a full shot: hold the finish, watch `ball` (world position, null when gone), then drop the club.
-        public void WatchShot(System.Func<Vector3?> ball) { if (clipName == "Putt") return; swingClearance?.ResetPostShotElbows(); watchBall = ball; watchClock = 0; finishClock = -1; watchEnding = false; watchFade = 1; }
+        public void WatchShot(System.Func<Vector3?> ball) { if (clipName == "Putt") return; swingClearance?.ResetPostShotElbows(); rescueDrop = 0; watchBall = ball; watchClock = 0; finishClock = -1; watchEnding = false; watchFade = 1; }
         /// True while the post-shot watch is on the golfer (from contact until the next address).
         public bool Watching => watchClock >= 0;
         /// The address routine's share on the pose now (0 = the clip alone), for the tests and films.
@@ -674,7 +707,7 @@ namespace GolfArcade.Game
             }
             bool atRest = phase == 0 && loadTarget < .001f && time < .02f && clipName != "Putt" && !spectator && hasStand && watchClock < 0;
             if (atRest) { waggleClock += dt; waggleWeight = 1; }
-            else { waggleWeight = Mathf.Max(0, waggleWeight - dt / WaggleRelease); if (waggleWeight <= 0) waggleClock = 0; }
+            else { waggleWeight = Mathf.Max(0, waggleWeight - dt / (AddressFix ? WaggleRelease : .08f)); if (waggleWeight <= 0) waggleClock = 0; }
         }
 
         static float Ease(float x) { x = Mathf.Clamp01(x); return x * x * (3 - 2 * x); }
@@ -703,12 +736,17 @@ namespace GolfArcade.Game
             bone.rotation = r * bone.rotation;
         }
 
-        /// Puts a hand where the rigid motion (about `pivot` by `r`, then by `shift`) takes it, the arm following it (two-bone IK).
+        /// Puts a hand where the rigid motion (about `pivot` by `r`, then by `shift`) takes it: the whole arm swings about the shoulder (the
+        /// elbow keeps its bend; the hand's few millimetres of reach the swing leaves are the grip seat's). GOLF ADDRESS 12-01: a two-bone solve
+        /// here took its elbow plane from the nearly straight lead arm at address, a different one from frame to frame, and the grip seat after
+        /// it put the male lead hand ~9 cm elsewhere each time the waggle began or let go (and as the backswing started).
         static void Carry(Transform upper, Transform lower, Transform hand, Vector3 pivot, Quaternion r, Vector3 shift)
         {
             if (!upper || !lower || !hand) return;
             var to = pivot + r * (hand.position - pivot) + shift; var rot = r * hand.rotation;
-            GolfArcade.Tennis.HeroPoseSafety.Solve(upper, lower, hand, to);
+            if (!AddressFix) { GolfArcade.Tennis.HeroPoseSafety.Solve(upper, lower, hand, to); hand.rotation = rot; return; }
+            var shoulder = upper.position; var from = hand.position - shoulder;
+            if (from.sqrMagnitude > 1e-8f && (to - shoulder).sqrMagnitude > 1e-8f) upper.rotation = Quaternion.FromToRotation(from, to - shoulder) * upper.rotation;
             hand.rotation = rot;
         }
 
@@ -825,7 +863,7 @@ namespace GolfArcade.Game
 
         void Waggle(Transform head)
         {
-            float u = Mathf.Repeat(waggleClock - WaggleDelay, WaggleEvery), w = waggleWeight;
+            float u = Mathf.Repeat(waggleClock - WaggleDelay, WaggleEvery), w = AddressFix ? Mathf.SmoothStep(0, 1, waggleWeight) : waggleWeight;
             float hinge = (Bump(u, 0f, 1.0f) * 24f + Bump(u, 2.0f, 2.8f) * 16f) * w;
             float lookDown = Bump(u, 1.0f, 2.0f) * w;
             float twist = Bump(u, 2.8f, 3.3f) * 7f * w;
@@ -880,7 +918,7 @@ namespace GolfArcade.Game
         public float FitShown => Mathf.Max(fitShift[0].magnitude, fitShift[1].magnitude);
         public float FitWanted { get; private set; }
         public int FitCapsules => poseSafety?.clearance?.proxy != null ? poseSafety.clearance.proxy.capsules.Count : -1;
-        static bool FitsClothes(string move) => move != null && (move.StartsWith("Emote_") || move is "Idle" or "Cheer" or "FistPump");
+        static bool FitsClothes(string move) => move != null && (move.StartsWith("Emote_") || move.StartsWith("Og_") || move is "Idle" or "Cheer" or "FistPump");
 
         void FitMoveToClothes()
         {
@@ -944,7 +982,7 @@ namespace GolfArcade.Game
         /// The studio's shared moves were made facing a quarter turn from its golf clips; this
         /// turns them back so every clip faces where the golfer stands.
         Quaternion BaseRot(Quaternion clipYaw) => baseRot * clipYaw;
-        static float ClipYaw(string move) => move is "Idle" or "Wave" or "Cheer" || move.StartsWith("Intro_") || move.StartsWith("Emote_") ? 90f : 0f;
+        static float ClipYaw(string move) => move is "Idle" or "Wave" or "Cheer" || move.StartsWith("Intro_") || move.StartsWith("Emote_") || move.StartsWith("Og_") ? 90f : 0f;   // (OG MOVES: the OG set faces as the standard set)
         float performTime, performLength;
         float performEnd, nextFade;   // EMOTE ENDS: the trimmed end of the playing emote (0 = its own end); the crossfade the next Perform uses
         bool heroFemale;
@@ -1341,6 +1379,38 @@ namespace GolfArcade.Game
             if (hasModel) Show(0);
         }
 
+        /// GOLF ADDRESS 12-01 (Adnan: "when the character is adjust for the swing right when it starts its kinda bugged"): the camera cuts to
+        /// this golfer at address (the hole's opening after the flyover, the next ball after a shot). The address is on screen from the cut's
+        /// first frame: whatever was still blending in was never seen at this spot (the hidden Idle's quarter turn, the last shot's finish and its
+        /// post-shot watch carried over to the next ball, the crossfade into the next club's clip, the fingers closing on the grip), so none of
+        /// it plays out after the cut, and the shoes are planted on the settled stance. Call after Settle / SetClub.
+        /// GOLF ADDRESS 12-01 off (GOLF_ADDRESS_1201=0, Editor only): the old behaviour, for before/after films.
+        public static bool AddressFix
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return System.Environment.GetEnvironmentVariable("GOLF_ADDRESS_1201") != "0";
+#else
+                return true;
+#endif
+            }
+        }
+        public void Snap()
+        {
+            if (!hasModel || !AddressFix) return;
+            EndWatch(true); swingClearance?.ResetPostShotElbows();
+            if (ghost.IsValid()) { graph.Disconnect(mixer, 1); ghost.Destroy(); }
+            fade = 0; Weigh();
+            poseTransition?.Cancel();
+            emptyHands = phase != 4 && ClubShown() ? 0 : 1;
+            footwork?.Reset();
+            // the arm limits ease the hands' grip weights in from the first call of a fresh frame (here SetClub's, before the hands were on the
+            // club): they start again from this pose, or the cut's first frame showed the unsettled lead arm and the hand jumped ~11 cm on the next
+            if (phase != 4 && heroLook) GolfArcade.Tennis.HeroArmLimits.Forget(heroLook);
+            if (phase != 4) Show(time); else Evaluate();
+        }
+
         void Update()
         {
             if (hasModel) UpdateModel(); else UpdateFigure();
@@ -1352,13 +1422,16 @@ namespace GolfArcade.Game
             if (turnFrames > 0) ApplyTurnFromCamera();
             SquareTheModel();   // (whatever turned the model, a swing is never played with it facing the TV)
             if (hasModel && phase == 2 && pace >= 0) ShowPaced();   // (the phone's downswing, with this frame's samples in)
-            if (footwork != null && hasModel) footwork.Tick(phase == 0 && time <= Mathf.Max(.02f, TopTime * .04f), Time.deltaTime);
+            if (footwork != null && hasModel) footwork.Tick(phase == 0 && time <= Mathf.Max(.02f, TopTime * .04f), Time.deltaTime, AddressFix && (fade > 0 || (poseTransition?.Active ?? false)));
         }
 
         /// The face that goes with a move (the golfer has no tennis driver to read it from).
         static GolfArcade.Tennis.MatchHeroFacePerformance.Mood MoodOf(string move) => move switch
         {
-            "Emote_JumpJoy" or "Emote_FistPump" or "Emote_Victory" or "Cheer" or "FistPump" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Happy,
+            "Emote_JumpJoy" or "Emote_FistPump" or "Emote_Victory" or "Cheer" or "FistPump" or "Og_react_win" or "Og_react_win_double" or "Og_react_good" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Happy,
+            "Og_react_meh" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Sad,
+            "Og_react_bad" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Angry,
+            "Og_react_shock" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Shock,
             "Emote_Slump" or "Emote_Defeat" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Sad,
             "Emote_Stomp" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Angry,
             "Emote_Shock" => GolfArcade.Tennis.MatchHeroFacePerformance.Mood.Shock,

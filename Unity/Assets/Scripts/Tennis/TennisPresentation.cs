@@ -85,7 +85,7 @@ namespace GolfArcade.Tennis
         Vector3 lastPos; Quaternion lastRot; float lastFov = 50;
 
         /// Alone the rival goes first; in versus seat 0 goes first on both phones.
-        bool RivalFirst => !game.Versus || game.VersusSeat == 1;
+        bool RivalFirst => !game.Versus || game.VersusTeam == 1;   // (four-phone doubles: seat 3 is on team 1)
         /// Seconds into the introductions the player's own begins.
         float PlayerFrom => RivalFirst ? firstEnd : 0;
         /// The player may pick their emote through the flyover and their own introduction.

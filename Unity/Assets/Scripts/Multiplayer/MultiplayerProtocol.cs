@@ -1,21 +1,32 @@
 using System;
 using System.Linq;
 namespace GolfArcade.Multiplayer {
-    [Serializable] public sealed class NetworkEmoteLoadout { public string[] emotes; public string skinHex,shirtHex,shortsHex,hairHex,shoesHex,clubSkin,ballSkin,accessorySkin,tennisAccessorySkin; public int haircut=-1; }
-    [Serializable] public sealed class NetworkParticipant { public string id,name,controllerID,view; public int seat=-1; public bool ready,loaded,connected=true,female,left,invited=true; /** Phone casting: the match's screen (the host; no seat, plays no one). */ public bool castScreen; public NetworkEmoteLoadout loadout; }
+    [Serializable] public sealed class NetworkEmoteLoadout { public string[] emotes; public string skinHex,shirtHex,shortsHex,hairHex,shoesHex,clubSkin,ballSkin,accessorySkin,tennisAccessorySkin,racketSkin,bowlingBallSkin,hat; public int haircut=-1; }
+    [Serializable] public sealed class NetworkParticipant { public string id,name,controllerID,view; public int seat=-1; public bool ready,loaded,connected=true,female,left,invited=true; /** Phone casting: the match's screen (the host; no seat, plays no one). */ public bool castScreen; /** A computer player the host added to fill the table (12-02): a guest of the host's phone that the host's game plays (golf: NetworkGolfRound's bots; bowling: the CPU bowler). Nobody's phone controls it. */ public bool bot; public NetworkEmoteLoadout loadout; }
+    /// How many players a golf or bowling match seats (tennis: two). 12-02: was 4.
+    public static class NetworkLimits { public const int MaxPlayers=8, MaxParticipants=MaxPlayers+1; }
     [Serializable] public sealed class NetworkConfiguration {
         public string lobbyID,matchID,hostID,localID,sport,venue; public int sets=1,games=3,seed;
         /// Optional round twists; automatic conditions use the versioned seed and UTC anchor.
         public bool twistsOff;
+        /// Golf: everyone plays each hole at once (12-02, quick play online; NetworkGolfState.together). Off: turns, as before.
+        public bool together;
+        /// Tennis: two a side, each player swinging for whichever of their team is up (12-02, online doubles; TennisGame.Versus).
+        public bool doubles;
+        /// A party mode (12-04): "eliminationGolf" (NetworkGolfState.elimination) or "eliminationBowling" (BowlingGame.Elimination); empty: the usual game.
+        public string mode;
+        public const string EliminationGolf="eliminationGolf", EliminationBowling="eliminationBowling";
         public int environmentVersion=GolfArcade.Course.DreamConditions.Version;
         public double environmentUtc=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         public NetworkParticipant[] participants;
-        public bool Controls(string device, int seat) => participants != null && participants.Any(p=>p.seat==seat && p.connected && (p.id==device || (sport=="golf" && !string.IsNullOrEmpty(device) && p.controllerID==device && GuestPhone(device))));
+        public bool Controls(string device, int seat) => participants != null && participants.Any(p=>p.seat==seat && p.connected && !p.bot && (p.id==device || (sport=="golf" && !string.IsNullOrEmpty(device) && p.controllerID==device && GuestPhone(device))));
+        /// The seats bots play (the host's game plays them).
+        public int[] BotSeats => participants?.Where(p=>p.bot && p.seat>=0).Select(p=>p.seat).ToArray() ?? new int[0];
         /// The phone a pass-the-phone guest may play on (golf): the host's, or with a phone as the screen, a player's own phone (never the
         /// screen, never another guest).
         public bool GuestPhone(string device) { var phone=participants?.FirstOrDefault(p=>p.id==device); return phone!=null && string.IsNullOrEmpty(phone.controllerID) && !phone.castScreen && (HasCastScreen || device==hostID); }
         /// The seats played on one phone: its own player's and the guests it holds.
-        public int[] SeatsOn(string device) => participants?.Where(p=>p.seat>=0 && (p.id==device || p.controllerID==device)).Select(p=>p.seat).ToArray() ?? new int[0];
+        public int[] SeatsOn(string device) => participants?.Where(p=>p.seat>=0 && !p.bot && (p.id==device || p.controllerID==device)).Select(p=>p.seat).ToArray() ?? new int[0];
         public int Seat(string id)=>participants?.FirstOrDefault(p=>p.id==id)?.seat ?? -1;
         /// Phone casting (PLAN_PhoneCasting_GolfBowling.md): a phone in the match is its screen (the host, seat -1); one player is then a game.
         public bool HasCastScreen=>participants!=null && participants.Any(p=>p.castScreen);
@@ -39,15 +50,20 @@ namespace GolfArcade.Multiplayer {
                 return split<=1 && (split==0 || participants.Where(p=>p.seat>=0 && p.view!=ViewSplit).All(p=>p.view==ViewNone));
             }
         }
+        /// Four-phone doubles (12-03): seats 0-3, team = seat % 2 (0 and 2 are one side, 1 and 3 the other), seat 0 and 1 the team leads.
+        /// With more than two phones playing, both leads are there. On one shared TV (12-03 nearby) one phone draws both halves, as in two-phone split.
+        public bool TeamsValid => sport!="tennis" || participants.Count(p=>p.seat>=2)==0
+            || doubles && participants.Any(p=>p.seat==0) && participants.Any(p=>p.seat==1);
         public bool Valid => double.IsFinite(environmentUtc) && environmentUtc>0 && environmentVersion==GolfArcade.Course.DreamConditions.Version && !string.IsNullOrEmpty(matchID) && !string.IsNullOrEmpty(lobbyID) && !string.IsNullOrEmpty(localID)
-            && (sport=="tennis" || sport=="golf" || sport=="bowling") && participants!=null && participants.Length>=2 && participants.Length<=4
+            && (sport=="tennis" || sport=="golf" || sport=="bowling") && participants!=null && participants.Length>=2 && participants.Length<=NetworkLimits.MaxParticipants
             && participants.Any(p=>p.id==hostID) && participants.Any(p=>p.id==localID)
             && participants.Select(p=>p.id).Distinct().Count()==participants.Length
-            && participants.All(p=>string.IsNullOrEmpty(p.controllerID) || (sport=="golf" && p.id!=p.controllerID && GuestPhone(p.controllerID)))
-            && participants.All(p=>p.seat>=-1 && p.seat<(sport=="tennis"?2:4))
+            && participants.All(p=>p.bot ? sport!="tennis" && p.controllerID==hostID : string.IsNullOrEmpty(p.controllerID) || (sport=="golf" && p.id!=p.controllerID && GuestPhone(p.controllerID)))
+            && participants.All(p=>p.seat>=-1 && p.seat<(sport=="tennis"?(doubles?4:2):NetworkLimits.MaxPlayers))
+            && TeamsValid
             && participants.All(p=>GolfArcade.Tennis.TennisEmotes.Valid(p.loadout?.emotes)) && ViewsValid
             && participants.Where(p=>p.seat>=0).Select(p=>p.seat).Distinct().Count()==participants.Count(p=>p.seat>=0)
-            && CastScreenValid && participants.Count(p=>p.seat>=0)>=(HasCastScreen?1:2) && sets>=1 && sets<=3 && (games==1 || games==3 || games==6);
+            && CastScreenValid && participants.Count(p=>p.seat>=0)>=(HasCastScreen?1:2) && sets>=1 && sets<=3 && (games==1 || games==2 || games==3 || games==6);   // (12-04: 2 = online tennis's best of 3 games)
     }
     [Serializable] public sealed class NetworkPacket {
         public const int Version=5;

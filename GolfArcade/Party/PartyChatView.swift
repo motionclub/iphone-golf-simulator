@@ -53,7 +53,7 @@ struct PartyChatView: View {
             Text("Chat is for your party").font(IslandUI.font(22, bold: true))
             Text("Invite a friend from Friends. Once they join, you can type or talk here. Only the people in your party can see or hear you.")
                 .font(IslandUI.font(15)).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
-            Button { dismiss(); ClubHub.shared.hubOpen = true } label: {
+            Button { dismiss(); ClubHub.shared.openFriends() } label: {
                 Text("Open Friends").font(IslandUI.font(17, bold: true)).foregroundStyle(IslandUI.navy).padding(.horizontal, 28).frame(minHeight: 48).background(IslandUI.lime, in: Capsule())
             }.accessibilityIdentifier("party-chat-open-friends")
         }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)

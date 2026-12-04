@@ -29,14 +29,15 @@ struct SportsHome: View {
     @State private var hub = HubSession.shared
     @State private var clubHub = ClubHub.shared
     @State private var partyUI = PartyUI.shared
-    /// Exit Game in an online match: Leave game or Leave party, with what each does (never one tap that ends a friend's game).
-    @State private var leavingOnline = false
     @Environment(\.scenePhase) private var scenePhase
-    private var showsExitBar: Bool {
-        session.active && session.sport != "golf" && !(session.phonePlay && session.loading.finished)
-    }
     private var showsOnlineMatchOverlay: Bool {
         session.active && session.multiplayerMatchID != nil && !session.showsOnlineTennisSetup && hub.matchOver == nil && session.loading.finished
+    }
+    @State private var playFlow = PlayFlow.shared
+    /// The PLAY flow has the phone (a station's own panel, a party's game or a failed menu still come first).
+    private var showsPlayFlow: Bool {
+        playFlow.open && hub.phase == .live && hub.menuLeader && !hub.panelOpen && hub.onlineBench == nil
+            && !(hub.party != nil && (hub.partyService.partyReadyCheck || (hub.station.map { HubSession.partyBays.contains($0) } ?? false)))
     }
     // (the screen on its own: one long chain inside body is too much for the type checker in Xcode 26.2)
     @ViewBuilder private var screen: some View {
@@ -45,7 +46,8 @@ struct SportsHome: View {
         // this phone is the screen for friends' phones (phone casting): its lobby, then the game fills it
         else if !session.active, let sport = HubSession.castSport(hub.station) { HubCastScreenPanel(hub: hub, sport: sport) }
         // no match: the menu's controller, whatever else happens (invites, a party, a friend joining, the menu loading or failing)
-        else if !session.active { if hub.runtimeMissing { TennisPhoneMenu() } else { MenuControllerView() } }
+        // 12-04 PLAY flow (PlayFlow.swift): how you play → sport → mode, over the menu on this phone, or the remote for it on the TV
+        else if !session.active { if hub.runtimeMissing { TennisPhoneMenu() } else if showsPlayFlow { if hub.onPhone { PlayFlowScreen() } else { PlayFlowRemote() } } else { MenuControllerView() } }
         // an online match is over: its result is on the TV, the phone takes everyone back to the Plaza
         else if session.multiplayerMatchID != nil && hub.matchOver != nil { HubMatchOverPanel(hub: hub) }
         else if session.showsOnlineTennisSetup { TennisRacketController(session: session) }
@@ -87,12 +89,27 @@ struct SportsHome: View {
         .overlay(alignment: .top) {
             if session.active && session.multiplayerCasting && !session.castScreen && hub.partyService.screenAway { CastScreenAwayBanner().padding(.horizontal, 14).padding(.top, 58) }
         }
-        // the TV is what holds the picture back (its Wi-Fi, a TV slow to take AirPlay, a warm phone): one tip, once per TV (TVLinkMonitor)
+        // 11-30: a Nearby match whose link to the host broke: this phone dials it again and says so
         .overlay(alignment: .top) {
-            if session.displayConnected, let tip = TVLinkMonitor.shared.tip { TVLinkTipBanner(tip: tip).padding(.horizontal, 14).padding(.top, 58) }
+            if session.active, hub.partyService.reconnectingToHost { NearbyReconnectingBanner(host: hub.partyService.hostName).padding(.horizontal, 14).padding(.top, 58) }
         }
         // a friend's phone nearby is hosting tennis: "Join <name>'s tennis game?", one tap joins (over any menu; never in a match)
-        .overlay(alignment: .top) { if !session.active { HubNearbyBanner(hub: hub).padding(.horizontal, 14).padding(.top, 58) } }
+        .overlay(alignment: .top) {
+            if !session.active {
+                VStack(spacing: 8) {
+                    HubNearbyBanner(hub: hub)
+                    // 12-01: LOCAL PLAY on everyone's phone (and nearby tennis): who is near, to invite
+                    if hub.showsPeopleNear { NearbyPeoplePanel(hub: hub) }
+                }.padding(.horizontal, 14).padding(.top, 58)
+            }
+        }
+        // 12-01: the host's phone mid-game when a friend's link dropped: their place is kept, and it says so
+        .overlay(alignment: .top) {
+            if session.active, hub.partyService.isOwner, hub.partyService.nearbyPhones, hub.partyService.lobby?.phase == .playing,
+               case let away = (hub.partyService.lobby?.participants ?? []).filter({ !$0.connected && $0.seat >= 0 && !$0.isGuest }).map(\.name), !away.isEmpty {
+                NearbyWaitingForFriendBanner(names: away).padding(.horizontal, 14).padding(.top, 58)
+            }
+        }
         // two phones: the host picks which phone is the screen (no TV; a TV is the screen otherwise)
         .overlay(alignment: .bottom) {
             if !session.active, !session.displayConnected, let sport = hub.localPlaySport, MultiplayerLobby.castSports.contains(sport),
@@ -102,7 +119,6 @@ struct SportsHome: View {
         }
         .task { while !Task.isCancelled { hub.nearbyTick(); try? await Task.sleep(for: .milliseconds(250)) } }
         .sheet(isPresented: $partyUI.settingsOpen) { PartySettingsView(dismiss: { partyUI.settingsOpen = false }).presentationDetents([.large]) }
-        .onOpenURL { clubHub.open(url: $0) }
         // how to play + play safe: before each lesson, and before the first game of each sport each time the app runs
         .overlay { if let request = playSafe.request { PlaySafeSheet(request: request).transition(.move(edge: .bottom)) } }
         // Game Center / Local Network / camera, asked in context (11-21), over everything including the play-safe card
@@ -117,7 +133,7 @@ struct SportsHome: View {
             // Not during an online match either: the bar opens Messages, and a palm on it mid-swing leaves the app, which ends the match
             // for the host and starts the guest's 15 s forfeit clock. Golf hides it for its own reasons.
             // (nor in handheld play: the deck is the bottom of the screen, level with the game above it)
-            // (nor over the menu on a phone with no TV: it fills the screen; Feedback is in the Clubhouse)
+            // (nor over the menu on a phone with no TV: it fills the screen; Feedback has its own tab)
             // (11-26: nor while tennis sets up: on a small phone the hold card ran under it)
             if (!session.active && !hub.onPhone) || (session.active && session.sport != "golf" && session.multiplayerMatchID == nil && !session.phonePlay
                 && !(session.sport == "tennis" && session.setupStage != .playing)) { BetaFeedbackBar() }
@@ -131,31 +147,9 @@ struct SportsHome: View {
                 session.command("presentationSkip")
             }
         })
-        .safeAreaInset(edge: .top) {
-            // (handheld play has its pause on the deck, and nothing over the game)
-            if showsExitBar {
-                VStack(spacing: 0) {
-                    IslandMenuBar {
-                        Text(session.displayConnected ? "Phone controller" : "Game controls")
-                        Spacer()
-                        Button {
-                            if session.multiplayerMatchID != nil { leavingOnline = true } else { session.exitGame() }
-                        } label: {
-                            Label("Exit Game", systemImage: "rectangle.portrait.and.arrow.right")
-                                .padding(.horizontal, 12).frame(minHeight: 44)
-                                .background(IslandUI.paper, in: Capsule())
-                                .overlay(Capsule().strokeBorder(IslandUI.ink.opacity(0.45), lineWidth: 1))
-                        }.buttonStyle(.plain).accessibilityIdentifier("controller-exit")
-                    }
-                    .confirmationDialog("Leave this game?", isPresented: $leavingOnline, titleVisibility: .visible) {
-                        Button("Leave game", role: .destructive) { session.exitGame() }
-                        if hub.inParty { Button("Leave party", role: .destructive) { hub.leaveParty() } }
-                        Button("Keep playing", role: .cancel) {}
-                    } message: { Text(hub.inParty ? "Leave game: \(hub.leaveGameLine)\nLeave party: \(hub.leavePartyLine)" : hub.leaveGameLine) }
-                    if showsOnlineMatchOverlay { MultiplayerMatchOverlay(showsLeave: false) }
-                }
-            }
-        }
+        // 11-30: no "Exit Game" bar over the controller any more. It left a solo game in one tap with no question, and in a match it
+        // was a second, different way out next to the pause button. Every controller has one pause button, and the pause menu has
+        // Resume and Leave match (MatchPause.swift).
     }
 
     private var withOverlays: some View {
@@ -195,9 +189,13 @@ struct SportsHome: View {
                 }
             }.handheldLift(session.phonePlay, base: 16)
         }
+        // who is waiting on whom (reconnecting, setting up, left); never a Leave of its own (the pause menu has it) and never a pause
+        // (MatchPausedByOverlay says that, with Resume for everyone)
         .overlay(alignment: .top) {
-            if showsOnlineMatchOverlay && !showsExitBar { MultiplayerMatchOverlay() }
+            if showsOnlineMatchOverlay { MultiplayerMatchOverlay(showsLeave: false, showsPauses: false) }
         }
+        // a friend paused the match: "Paused by <name>", Resume for everyone, Leave match, over every controller
+        .overlay { MatchPausedByOverlay(session: session).animation(.easeOut(duration: 0.2), value: hub.partyService.pausedByOthers) }
     }
 
     private var withWatches: some View {
@@ -226,8 +224,20 @@ struct SportsHome: View {
         .onChange(of: session.displayConnected) { _, on in SportsDisplays.shared.phoneOrientationChanged(); if !on { RecordingService.shared.displayLost() } }
     }
 
-    var body: some View {
+    // 12-04 PLAY flow: PLAY on the menu opens it; a match, a lost menu or a guest's phone closes it; a closed station goes back to it
+    private var withPlayFlowWatches: some View {
         withLobbyWatches
+        .onChange(of: hub.menuScreen) { _, screen in playFlow.menuScreenChanged(screen, onboardingDone: onboarding.step == .done, matchActive: session.active) }
+        .onChange(of: session.active) { _, active in if active { playFlow.matchStarted() } else { PlayFlowTV.shared.sync() } }
+        .onChange(of: session.displayConnected) { _, _ in PlayFlowTV.shared.sync() }
+        .onChange(of: hub.onPhone) { _, _ in PlayFlowTV.shared.sync() }
+        .onChange(of: hub.phase) { _, phase in if phase != .live { playFlow.close() } }
+        .onChange(of: hub.menuLeader) { _, leader in if !leader { playFlow.close() } }
+        .onChange(of: hub.station) { old, now in if old != nil, now == nil { playFlow.stationClosed(matchActive: session.active) } }
+    }
+
+    var body: some View {
+        withPlayFlowWatches
         .task { await launch() }
         .background(DisplayRegistration().frame(width:0,height:0))
         .onChange(of:scenePhase) { _,phase in scenePhaseChanged(phase) }
@@ -337,10 +347,11 @@ struct SportsHome: View {
         if phase == .active {
             PermissionGate.shared.appBecameActive()   // back from Settings or Apple's prompt: what is now allowed goes on
             let away = AwayPolicy.shared.returned()
+            ReviewPrompter.shared.appBecameActive(away: away); RetentionNotifications.shared.appBecameActive()
             hub.returned(after: away)
             clubHub.returned(after: away)
             ClubSignIn.presentPending(); clubHub.start(); Task { await clubHub.refresh() }
-        } else if phase == .background { AwayPolicy.shared.left(); clubHub.background() }
+        } else if phase == .background { AwayPolicy.shared.left(); clubHub.background(); RetentionNotifications.shared.reschedule() }
         clubHub.updateBanner()
         // a local match pauses; in an online match only this player's controller rests (the match goes on): Ready takes it back
         // Online, only the background is leaving: a banner or Control Center over the app (inactive) left the player "away" and the
@@ -444,8 +455,24 @@ struct GolfPartyEmoteControls: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
+            if let watching = party.watching, !watching.isEmpty {
+                // golf together, holed out: whom to watch until the hole is over (GolfGame.Together.cs)
+                HStack(spacing:12) {
+                    Button { session.command("golfSpectate", value: -1) } label: { Image(systemName:"chevron.left").font(.system(size:22,weight:.heavy)).frame(width:52,height:52) }
+                        .accessibilityIdentifier("golf-watch-previous")
+                    VStack(spacing:2) {
+                        Text("WATCHING").font(MapFont.semi(13)).opacity(0.8)
+                        Text(watching).font(MapFont.bold(24)).lineLimit(1).minimumScaleFactor(0.6)
+                    }.frame(maxWidth:.infinity)
+                    Button { session.command("golfSpectate", value: 1) } label: { Image(systemName:"chevron.right").font(.system(size:22,weight:.heavy)).frame(width:52,height:52) }
+                        .accessibilityIdentifier("golf-watch-next")
+                }.foregroundStyle(skin.cream).buttonStyle(.plain)
+            } else if party.together == true {
+                Text(party.phase == "result" ? "Your shot" : "Your ball's in the air").font(MapFont.bold(24)).foregroundStyle(skin.cream)
+            } else {
             Text(party.phase == "result" ? "Everyone can react" : "\(party.player)’s turn")
                 .font(MapFont.bold(24)).foregroundStyle(skin.cream)
+            }
             if party.shared {
                 Text(party.phase == "result" ? "Choose a player, then an emote." : "React as a guest while \(party.player) takes their shot.").font(MapFont.semi(14)).foregroundStyle(skin.cream)
             }

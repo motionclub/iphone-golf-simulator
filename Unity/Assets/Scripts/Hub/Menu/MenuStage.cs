@@ -90,8 +90,11 @@ namespace GolfArcade.Hub.Menu
             int want = solo ? -1 : SlotStance[Mathf.Clamp(slot, 0, SlotStance.Length - 1)];
             if (hero.Stance != want) hero.SetStance(want);
         }
+        /// MENU POSES 12-04: the sport poses (MenuPoses) replace the Heroic stance (MENU_POSES=0: the stance as before).
+        public readonly MenuPoseLineup Lineup = new MenuPoseLineup();
         void HoldPoses()
         {
+            if (MenuPoses.On) { Lineup.Tick(world, remotes, Friends, Solo, ReduceMotion); if (remotes) for (int i = 0; i < Friends.Count; i++) if (Solo) Pose(remotes.HeroOf(Friends[i]), i + 1, true); return; }
             Pose(world.Player ? world.Player.hero : null, 0, Solo);
             if (remotes) for (int i = 0; i < Friends.Count; i++) Pose(remotes.HeroOf(Friends[i]), i + 1, Solo);
         }
@@ -144,7 +147,7 @@ namespace GolfArcade.Hub.Menu
             Frame(c, fov);
         }
 
-        /// UPRIGHT FRAMING (POLISH 11-24): an upright phone's tall view put the hero's head in the tab bar (Locker, Clubhouse) or stood the squad
+        /// UPRIGHT FRAMING (POLISH 11-24): an upright phone's tall view put the hero's head in the tab bar (Locker, Shop) or stood the squad
         /// mid-screen over an empty floor (Home). The pose stays the one the venue plates were baked from; only the lens moves: off Home it
         /// zooms so the hero runs from just under the tabs to just above the panel, on Home (whose width holds the squad) it only slides the
         /// picture so the feet stand near PLAY. A vertical lens shift (projection [1,2]), eased, so a screen change glides instead of cutting.

@@ -87,7 +87,7 @@ final class MatchHeroLockerTests: XCTestCase {
                 }
             }
             let frame = try XCTUnwrap(hero.childNode(withName: "Racket_Racket_Classic", recursively: true)?.geometry?.firstMaterial?.diffuse.contents as? UIColor)
-            assertColour(frame, hex: try XCTUnwrap(p.outfitHex("racket")), "the locker's racket colour tints the frame")
+            XCTAssertNil(p.outfitHex("racket"), "12-02: the racket keeps its own colour (no locker pick tints the frame)")
             let strings = try XCTUnwrap(hero.childNode(withName: "Racket_StringBed", recursively: true)?.geometry?.firstMaterial?.diffuse.contents as? UIColor)
             XCTAssertNotEqual(channels(strings), channels(frame), "the strings keep their own colour")
             // the body is a real human-height mannequin on the stage, bald: the top of the head is the top of the body

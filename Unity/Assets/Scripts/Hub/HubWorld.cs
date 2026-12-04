@@ -91,17 +91,19 @@ namespace GolfArcade.Hub
 
         // ------------------------------------------------------------------ look and body
         /// The locker's look on the menu hero (changes show live). Hex strings without '#', "" = the kit's own colour.
-        public void ApplyLook(bool female, string skinHex, int skinIndex, string shirt, string shorts, string shoes, string racket, string back = null, string accessorySkin = null, string hat = null)
+        public void ApplyLook(bool female, string skinHex, int skinIndex, string shirt, string shorts, string shoes, string racket, string back = null, string accessorySkin = null, string hat = null, string face = null)
         {
             if (!Player) return;
-            lastLook = () => ApplyLook(female, skinHex, skinIndex, shirt, shorts, shoes, racket, back, accessorySkin, hat);
+            lastLook = () => ApplyLook(female, skinHex, skinIndex, shirt, shorts, shoes, racket, back, accessorySkin, hat, face);
             Player.SetHero(female);
             Player.SetBackCarry(back);   // MENU HERO: golf bag, racket or nothing on the back (the locker's pick)
             Player.SetHat(hat);          // 11-25 LOCKER: the kit's cap, a chosen cap, or none
+            Player.SetFace(face);        // COSMETICS 11-29: the cigar, or nothing
             var look = Player.look; if (!look) return;
             var skin = !string.IsNullOrEmpty(skinHex) ? HeroKit.Hex(skinHex) : HeroKit.Hex(HeroKit.SkinHex[Mathf.Clamp(skinIndex, 0, 5)]);
             look.SetSkin(skin);
             look.SetKit(shirt, shorts, shoes);
+            Player.RememberLook(skin, shirt, shorts, shoes);   // MENU POSES 12-04: the golfer figure in the golf pose wears it too
             look.SetRacketColour(!string.IsNullOrEmpty(racket) ? HeroKit.Hex(racket) : new Color(0, 0, 0, 0));
             HeroAccessories.For(look).SetFinish(accessorySkin);
         }

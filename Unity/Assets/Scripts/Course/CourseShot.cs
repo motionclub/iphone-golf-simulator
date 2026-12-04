@@ -543,6 +543,15 @@ namespace GolfArcade.Course
             for (int bounce = 0; bounce < 12; bounce++)
             {
                 var here = new CoursePoint(x, d);
+                // Coming down on the cup itself drops it (12-01, Adnan: "better chances of long distance makes via bounces";
+                // a hop used to carry straight over the hole, which was only looked at once the ball rolled). The roll
+                // below finds it at rest on the hole and holes it.
+                if (DropsInFromAHop(hole, here, vx, vd))
+                {
+                    if (time >= next) path.Add((x, 0, d));
+                    path.Add((hole.Pin.X, 0, hole.Pin.D));
+                    return (0, 0, (path.Count - 1) * SampleInterval);
+                }
                 var lie = hole.LieAt(here);
                 if (lie == CourseLie.Water) { vh = 0; break; }   // the roll finds it wet where it lies
                 // The ground it comes down on, no steeper than a bank a ball can land on (a steeper one is met as a face, below).
@@ -607,6 +616,18 @@ namespace GolfArcade.Course
             }
             path.Add((x, 0, d));
             return (vx, vd, (path.Count - 1) * SampleInterval);
+        }
+
+        /// A ball dropping out of the air has longer to fall below the far rim than one rolling across, so the cup takes it
+        /// this many times quicker along the ground (12-01: a chip or a pitch hopping onto the hole goes in, as in the
+        /// arcade games; a full iron arriving on the full still skips out).
+        public const double HopCaptureFactor = 3;
+
+        /// Whether a ball coming down at `at`, moving `vx, vd` (yards/s) along the ground, drops into today's cup.
+        public static bool DropsInFromAHop(Hole hole, CoursePoint at, double vx, double vd)
+        {
+            double offset = at.DistanceTo(hole.Pin), cup = hole.CupRadius;
+            return offset <= cup && Math.Sqrt(vx * vx + vd * vd) <= HopCaptureFactor * CaptureSpeed(offset, cup);
         }
 
         /// The ground under a landing ball, lie by lie (CourseLies.Ground), under today's rules: sticky greens hold
@@ -1069,20 +1090,21 @@ namespace GolfArcade.Course
                 // on the soft edge of the cup, dying: it is drawn over the rim (see CupEdgeReach)
                 double edge = toCup > cup && toCup < cup + CupEdgeReach && speed < CupEdgeSpeed
                     ? 1 - (toCup - cup) / CupEdgeReach : 0;
+                // Resting on the hole (or struck or hopped in from over it: Hops leaves a ball that dropped in at the pin):
+                // it drops. (Before the stop below, which would otherwise leave a still ball sitting on the hole.)
+                if (toCup <= cup && (speed <= 0.001 || elapsed <= time))
+                {
+                    x = hole.Pin.X; d = hole.Pin.D;
+                    holed = elapsed;
+                    path.Add((x, -DropDepth, d));
+                    break;
+                }
                 // Stopped, unless the face it sits on is steep enough to start it rolling again.
                 if (speed < 0.02 && downhill < decel * 0.9 && edge <= 0) break;
 
                 // At the cup: decided once, as the ball's centre crosses onto the hole (see
                 // CrossTheCup) — it drops, catches the far lip and spins out, or skims over.
                 double dx = speed > 0.001 ? vx / speed : 0, dd = speed > 0.001 ? vd / speed : 0;
-                if (toCup <= cup && (speed <= 0.001 || elapsed <= time))
-                {
-                    // Resting on the hole (or struck from over it): it drops.
-                    x = hole.Pin.X; d = hole.Pin.D;
-                    holed = elapsed;
-                    path.Add((x, -DropDepth, d));
-                    break;
-                }
                 if (toCup > cup) overCup = false;
                 else if (!overCup)
                 {

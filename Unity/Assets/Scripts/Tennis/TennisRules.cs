@@ -995,7 +995,10 @@ namespace GolfArcade.Tennis
         /// clean hit lands at the lane's full depth, as before.
         public const float SoftSwing = .3f, HardSwing = .9f;
         public static float DepthFromSwing(float power) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(SoftSwing, HardSwing, power));
-        public static Vector3 SwingPlacement(float aim, float quality, float rollX, float rollZ, float power = -1)
+        /// `halfWidth`: the court's sideline (12-03 doubles: TennisDoubles.HalfWidth). The singles placement is stretched sideways to
+        /// it, so the side lanes use the tramlines and every ball in or out of the singles court is in or out of the doubles one
+        /// the same way (a risky hard swing aims at, and is carried past, the doubles sideline). Singles is unchanged.
+        public static Vector3 SwingPlacement(float aim, float quality, float rollX, float rollZ, float power = -1, float halfWidth = CourtHalfWidth)
         {
             float control = Mathf.SmoothStep(0, 1, Mathf.Clamp01(quality / .85f));
             float side = SideFromSwing(aim);
@@ -1019,6 +1022,7 @@ namespace GolfArcade.Tennis
             // ...and without the timing to hold it, it carries past them: wide on a side lane, long down the middle.
             float push = RiskPush(power, quality);
             if (push > 0) { if (side != 0) landing.x += Mathf.Sign(side) * push; else landing.z += push; }
+            landing.x *= halfWidth / CourtHalfWidth;
             return landing;
         }
 

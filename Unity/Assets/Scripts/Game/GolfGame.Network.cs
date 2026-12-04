@@ -69,7 +69,7 @@ namespace GolfArcade.Game {
             if(!soloGolfer)soloGolfer=golfer;
             soloGolfer.SetVisible(false);
             foreach(var old in partyGolfers.Values)if(old)Destroy(old.gameObject);
-            partyGolfers.Clear();partyEmotes.Clear();
+            partyGolfers.Clear();partyEmotes.Clear();ResetTogether();
             foreach(var p in c.participants.Where(p=>p.seat>=0)) {
                 // the whole locker look, as the golfer looks alone (skin, kit, hair colour and cut, shoes)
                 var look=new CharacterLook {Body=p.female?1:0,Skin=p.loadout?.skinHex??"",Shirt=p.loadout?.shirtHex??"",Shorts=p.loadout?.shortsHex??"",
@@ -83,8 +83,8 @@ namespace GolfArcade.Game {
         public bool CanNetworkEmote(int seat) {
             var n=SportsMultiplayer.Instance;var s=n?.GolfState;
             var player=s?.golfers.FirstOrDefault(p=>p.seat==seat);
-            return n && n.Running && player!=null && !player.dnf && !s.paused && !s.complete && s.phase!="intro"
-                && (seat!=s.turn || s.phase=="result") && s.time-player.emoteAt>=1.5 && n.Configuration.Controls(n.Configuration.localID,seat);
+            return n && n.Running && player!=null && !player.Out && !s.paused && !s.complete && s.phase!="intro"
+                && (s.together ? player.play!="aim" : seat!=s.turn || s.phase=="result") && s.time-player.emoteAt>=1.5 && n.Configuration.Controls(n.Configuration.localID,seat);
         }
         public bool PlayNetworkEmote(int seat,int slot) {
             if(slot<0||slot>2||!CanNetworkEmote(seat))return false;
@@ -101,8 +101,11 @@ namespace GolfArcade.Game {
             var right=Vector3.Cross(Vector3.up,direction).normalized;int index=0;
             foreach(var p in state.golfers) {
                 if(!partyGolfers.TryGetValue(p.seat,out var model))continue;
-                model.SetVisible(!p.dnf);if(p.dnf||p.seat==state.turn)continue;
-                var spot=at-right*(2.7f+.8f*index)+direction*(index==1?-.9f:index==2?1.3f:.2f);index++;
+                model.SetVisible(!p.Out);if(p.Out||p.seat==state.turn)continue;
+                // (the first three as before; with a bigger table, the rest make a second row back from the first: 12-02, up to 8)
+                int k=index-3;
+                var spot=index<3?at-right*(2.7f+.8f*index)+direction*(index==1?-.9f:index==2?1.3f:.2f)
+                    :at-right*(2.9f+.85f*k)+direction*(-2.0f-.35f*(k%2));index++;
                 model.transform.position=HoleView.ToWorld(HoleView.ToCourse(spot));
                 var facing=at-model.transform.position;facing.y=0;
                 model.transform.rotation=Quaternion.LookRotation(facing.sqrMagnitude>.01f?facing:direction);
@@ -112,7 +115,7 @@ namespace GolfArcade.Game {
         /// The others' reactions, whenever they send one.
         void PartyEmotes(NetworkGolfState state) {
             foreach(var p in state.golfers) {
-                if(!partyGolfers.TryGetValue(p.seat,out var model)||p.dnf||p.emoteID<=partyEmotes[p.seat])continue;
+                if(!partyGolfers.TryGetValue(p.seat,out var model)||p.Out||p.emoteID<=partyEmotes[p.seat])continue;
                 partyEmotes[p.seat]=p.emoteID;
                 var participant=partyConfiguration.participants.First(x=>x.seat==p.seat);
                 var ids=TennisEmotes.Normalize(participant.loadout?.emotes);
@@ -156,9 +159,12 @@ namespace GolfArcade.Game {
             if(state.phase=="loading") {
                 // built here; another phone is still building it
                 Swing.Armed=false;
-                var tee=HoleView.ToWorld(hole.Tee);heading=hole.Tee.HeadingTo(hole.RecommendedTarget(hole.Tee));
-                if(partyGolfers.TryGetValue(state.turn,out var first))golfer=first;
-                golfer.Stand(tee,AimDirection());PlaceParty(state,tee,LineOfPlay(hole.Tee));
+                if(state.together) { EndWatching();PlaceTogether(state); }
+                else {
+                    var tee=HoleView.ToWorld(hole.Tee);heading=hole.Tee.HeadingTo(hole.RecommendedTarget(hole.Tee));
+                    if(partyGolfers.TryGetValue(state.turn,out var first))golfer=first;
+                    golfer.Stand(tee,AimDirection());PlaceParty(state,tee,LineOfPlay(hole.Tee));
+                }
                 hud.SetStatus("Waiting for everyone to arrive…");
                 return;
             }
@@ -166,14 +172,22 @@ namespace GolfArcade.Game {
                 // the intro starts together on every phone, in the cut the host chose
                 if(introBegunFor!=state.hole){introBegunFor=state.hole;if(Current==State.Intro)BeginGolfPresentation();}
                 Swing.Armed=false;
-                var tee=HoleView.ToWorld(hole.Tee);heading=hole.Tee.HeadingTo(hole.RecommendedTarget(hole.Tee));
-                if(partyGolfers.TryGetValue(state.turn,out var first))golfer=first;
-                golfer.Stand(tee,AimDirection());PlaceParty(state,tee,LineOfPlay(hole.Tee));
+                if(state.together) { EndWatching();PlaceTogether(state); }
+                else {
+                    var tee=HoleView.ToWorld(hole.Tee);heading=hole.Tee.HeadingTo(hole.RecommendedTarget(hole.Tee));
+                    if(partyGolfers.TryGetValue(state.turn,out var first))golfer=first;
+                    golfer.Stand(tee,AimDirection());PlaceParty(state,tee,LineOfPlay(hole.Tee));
+                }
                 if(Current==State.Intro) TickGolfPresentation(state.paused?0:Mathf.Min(Time.unscaledDeltaTime,.1f));   // (a long frame — the load — must not eat the flyover)
                 hud.SetStatus("Ready · everyone starts together");
                 return;
             }
-            if(state.phase=="holeDone") { NetworkHoleDone(state); return; }
+            // 12-04 elimination golf (GolfGame.Elimination.cs): the cut after a hole, the final's call
+            if(state.phase=="cut") { if(state.together){EndWatching();ShowClock(null,false);} EliminationCutFrame(state); return; }
+            EliminationFrame(state);
+            if(state.phase=="holeDone") { if(state.together){EndWatching();ShowClock(null,false);} NetworkHoleDone(state); return; }
+            // 12-02: everyone at once (GolfGame.Together.cs)
+            if(state.together) { if(cardShownFor>=0&&!state.complete){cardShownFor=-1;hud.HideScorecard();} TogetherFrame(net,state); return; }
             if(cardShownFor>=0&&!state.complete){cardShownFor=-1;hud.HideScorecard();}
             var active=state.golfers.FirstOrDefault(p=>p.seat==state.turn);if(active==null)return;
             if(networkCardRevision!=state.revision||networkTurn!=state.turn){
@@ -184,6 +198,7 @@ namespace GolfArcade.Game {
             var shot=net.GolfShot!=null&&net.GolfShot.id==state.shotID?net.GolfShot:state.shot!=null&&state.shot.id==state.shotID?state.shot:null;
             if((state.phase=="flight"||state.phase=="result")&&shot!=null) NetworkShotFrame(net,state,shot);
             else NetworkAimFrame(net,state,active);
+            EliminationStatus(state);
             if(state.playoff&&!state.complete&&state.phase=="aim") hud.SetStatus($"Playoff · {NetworkName(state.turn)} · closest to the hole wins");
         }
 
@@ -237,8 +252,12 @@ namespace GolfArcade.Game {
         }
 
         /// The host's path, drawn as it sends it (a phone whose own flight of the shot would differ).
+        /// Where this shot is: the round's phase, or playing together its golfer's own.
+        string ShotPhase(NetworkGolfState state,NetworkGolfShot shot)=>state.together?state.golfers.FirstOrDefault(g=>g.seat==shot.seat)?.play??"":state.phase;
+        double ShotResultUntil(NetworkGolfState state,NetworkGolfShot shot)=>state.together?state.golfers.FirstOrDefault(g=>g.seat==shot.seat)?.until??state.time:state.resultUntil;
         void FollowHostPath(SportsMultiplayer net,NetworkGolfState state,NetworkGolfShot shot) {
-            if(state.phase=="flight"&&shot.path!=null&&shot.path.Length>1) {
+            string phase=ShotPhase(state,shot);
+            if(phase=="flight"&&shot.path!=null&&shot.path.Length>1) {
                 double at=Math.Max(0,state.time+(state.paused?0:net.RenderAdvance)-shot.start-NetworkGolfRound.StrikeLead);
                 double index=shot.duration<=0?shot.path.Length-1:Math.Min(shot.path.Length-1,at/shot.duration*(shot.path.Length-1));
                 int lo=(int)index,hi=Math.Min(lo+1,shot.path.Length-1);
@@ -250,7 +269,7 @@ namespace GolfArcade.Game {
                 }else{ball.gameObject.SetActive(true);ball.position=position;}
                 rig.Follow(position,(position-networkBallPrevious)/Mathf.Max(.001f,Time.unscaledDeltaTime),shot.club==(int)GolfClub.Putter);networkBallPrevious=position;
                 Current=State.Flight;
-            } else if(state.phase=="result") {
+            } else if(phase=="result") {
                 Current=State.Result;wasNetworkResult=true;
                 if(resultShot!=shot.id) {
                     resultShot=shot.id;golfer.Perform("Idle");
@@ -264,7 +283,7 @@ namespace GolfArcade.Game {
                         new CoursePoint(shot.restX,shot.restD).DistanceTo(hole.Pin),shot.club==(int)GolfClub.Putter,shot.holed);
                     rig.SnapNext();
                 }
-                shotResultPanel.SetCountdown(Mathf.Min(3f,(float)Math.Max(0,state.resultUntil-state.time)),"NEXT PLAYER");
+                shotResultPanel.SetCountdown(Mathf.Min(3f,(float)Math.Max(0,ShotResultUntil(state,shot)-state.time)),state.together?"NEXT SHOT":"NEXT PLAYER");
                 rig.FrameGolfParty(HoleView.ToWorld(new CoursePoint(shot.originX,shot.originD)),AimDirection(),true);
             }
             var plan=hud.Map;plan.Ball=ball.position;plan.Pin=HoleView.ToWorld(hole.Pin);plan.ShowBall=true;plan.ShowLanding=false;
@@ -284,7 +303,7 @@ namespace GolfArcade.Game {
             if(state.complete) {
                 Swing.Armed=false;if(NativeShotReady)RequireNativeReady();
                 if(Current!=State.RoundDone){EndNetworkShot();if(shotResultPanel)shotResultPanel.gameObject.SetActive(false);holeOutCard?.Hide();Current=State.RoundDone;aimLine.positionCount=0;RefreshControls();}
-                NetworkHoleCard(state,false);
+                if(state.elimination) EliminationResultCard(state); else NetworkHoleCard(state,false);
                 hud.SetStatus("Round complete");
                 return;
             }
@@ -329,16 +348,17 @@ namespace GolfArcade.Game {
             aimedByPlayer=false;networkLook=0;networkLoadShown=0;networkWoundUp=false;
             rig.SnapNext();
             BeginAim(false);
+            golfer.Snap();   // GOLF ADDRESS 12-01: a cut to the golfer up: at address from the first frame (see BeginAim)
             PlaceParty(state,ball.position,LineOfPlay(ballAt));
             if(networkMine) { sentHeading=double.NaN;sentClub=-1;sentLook=0;sentLoad=0; }
             else { RequireNativeReady();FollowNetworkAim(state,active,true); }
             var sheet=hud.Controller;
             // whose shot, on the phone's controller
-            if(networkMine && sheet!=null && sheet.Alive) sheet.SetPlayer(state.golfers.Count(p=>!p.dnf)>1?NetworkName(state.turn):"");
+            if(networkMine && sheet!=null && sheet.Alive) sheet.SetPlayer(state.golfers.Count(p=>!p.Out)>1?NetworkName(state.turn):"");
             // The TV says whose shot it is when the players are on their own phones; on one shared phone the turn just passes.
             var cfg=SportsMultiplayer.Instance.Configuration;
-            bool allOnThisPhone=state.golfers.All(p=>p.dnf||cfg.Controls(cfg.localID,p.seat));
-            if(newPlayer && !allOnThisPhone && state.golfers.Count(p=>!p.dnf)>1) {
+            bool allOnThisPhone=state.golfers.All(p=>p.Out||cfg.Controls(cfg.localID,p.seat));
+            if(newPlayer && !allOnThisPhone && state.golfers.Count(p=>!p.Out)>1) {
                 bool green=hole.LieAt(ballAt).IsPuttingSurface();double toPin=ballAt.DistanceTo(hole.Pin);
                 string where=holeStrokes==0?"Off the tee":green?$"{toPin*3:F0} ft to the hole":$"{toPin:F0} yd to the pin";
                 hud.ShowTurn($"{NetworkName(state.turn)}'s shot",$"Stroke {holeStrokes+1}  ·  {where}",Lobby.PlayerColor(state.turn));
@@ -409,15 +429,21 @@ namespace GolfArcade.Game {
             var net=SportsMultiplayer.Instance;var state=net?.GolfState;
             if(state==null)return;
             var shot=state.shot;
+            // (together: this phone's own golfer is "up" whenever it is lining up; done, it watches someone)
+            int seat=TogetherSeat;var me=state.together?state.golfers.FirstOrDefault(g=>g.seat==seat):null;
+            if(me!=null) { int i=Array.IndexOf(state.golfers,me);shot=me.shot>=0&&state.shots!=null&&i<state.shots.Length&&state.shots[i]?.id==me.shot?state.shots[i]:null; }
+            string phase=me!=null?(me.play=="done"?"watch":state.phase=="play"?me.play:state.phase):state.phase;
             reading.party=new PartyControllerReading {
-                turn=state.turn,player=NetworkName(state.turn),phase=state.phase,shotID=state.shotID,
-                myTurn=net.Configuration.Controls(net.Configuration.localID,state.turn),
+                turn=me!=null?me.seat:state.turn,player=NetworkName(me!=null?(watching?watchSeat:me.seat):state.turn),phase=phase,shotID=me!=null?Math.Max(0,me.shot):state.shotID,
+                myTurn=me!=null?me.play=="aim"&&state.phase=="play":net.Configuration.Controls(net.Configuration.localID,state.turn),
                 shared=net.Configuration.participants.Any(p=>p.controllerID==net.Configuration.localID),
-                resultSeconds=state.phase=="result"?Math.Max(0,state.resultUntil-state.time):0,
+                together=state.together,watching=watching?NetworkName(watchSeat):"",
+                shotClock=me!=null&&me.play=="aim"?Math.Max(0,NetworkGolfRound.ShotClockSeconds-(state.time-me.aimAt)):0,
+                resultSeconds=me!=null?(me.play=="result"?Math.Max(0,me.until-state.time):0):state.phase=="result"?Math.Max(0,state.resultUntil-state.time):0,
                 carry=shot?.carry??0,roll=shot?.roll??0,apex=shot?.apex??0,total=(shot?.carry??0)+(shot?.roll??0),
                 putt=shot?.club==(int)GolfClub.Putter,
                 outcome=shot==null?"":shot.holed?"IN THE HOLE!":shot.penalty>0?"PENALTY +"+shot.penalty:shot.lie.ToUpperInvariant(),
-                players=state.golfers.Where(p=>!p.dnf).Select(p=>new PartyControllerPlayer {
+                players=state.golfers.Where(p=>!p.Out).Select(p=>new PartyControllerPlayer {
                     seat=p.seat,name=NetworkName(p.seat),controlled=net.Configuration.Controls(net.Configuration.localID,p.seat),canEmote=CanNetworkEmote(p.seat),
                     emotes=TennisEmotes.Normalize(net.Configuration.participants.First(n=>n.seat==p.seat).loadout?.emotes)
                 }).ToArray()
@@ -436,8 +462,8 @@ namespace GolfArcade.Game {
         /// Whoever is still to hole out here after this shot (null when nobody is): the hole-out card then says NEXT PLAYER.
         string NetworkStillToHoleOut() {
             var s=SportsMultiplayer.Instance?SportsMultiplayer.Instance.GolfState:null;if(s==null)return null;
-            int seat=s.shot!=null?s.shot.seat:s.turn;
-            var other=s.golfers.FirstOrDefault(p=>!p.dnf&&!p.holed&&p.seat!=seat);
+            int seat=s.together?TogetherSeat:s.shot!=null?s.shot.seat:s.turn;
+            var other=s.golfers.FirstOrDefault(p=>!p.Out&&!p.holed&&p.seat!=seat);
             return other==null?null:NetworkName(other.seat);
         }
         int cardShownFor=-1, introBegunFor=-1;
@@ -448,7 +474,7 @@ namespace GolfArcade.Game {
         void NetworkHoleDone(NetworkGolfState state) {
             if(holeDoneSent||!SportsMultiplayer.Active)return;
             holeDoneSent=true;
-            var mine=state.golfers.FirstOrDefault(g=>!g.dnf&&partyConfiguration.Controls(partyConfiguration.localID,g.seat))??state.golfers.FirstOrDefault(g=>!g.dnf);
+            var mine=state.golfers.FirstOrDefault(g=>!g.Out&&partyConfiguration.Controls(partyConfiguration.localID,g.seat))??state.golfers.FirstOrDefault(g=>!g.Out);
             if(mine!=null) SportsMultiplayer.Instance.Submit(new NetworkInput{action="golfHoleCardDone",value=state.hole,actorSeat=mine.seat});
         }
         /// Single player's card with others, from the host's cards: a row each and the standings, at the round's end.

@@ -151,7 +151,7 @@ struct IslandLadderScreen: View {
                 VStack(alignment: .leading, spacing: 18) {
                     IslandSelector(label: "Opponent", value: TennisCampaign.draw[menu.quickOpponent].name, focused: menu.isFocused("quickOpponent"), compact: compact) { _ = menu.adjust("quickOpponent", by: $0) }
                     IslandSelector(label: "Difficulty", value: TennisMenu.trainingLevels[menu.quickDifficulty].name, focused: menu.isFocused("quickDifficulty"), compact: compact) { _ = menu.adjust("quickDifficulty", by: $0) }
-                    IslandSelector(label: "Match length", value: ["3 games", "1 set", "Best of 3"][menu.quickLength], focused: menu.isFocused("quickLength"), compact: compact) { _ = menu.adjust("quickLength", by: $0) }
+                    IslandSelector(label: "Match length", value: TennisMenu.matchLength(menu.quickLength).title, focused: menu.isFocused("quickLength"), compact: compact) { _ = menu.adjust("quickLength", by: $0) }
                     IslandAction(title: "Start Match", focused: menu.isFocused("quickStart"), primary: true, compact: compact) { menu.tap("quickStart") }.padding(.top, 20)
                     if !menu.notice.isEmpty { IslandMenuNotice(menu: menu, compact: compact) }
                     Spacer(minLength: 12)
@@ -306,13 +306,12 @@ struct IslandSettingsScreen: View {
         case "relock": return Item(title: "Court direction", detail: "Point at the TV again at the start of your next match.", control: .action("Set again", danger: false))
         case "timing": return Item(title: "TV timing check", detail: "Point at the TV again at the start of your next match to re-time its picture.", control: .action("Run next match", danger: false))
         case "swingPrediction": return Item(title: "Swing prediction", detail: "A strong swing counts the moment it peaks, not a moment after. From your next match; turn off to compare.", control: .toggle(s.swingPrediction))
-        case "fastInput": return Item(title: "120 Hz swing input", detail: "Reads your swing twice as often during a tennis match on a TV, which stays at a steady 60. From your next match; turn off to compare.", control: .toggle(s.fastInput))
         case let g where g.hasPrefix("guide-"):
             let deck = GuideDeck(rowID: g)
             return Item(title: deck?.title ?? "Guide", detail: deck?.detail ?? "", control: .link)
         case "tennisCamera": return Item(title: "Tennis camera", detail: "Follow close behind your player or see the court from above. Applies to your next match.", control: .choice(["Chase", "Elevated"], s.tennisCamera == "elevated" ? 1 : 0))
-        case "picture": return Item(title: "Picture", detail: "Smooth keeps a steady frame rate and eases effects off if the phone needs it. Sharp keeps every effect, and older phones may drop frames. A TV is always 1080p at 60.", control: .choice(["Smooth", "Sharp"], s.picture == "sharp" ? 1 : 0))
-        case "fps": return Item(title: "Phone frame rate", detail: "Games on the phone's own screen. Auto picks 120 on newer ProMotion phones, 60 on the rest. A TV is always 60.", control: .choice(["Auto", "60", "120"], ["auto", "60", "120"].firstIndex(of: s.phoneFrameRate) ?? 0))
+        case "quality": return Item(title: "Quality", detail: "Auto picks what this iPhone holds at 60 fps. Higher is sharper, lower is lighter on the phone: \(s.graphicsPreset.summary) now. Phone screen and TV alike; set once, never changed during a game.", control: .stepper(GraphicsSettings.title(choice: s.graphicsQuality)))
+        case "fps": return Item(title: "Frame rate", detail: "Always 60 fps: on the phone, in handheld play and on a TV.", control: .choice(["60 fps"], 0))
         case "overscan": return Item(title: "Screen edge margin", detail: "Pulls the picture in from the edges if your TV crops it.", control: .stepper(s.overscan == 0 ? "None" : "\(Int(s.overscan * 100))%"))
         case "sound": return Item(title: "Sound", detail: "Menu and match sound.", control: .toggle(s.sound))
         case "haptics": return Item(title: "Haptics", detail: "Taps and buzzes on the phone.", control: .toggle(s.haptics))
@@ -738,7 +737,11 @@ struct OnlineGameCenterSheet: UIViewControllerRepresentable {
 struct MultiplayerMatchOverlay: View {
     var menu = TennisMenu.shared
     var compact = true
+    /// (11-30: false everywhere in a match: the pill went through the menu's focus grid, which has no "net-leave" once the menu has
+    /// left its online screens, so on a two-phone match it did nothing; leaving is the pause menu's Leave match)
     var showsLeave = true
+    /// "<name> paused": off on the phones, where MatchPausedByOverlay shows it with Resume for everyone.
+    var showsPauses = true
     private var service: MultiplayerService { menu.online.service }
     /// What the other players are doing that this player is waiting on, if anything.
     private func notice(for p: MultiplayerParticipant, in lobby: MultiplayerLobby) -> String? {
@@ -747,14 +750,14 @@ struct MultiplayerMatchOverlay: View {
         switch p.status {
         case .gone?: return "\(p.name) left the match"
         case .back?: return lobby.sport == .tennis ? "\(p.name) is getting ready · Match paused" : "\(p.name) is getting back in"
-        case .away?: return p.connected ? "\(p.name) paused" : lobby.phase == .calibrating ? "\(p.name) reconnecting" : "\(p.name) reconnecting · Match paused"
+        case .away?: return p.connected ? (showsPauses ? "\(p.name) paused" : nil) : lobby.phase == .calibrating ? "\(p.name) reconnecting" : "\(p.name) reconnecting · Match paused"
         case .here?: return nil
         case nil: break
         }
         if !p.connected { return lobby.phase == .calibrating ? "\(p.name) reconnecting" : "\(p.name) reconnecting · Match paused" }
         // A tennis player who came back mid-match points their phone at the TV again before play resumes.
         if lobby.sport == .tennis, lobby.phase == .playing, p.seat >= 0, !p.calibrated { return "\(p.name) is getting ready · Match paused" }
-        return p.paused == true ? "\(p.name) paused" : nil
+        return p.paused == true && showsPauses ? "\(p.name) paused" : nil
     }
     var body: some View {
         if let lobby = service.lobby, [.loading,.calibrating,.playing,.interrupted].contains(lobby.phase) {

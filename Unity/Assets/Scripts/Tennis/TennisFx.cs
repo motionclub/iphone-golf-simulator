@@ -130,6 +130,10 @@ namespace GolfArcade.Tennis
             return ps;
         }
 
+        /// 12-03: the player's hit makes no shockwave rings round the ball (set each frame by the game: the candy cane racket).
+        public bool NoContactRings;
+        void RingBurst(ParticleSystem ps, Vector3 at, int count, Color color, float size = -1) { if (!NoContactRings) Burst(ps, at, count, color, size); }
+
         static void Burst(ParticleSystem ps, Vector3 at, int count, Color color, float size = -1, Vector3 velocity = default)
         {
             var p = new ParticleSystem.EmitParams { position = at, startColor = color, applyShapeToPosition = true };
@@ -156,8 +160,8 @@ namespace GolfArcade.Tennis
             {
                 Heavy(at, new Color(1, .88f, .45f, 1), 1.05f);
                 Burst(impact, at, 1, new Color(1, .9f, .5f, .8f), 1.15f);
-                Burst(shock, at, 1, new Color(1, .85f, .45f, .8f), .42f);
-                Burst(shock, at, 1, new Color(1, .95f, .7f, .6f), .24f);
+                RingBurst(shock, at, 1, new Color(1, .85f, .45f, .8f), .42f);
+                RingBurst(shock, at, 1, new Color(1, .95f, .7f, .6f), .24f);
                 Burst(sparkle, at, 24, new Color(1, .9f, .5f, 1));
                 Burst(fuzz, at, 22, Felt);
                 Shake = Mathf.Max(Shake, 1.1f); Flash = Mathf.Max(Flash, .6f);
@@ -168,10 +172,10 @@ namespace GolfArcade.Tennis
             Color hot = supercharged ? new Color(.55f, .95f, 1f, 1) : TennisRules.ContactColor(grade);
             // Phase 4: the additive core stays under ~1.2 m and 75% so a Perfect at head height never whites out the face
             Burst(impact, at, 1, GolfArcade.EnvironmentArt.EnvironmentFx.Impact(new Color(hot.r, hot.g, hot.b, Mathf.Min(hot.a, .75f)),supercharged), Mathf.Min(scale, supercharged ? 1.2f : .95f));
-            Burst(shock, at, supercharged ? 2 : 1, new Color(hot.r, hot.g, hot.b, .8f), .3f * scale);
+            RingBurst(shock, at, supercharged ? 2 : 1, new Color(hot.r, hot.g, hot.b, .8f), .3f * scale);
             Burst(fuzz, at, 6 + strength * 3, Felt);
             if (grade >= Timing.Great || supercharged) Burst(sparkle, at, supercharged ? 22 : strength * 2, hot);
-            if (grade >= Timing.Perfect && !supercharged) { Burst(shock, at, 1, new Color(1, .95f, .6f, .7f), .38f); Burst(sparkle, at, 16, new Color(1, .95f, .6f, 1)); Flash = Mathf.Max(Flash, .25f); }
+            if (grade >= Timing.Perfect && !supercharged) { RingBurst(shock, at, 1, new Color(1, .95f, .6f, .7f), .38f); Burst(sparkle, at, 16, new Color(1, .95f, .6f, 1)); Flash = Mathf.Max(Flash, .25f); }
             if (supercharged || grade >= Timing.Perfect) Heavy(at, hot, supercharged ? 1.1f : .8f);
             // Score80 B: shake by tier; routine contact barely moves the frame
             Shake = Mathf.Max(Shake, supercharged ? 1 : grade >= Timing.Perfect ? .7f : grade >= Timing.Excellent ? .32f : grade >= Timing.Great ? .18f : .06f);
@@ -198,7 +202,7 @@ namespace GolfArcade.Tennis
                 var d = Random.onUnitSphere; d.y = Mathf.Abs(d.y) * .6f;
                 Burst(streak, at, GolfArcade.EnvironmentArt.EnvironmentFx.ParticleAt(i), new Color(c.r, c.g, c.b, .95f), -1, d.normalized * Random.Range(9f, 15f) * Mathf.Lerp(.8f, 1.1f, amount - .6f));
             }
-            Burst(ripple, at, 1, new Color(c.r, c.g, c.b, .55f), .35f * amount);
+            RingBurst(ripple, at, 1, new Color(c.r, c.g, c.b, .55f), .35f * amount);
         }
 
         /// The ball in the tape: a springy ring on the net and a puff of felt -- a comic beat, not an error screen.

@@ -40,38 +40,16 @@ final class SportsSession {
     var sound = (UserDefaults.standard.object(forKey:"range.soundEnabled") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(sound,forKey:"range.soundEnabled") }
     }
-    /// Render at 120fps on ProMotion phones. Off by default: 60 is the guaranteed target,
-    /// 120 is smoother where the phone can hold it.
-    /// Settings → Display → Phone frame rate, for games drawn on the phone's own screen (a TV is always 1080p at 60): "auto" (the
-    /// default: 120 on a ProMotion phone with an A17 Pro or newer, 60 on the rest), "60" or "120". (11-22: replaces the old "120 fps on
-    /// the phone" switch, which was off by default; a phone that had it on keeps 120.)
-    var phoneFrameRate = (UserDefaults.standard.string(forKey:"sports.phoneFrameRate"))
-        ?? ((UserDefaults.standard.object(forKey:"sports.highFrameRate") as? Bool) == true ? "120" : "auto") {
-        didSet { UserDefaults.standard.set(phoneFrameRate,forKey:"sports.phoneFrameRate") }
-    }
-    /// Settings → Display → Picture: "smooth" (the default: the frame rate comes first, effects step down to hold it) or "sharp" (every
-    /// effect and the panel's full resolution on the phone; older phones may drop frames). Unity TennisQuality.Sharp.
-    var picture = UserDefaults.standard.string(forKey:"sports.picture") ?? "smooth" {
-        didSet { UserDefaults.standard.set(picture,forKey:"sports.picture") }
-    }
-    /// The phone's own screen: 120 or 60 (Unity keeps it only if the panel reaches 120, and drops to 60 if the phone cannot hold it).
-    var phoneFps: Int {
-        let panel = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.session.role == .windowApplication }?.screen.maximumFramesPerSecond ?? 60
-        if panel < 120 || ProcessInfo.processInfo.isLowPowerModeEnabled { return 60 }
-        switch phoneFrameRate {
-        case "60": return 60
-        case "120": return 120
-        default: return Self.chipGeneration >= 16 ? 120 : 60
+    /// Settings → Display → Quality: "auto" (the phone-model table: GraphicsSettings.autoQuality) until the player picks a preset, then
+    /// theirs. Sent with every menu and match load; a change goes to the running menu at once (HubSession.sendGraphics). Always 60 fps.
+    var graphicsQuality = GraphicsSettings.storedChoice() {
+        didSet {
+            GraphicsSettings.store(graphicsQuality)
+            if graphicsQuality != oldValue { HubSession.shared.sendGraphics(); sendGraphics() }
         }
     }
-    /// The hardware model's generation ("iPhone16,1" → 16: A17 Pro and newer are 16+), as Unity's TennisQuality.ForModel reads it; 0 off a phone.
-    static let chipGeneration: Int = {
-        var info = utsname(); uname(&info)
-        let model = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        guard model.hasPrefix("iPhone"), let comma = model.firstIndex(of: ",") else { return 0 }
-        return Int(model[model.index(model.startIndex, offsetBy: 6)..<comma]) ?? 0
-    }()
+    /// The preset the game uses now ("low" … "ultra").
+    var graphicsPreset: GraphicsQuality { GraphicsSettings.resolved(choice: graphicsQuality) }
     /// A match is on with no other phone in it: the app's background checks (Game Center inbox, iCloud, friends) slow down or wait.
     var soloMatchActive: Bool { active && multiplayerMatchID == nil }
     var tennisCamera = UserDefaults.standard.string(forKey: "sports.tennisCamera") ?? "chase" {
@@ -113,6 +91,8 @@ final class SportsSession {
     let pointClips = PointClips()
     /// The tennis tutorial's current step, from Unity: (index, count, text).
     var finishedMatch: (won: Bool, score: String)?
+    /// This game reached its end (tennis match, golf round, bowling game, Daily Challenge): the review prompt counts it.
+    var completedGame = false
     private var resultPresentationReady = true
     /// Unity's numbers for the match just finished (aces, winners, rally, timing...), for the XP screen.
     var lastMatchStats: MatchStats?
@@ -167,18 +147,6 @@ final class SportsSession {
     /// (SteeringFilter.peakConfirm, read when the next match or court direction starts).
     var swingPrediction = (UserDefaults.standard.object(forKey:"sports.swingPrediction") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(swingPrediction,forKey:"sports.swingPrediction") }
-    }
-    /// Settings → Controls → 120 Hz swing input (off unless turned on, 11-22): on a TV the match loop reads the swing at 120 Hz while the
-    /// TV is still drawn at 60 (Unity InputRate). It runs the whole game twice per TV frame, and any pass over 8.3 ms gave the TV a late
-    /// frame: off by default so every TV gets a steady 60.
-    var fastInput = (UserDefaults.standard.object(forKey:"sports.fastInput") as? Bool) ?? false {
-        didSet { UserDefaults.standard.set(fastInput,forKey:"sports.fastInput") }
-    }
-    /// 120 only when it is on, this phone's panel reaches 120 (ProMotion) and Low Power Mode (which caps it at 60) is off.
-    private var inputHz: Int {
-        let panel = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.session.role == .windowApplication }?.screen.maximumFramesPerSecond ?? 60
-        return fastInput && panel >= 120 && !ProcessInfo.processInfo.isLowPowerModeEnabled ? 120 : 60
     }
     /// How hard hits land in the hand, 0.55 soft .. 1 full (RacketFeel.strengths).
     var hapticStrength = (UserDefaults.standard.object(forKey:"arcade.hapticStrength") as? Double) ?? 1 {
@@ -693,7 +661,7 @@ final class SportsSession {
     }
     func savePlayers() { PlayerRosterStore.save(players); HubSession.shared.lookChanged() }
     /// Start tennis from the front end: a campaign round against `opponent`, or training.
-    func startTennis(opponent: TennisOpponent?, round: Int?, mode: String? = nil, difficulty: Double, coach: [String] = [], preview: Bool, sets: Int? = nil, games: Int? = nil) {
+    func startTennis(opponent: TennisOpponent?, round: Int?, mode: String? = nil, difficulty: Double, coach: [String] = [], preview: Bool, sets: Int? = nil, games: Int? = nil, doubles: Bool = false) {
         calibrationMode = mode == "calibration"
         // (Unity knows the calibration court as plain training: the aim drill is switched on once the player is ready)
         let mode = mode == "tutorial" ? "exhibition" : mode == "calibration" ? "training" : mode
@@ -702,7 +670,7 @@ final class SportsSession {
         launchExtras = ["mode": mode ?? (opponent == nil ? "training" : "campaign"), "opponent": opponent?.key ?? "",
                         "opponentName": opponentName, "round": opponent?.round ?? "", "difficulty": difficulty,
                         "sets": sets ?? opponent?.sets ?? 1, "games": games ?? opponent?.games ?? 3,
-                        "coach": coach.joined(separator: "|")]
+                        "coach": coach.joined(separator: "|"), "doubles": doubles]
         start(preview: preview)
         launchExtras = [:]
     }
@@ -851,8 +819,8 @@ final class SportsSession {
             matchEmotes = EmoteCatalog.normalized(local.loadout?.emotes)
         }
         motion.setAimProfile(storedAimProfile())
-        pending=["holeFlyover":holeFlyover,"intros":consumePresentationIntroCut(),"bigMoments":presentationBigMoments,"presentationConstrained":reduceMotion || ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical,"version":1,"session":sessionID,"action":"start","sport":sport,"playerID":p.id.uuidString,"playerName":p.name,"female":p.standardFemale,"skin":p.standardSkin,"left":p.handedness == .left,"sound":sound && !(multiplayerControllerOnly && !phonePlay && (sport == "tennis" || !displayConnected)),"phonePlay":phonePlay,"castScreen":castOnPhone,"castController":multiplayerCasting && !castScreen,"haptics":haptics,"touch":preview,"token":Int(sessionToken),"fps":phoneFps,"picture":picture,"inputHz":inputHz,"bench":SportsSession.benchmark,"difficulty":tennisDifficulty,"venue":sport == "tennis" ? tennisVenue : sport == "bowling" ? bowlingVenue : "resort",
-                 "shirt":p.outfitHex("shirt") ?? "","shorts":p.outfitHex("shorts") ?? "","accent":p.outfitHex("accent") ?? "","racket":p.outfitHex("racket") ?? "",
+        pending=["holeFlyover":holeFlyover,"intros":consumePresentationIntroCut(),"bigMoments":presentationBigMoments,"presentationConstrained":reduceMotion || ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical,"version":1,"session":sessionID,"action":"start","sport":sport,"playerID":p.id.uuidString,"playerName":p.name,"female":p.standardFemale,"skin":p.standardSkin,"left":p.handedness == .left,"sound":sound && !(multiplayerControllerOnly && !phonePlay && (sport == "tennis" || !displayConnected)),"phonePlay":phonePlay,"castScreen":castOnPhone,"castController":multiplayerCasting && !castScreen,"haptics":haptics,"touch":preview,"token":Int(sessionToken),"fps":GraphicsSettings.fps,"quality":graphicsPreset.rawValue,"bench":SportsSession.benchmark,"difficulty":tennisDifficulty,"venue":sport == "tennis" ? tennisVenue : sport == "bowling" ? bowlingVenue : "resort",
+                 "shirt":p.outfitHex("shirt") ?? "","shorts":p.outfitHex("shorts") ?? "","accent":p.outfitHex("accent") ?? "","racket":p.outfitHex("racket") ?? "","hat":p.hat.accessoryID,
                  "skinHex":p.skinHex,"hairHex":p.hairHex,
                  "tips":false,"overscan":overscan,"tennisCamera":tennisCamera,
                  "hairStyle":p.hairStyle,"haircut":p.shownHaircut,"hairColor":p.hairColor,"faceShape":p.faceShape,
@@ -863,6 +831,8 @@ final class SportsSession {
         pending?["clubSkin"] = p.equipped(.club, sport: .golf).id
         pending?["ballSkin"] = p.equipped(.ball, sport: .golf).id
         pending?["accessorySkin"] = p.equipped(.accessory, sport: Sport(rawValue: sport) ?? .tennis).id
+        pending?["racketSkin"] = p.equipped(.racket, sport: .tennis).id
+        pending?["bowlingBallSkin"] = p.equipped(.ball, sport: .bowling).id
         pending?["emotes"] = matchEmotes
         for (key, value) in launchExtras { pending?[key] = value }
         // from the pointer menu: the match loads under the loading screen and starts as soon as it is built (no START to press: a
@@ -881,7 +851,8 @@ final class SportsSession {
                 guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
                 return args[index + 1]
             }
-            if let fps = value("--visual-fps").flatMap(Int.init), [60, 120].contains(fps) { pending?["fps"] = fps }
+            // (11-30: always 60; `--visual-quality low|medium|high|ultra` benches one Graphics preset)
+            if let quality = value("--visual-quality"), GraphicsQuality(rawValue: quality) != nil { pending?["quality"] = quality }
             if let venue = value("--visual-venue"), ["resort", "skyscraper", "volcano"].contains(venue) { pending?["venue"] = venue }
             if sport == "golf", let course = value("--visual-course"), GolfCourseChoice.allCases.map(\.rawValue).contains(course) { pending?["course"] = course }
             if args.contains("--visual-female") { pending?["female"] = true }
@@ -895,6 +866,7 @@ final class SportsSession {
             pending?["sets"] = 1; pending?["games"] = 1
         }
         matchBegan = ProcessInfo.processInfo.systemUptime; matchLoaded = false; playCheckpoint = nil; matchMode = pending?["mode"] as? String ?? ""
+        if !calibrationMode && !Self.benchmark { RetentionNotifications.shared.gameStarted() }
         Analytics.track("match_start", analyticsMatch(["from_menu": String(fromMenu), "phone_play": String(phonePlay),
                                                        "tv": String(displayConnected), "players": String(launchPlayers)]))
 
@@ -960,6 +932,11 @@ final class SportsSession {
         if sport != "tennis" { command("postGameTV", value: SportsDisplays.shared.showsTVOverlay ? 1 : 0) }
     }
 
+    /// Settings → Display → Quality changed with a match loaded (Unity applies it at once; NativeSportsSession "graphics").
+    func sendGraphics() {
+        guard active else { return }
+        sendJSON(["version":1,"session":sessionID,"action":"graphics","quality":graphicsPreset.rawValue])
+    }
     func command(_ action:String, value:Double=0, value2:Double=0) {
         guard active else { return }
         NSLog("[SportsSession] command=%@ value=%.2f",action,value)
@@ -1155,20 +1132,42 @@ final class SportsSession {
         SportsDiagnostics.write("pause reason=\(reason) phase=\(phase)")
         if multiplayerMatchID != nil { MultiplayerService.shared.shareDiagnostic("pause reason=\(reason) setup=\(setupStage)") }
         sendJSON(["version":1,"session":sessionID,"action":"pause","reason":reason]); paused=true; status=reason
+        // in a match every phone hears it at once ("Paused by <name>"), from this phone too (it may have no game running to say it)
+        if multiplayerMatchID != nil { MultiplayerService.shared.setMenuPaused(true) }
         // Bowling's controller has no Ready button: whatever paused it (Unity's own pause, the TV dropping), the pause menu comes up
         // so Resume is one tap away. Before, such a pause left the bowler frozen with "Hold to start" still on the phone (11-21 playtest).
-        if reason == "Paused on phone — tap Ready to continue" || sport == "bowling", ready, loading.finished, finishedMatch == nil {
+        // (11-30: the TV going away opens it too, so Connect TV is right there: before, golf's READY and tennis's Resume stayed on screen
+        // and did nothing without a TV)
+        if reason == "Paused on phone — tap Ready to continue" || sport == "bowling" || reason.hasPrefix("Display disconnected"), ready, loading.finished, finishedMatch == nil {
             menuPauseVisible = true
             if sport != "golf" { SportsDisplays.shared.showMenu(); if !displayConnected { SportsDisplays.shared.showMatchControls() } }
         }
     }
+    /// Another player tapped Resume for everyone (MultiplayerService.resumeEveryone, 11-30): a pause from this phone's own pause menu ends
+    /// as if Resume had been tapped here. Nothing else is touched: a tennis setup still in progress, or a TV that went away, keeps its pause.
+    func resumeAsked(by name: String) {
+        guard active, paused, menuPauseVisible, multiplayerMatchID != nil, setupStage == .playing || sport != "tennis" else { return }
+        SportsDiagnostics.write("resume asked by \(name)")
+        readyToPlay()
+        if !paused { resumedBy = name; resumedByAt = Date() }
+    }
+    /// Who resumed this phone's pause from another phone, shown for a moment over the controller.
+    private(set) var resumedBy: String?
+    private(set) var resumedByAt: Date?
     func resume() {
+        // 11-30: paused so long that the match let this player go (AwayPolicy's limit): back to the menu, saying why, not into a game
+        // that no longer has them (their throws or shots would be played twice)
+        if multiplayerMatchID != nil, MultiplayerService.shared.droppedFromMatch {
+            SportsDiagnostics.write("resume: this phone was dropped from the match while paused; leaving")
+            HubSession.shared.leaveOnlineMatch(); MultiplayerService.shared.noteDroppedWhilePaused(); return
+        }
         guard displayConnected || multiplayerControllerOnly || phonePlay || castScreen else { pause(reason: "Reconnect your TV or Mac to continue."); return }
         guard sport != "tennis" || setupStage == .playing else { status = SportsMotion.pointPrompt; SportsDiagnostics.write("resume blocked setup=\(setupStage)"); return }
         guard ready, phase == "steering" else { status="Tap Ready to set your center and play."; SportsDiagnostics.write("resume blocked ready=\(ready) phase=\(phase)"); return }
         menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true
-        if !displayConnected && !phonePlay { SportsDisplays.shared.restorePhoneControls() }
+        if !displayConnected && !phonePlay && !castScreen { SportsDisplays.shared.restorePhoneControls() }
         command("resume"); paused=false; status="Playing"
+        if multiplayerMatchID != nil { MultiplayerService.shared.setMenuPaused(false) }
         if sport == "tennis" { tennisControllerActive=true }
         SportsDiagnostics.write("resume phase=\(phase) target=\(target)")
     }
@@ -1642,7 +1641,7 @@ final class SportsSession {
 
     func receiveMatchFinish(won: Bool, score: String) {
         guard active, finishedMatch == nil else { return }
-        finishedMatch = (won, score)
+        finishedMatch = (won, score); completedGame = true
         if sport == "tennis" { postGameStage = .victory; postGameChoice = 0 }
         Analytics.track("match_finish", analyticsMatch(["won": String(won), "score": String(score.prefix(40)), "seconds": matchSeconds]))
         SportsDiagnostics.write("match finished: phone Next enabled; external=\(displayConnected)")
@@ -1783,7 +1782,7 @@ final class SportsSession {
     /// Analytics: the player's settings, once a session.
     func analyticsSettings() -> [String: String] {
         let p = players.indices.contains(playerIndex) ? players[playerIndex] : nil
-        return ["sound": String(sound), "haptics": String(haptics), "high_frame_rate": String(phoneFrameRate == "120"), "frame_rate": phoneFrameRate,
+        return ["sound": String(sound), "haptics": String(haptics), "frame_rate": String(GraphicsSettings.fps), "graphics_quality": graphicsQuality == GraphicsSettings.auto ? "auto_\(graphicsPreset.rawValue)" : graphicsPreset.rawValue,
                 "left_handed": String(p?.handedness == .left), "tv_connected": String(displayConnected), "reduce_motion": String(reduceMotion)]
     }
     /// Back from the background in a loaded match: play time counts again from now.
@@ -1879,6 +1878,13 @@ final class SportsSession {
             if let perf = FrameMeter.shared.stop() { Analytics.track("match_performance", analyticsMatch(perf)) }
             Analytics.track("match_end", analyticsMatch(["finished": String(finishedMatch != nil), "loaded": String(matchLoaded), "seconds": matchSeconds]))
         }
+        // 12-01: a game played to its end (not a lesson, calibration or quit): the review prompt after it, and the notification plan anew
+        if active {
+            let lesson = OnboardingFlow.shared.lessonSport != nil || LessonCenter.shared.active
+            if completedGame && !lesson && !calibrationMode && !Self.benchmark { ReviewPrompter.shared.gameFinished() }
+            RetentionNotifications.shared.gameEnded()
+        }
+        completedGame = false
         PlaySafeGate.shared.sessionEnded()
         if active { saveLearnedLag(); SportsDisplays.shared.beginExitCover() }
         menuPauseVisible = false
@@ -2009,6 +2015,7 @@ final class SportsSession {
                 Analytics.track("bowling_game_done", ["score": String(stats.score), "strikes": String(stats.strikes), "spares": String(stats.spares),
                                                       "gutters": String(stats.gutters), "players": String(stats.players), "rank": String(stats.rank), "venue": stats.venue])
                 TennisMenu.shared.bowlingFinished(stats)
+                completedGame = true
             case "bowlingCard": receivePostGameBoard(PostGameBoard(bowling: event["message"] as? String ?? ""))
             case "golfCard": receivePostGameBoard(PostGameBoard(golf: event["message"] as? String ?? ""))
             case "golfUnlock":
@@ -2045,8 +2052,6 @@ final class SportsSession {
             case "emoteResult": emoteNotice = event["message"] as? String ?? ""
             case "tvLink": TVLinkMonitor.shared.receive(event["message"] as? String ?? "")
             // 11-26: the frame-rate ladder (never under 30 fps or 720 lines)
-            case "perfStep": SportsDiagnostics.write("perf step \(event["message"] as? String ?? "")")
-            case "perfFloor": SportsDiagnostics.write("perf FLOOR \(event["message"] as? String ?? "")")
             case "introSkip":
                 let fields = (event["message"] as? String ?? "").split(separator: "|").compactMap { Int($0) }
                 let skip = fields.count == 3 ? IntroSkip(voted: fields[0], needed: fields[1], mine: fields[2] == 1) : nil
@@ -2104,6 +2109,7 @@ final class SportsSession {
                 if let result = HoleInOneResult(line: event["message"] as? String ?? "") {
                     Analytics.track("hole_in_one_done", ["day": String(result.day), "total": String(result.total), "aces": String(result.shots.filter { $0 == 1 }.count)])
                     DailyHoleInOne.shared.finished(result)
+                completedGame = true
                     DailyShare.shared.finished(result)   // the one-tap share: the clip of the three shots is made now
                 }
             case "golfRound":
@@ -2114,6 +2120,7 @@ final class SportsSession {
                         "coins": String(stats.coins), "daily": String(stats.daily != 0), "seconds": matchSeconds]))
                 }
                 if lastGolfRound == nil { lastGolfRound = stats; TennisMenu.shared.golfRoundFinished(stats) }
+                completedGame = true
             case "presentation":
                 recordPresentationEvent(event)
             case "matchOver":

@@ -51,22 +51,33 @@ namespace GolfArcade.Swing
             return curveDegrees > 0 ? (big ? ShotShape.Slice : ShotShape.Fade) : (big ? ShotShape.Hook : ShotShape.Draw);
         }
 
-        /// Ball speed a PERFECT strike adds (the sweet spot), a GREAT one, and at most a swing
-        /// faster than just committed (twice the committed speed or more).
-        public const double PerfectBonus = 0.06, GreatBonus = 0.03, FastBonus = 0.04;
-        /// Either way from swing to swing: ball speed, and spin (which moves the roll).
-        public const double SpeedScatter = 0.025, SpinScatter = 0.1;
+        /// Ball speed each grade adds on top of the club. The club's listed yards are what a PERFECT strike carries, near
+        /// enough to the yard (Adnan 12-01: "it often goes way further than the listed yardage, it should be approximately
+        /// accurate"; PERFECT used to add 6 % ball speed and a fast swing 4 % more, so a 240 driver carried up to 276).
+        /// A GREAT strike comes up a touch short, a GOOD or THIN one a little shorter; swinging harder than committed adds
+        /// nothing (the full swing is the whole club).
+        public const double PerfectBonus = 0, GreatBonus = -0.01, GoodBonus = -0.02, FastBonus = 0;
+        /// Spin either way from swing to swing (it moves the roll, not the carry).
+        public const double SpinScatter = 0.1;
 
-        /// The strike on top of the swing's power: the full swing is still the whole club, but a
-        /// pure one comes off the face faster, a fast one faster still, and every swing a little
-        /// differently — so the ball does not stop on the club's number every time. `luck` and
-        /// `spinLuck` are 0–1 draws for the scatter.
+        /// Ball speed either way from swing to swing, by grade: a PERFECT strike is all but exact (about a yard on a 7-iron),
+        /// a GOOD one up to about 3 % of the carry either way.
+        public static double SpeedScatter(StrikeGrade grade) => grade switch
+        {
+            StrikeGrade.Perfect => 0.005,
+            StrikeGrade.Great => 0.012,
+            _ => 0.02,
+        };
+
+        /// The strike on top of the swing's power: the full swing is the whole club, flown to its number by a pure
+        /// strike and a little short by a worse one, and every swing a little differently. `luck` and `spinLuck` are
+        /// 0–1 draws for the scatter.
         public static SwingImpact Pure(SwingImpact impact, StrikeReport report, double luck, double spinLuck)
         {
-            double grade = report.Grade switch { StrikeGrade.Perfect => PerfectBonus, StrikeGrade.Great => GreatBonus, _ => 0 };
+            double grade = report.Grade switch { StrikeGrade.Perfect => PerfectBonus, StrikeGrade.Great => GreatBonus, _ => GoodBonus };
             double commit = double.IsFinite(impact.Commit) ? impact.Commit : 1;
             double fast = FastBonus * Math.Max(0, Math.Min(1, commit - 1));
-            impact.SpeedBonus = grade + fast + (Math.Max(0, Math.Min(1, luck)) - 0.5) * 2 * SpeedScatter;
+            impact.SpeedBonus = grade + fast + (Math.Max(0, Math.Min(1, luck)) - 0.5) * 2 * SpeedScatter(report.Grade);
             impact.SpinScatter = (Math.Max(0, Math.Min(1, spinLuck)) - 0.5) * 2 * SpinScatter;
             return impact;
         }

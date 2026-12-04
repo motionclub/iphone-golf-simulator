@@ -77,8 +77,8 @@ final class PartyJoinTests: XCTestCase {
         XCTAssertEqual(Plan.next(input { $0.expected = ["K"]; $0.canHost = false }), .wait("friends come in after this match"))
         XCTAssertEqual(Plan.next(input { $0.party = leader; $0.inLobby = true; $0.expected = ["K"]; $0.connected = ["H"]; $0.matchAlive = true }),
                        .add(group: j, min: 3, max: 3, need: ["K"]), "into the live match the friends are in")
-        XCTAssertEqual(Plan.next(input { $0.party = leader; $0.inLobby = true; $0.expected = ["K"]; $0.connected = ["H", "L", "M"]; $0.matchAlive = true }),
-                       .wait("the party is full"))
+        XCTAssertEqual(Plan.next(input { $0.party = leader; $0.inLobby = true; $0.expected = ["K"]; $0.connected = ["H", "L", "M", "N", "O", "P", "Q"]; $0.matchAlive = true }),
+                       .wait("the party is full"), "eight in (PartyLimits.maxPlayers)")
     }
 
     /// One status per player, the leader's: gone (out of the running match) over away (background, dropped) over back (reloading or

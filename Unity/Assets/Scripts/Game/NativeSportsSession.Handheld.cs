@@ -31,8 +31,7 @@ namespace GolfArcade.Game {
             if (!handheld) return;
             handheld = false;
             GolfArcade.UI.Hud.ReservedBottom = 0; GolfArcade.UI.GolfShotHud.Handheld = false; GolfGame.NativeMapWidth = 256;
-            Application.targetFrameRate = TVLink.TargetFps;   // (60, or the ladder's 30)
-            GolfArcade.Tennis.TennisQuality.FitScreen(true);
+            GameGraphics.Apply(true);   // (60, the preset's size on the TV)
             Debug.Log("[SportsDisplay] handheld play moved to the TV");
         }
         void EndHandheld() {

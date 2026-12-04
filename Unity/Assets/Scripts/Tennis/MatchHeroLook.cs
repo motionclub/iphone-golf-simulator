@@ -278,6 +278,9 @@ namespace GolfArcade.Tennis
         static Texture2D KitV3Atlas => kitV3Atlas ? kitV3Atlas : kitV3Atlas = Resources.Load<Texture2D>("Tennis/ClothV3/KitV3_FabricAtlas");
         static Texture2D WeaveMap => weaveMap ? weaveMap : weaveMap = Resources.Load<Texture2D>("Tennis/HeroDetail/Cloth_Weave");
         static Texture2D FabricAtlas => fabricAtlas ? fabricAtlas : fabricAtlas = Resources.Load<Texture2D>("Tennis/HeroDetail/Cloth_FabricAtlas");
+        static Texture2D neutralPigment;
+        /// HeroSkinV2 multiplies the albedo by pigment x2: a linear 0.5 leaves the hero's own albedo unchanged.
+        static Texture2D NeutralPigment { get { if (!neutralPigment) { neutralPigment = new Texture2D(1, 1, TextureFormat.RGBA32, false, true) { name = "Hero1130 neutral pigment" }; neutralPigment.SetPixel(0, 0, new Color(.5f, .5f, .5f, 1)); neutralPigment.Apply(); } return neutralPigment; } }
         static Texture2D SkinBumpMap => skinBumpMap ? skinBumpMap : skinBumpMap = Resources.Load<Texture2D>("Tennis/HeroDetail/Skin_Soft_N");
 
         /// How one kit role looks on TennisCloth. tileMetres = the size of one weave tile (8 threads); the smoothness only widens a faint broad gloss (cloth has no highlight dot).
@@ -482,7 +485,8 @@ namespace GolfArcade.Tennis
         {
             if (m.shader != ClothShader) return m;
             string clothSides = System.Environment.GetEnvironmentVariable("VISUAL_CLOTH_TWO_SIDED");
-            bool v2 = IsKitV2(mesh);
+            var h1130 = Hero1130Body.MapsFor(mesh);   // ROUND 3: the six heroes' outfit garments carry their own construction maps
+            bool v2 = IsKitV2(mesh) || h1130.normal;
             if (tag == "Top" && !v2 && (clothSides == "1" || (golfKit && clothSides != "0")))
                 m.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
             var look = golfKit ? GolfClothFor(role) : ClothFor(role);
@@ -496,8 +500,8 @@ namespace GolfArcade.Tennis
             if (!female && tag == "Top" && role == RoleShirt) m.SetFloat("_WeaveAngle", MaleShirtWeaveAngle);
             string garment = v2 ? $"{KitSportFolder}/KitsV2/{(female ? "Female" : "Male")}/KitV2_{KitSportFolder}_{(female ? "Female" : "Male")}_{tag}"
                 : golfKit ? $"Golf/HeroDetail/Golf_{(female ? "Female" : "Male")}_{tag}" : $"Tennis/HeroDetail/Kit_{(female ? "Female" : "Male")}_{tag}";
-            var normal = Resources.Load<Texture2D>(garment + "_N");
-            var mask = Resources.Load<Texture2D>(garment + "_M");
+            var normal = h1130.normal ? h1130.normal : Resources.Load<Texture2D>(garment + "_N");
+            var mask = h1130.mask ? h1130.mask : Resources.Load<Texture2D>(garment + "_M");
             if (normal && mask)
             {
                 m.SetTexture("_NormalMap", normal); m.SetTexture("_MaskMap", mask);
@@ -562,7 +566,7 @@ namespace GolfArcade.Tennis
                         }
                         m.SetFloat("_RimStrength", .40f); m.SetFloat("_FabricDetail", .12f); m.SetFloat("_Mottle", .01f); m.SetFloat("_FibreShine", .4f); m.SetFloat("_Exposure", golfKit ? 1.0f : .92f);
                         // CLOTH JIGGLE: inertia wobble from each top's looseness map (Resources/<sport>/KitsV2/<sex>/KitV2_<sport>_<sex>_Top_J) + per-hero springs
-                        var jig = top ? Resources.Load<Texture2D>($"{sportDir}/KitsV2/{sexDir}/KitV2_{sportDir}_{sexDir}_Top_J") : null;
+                        var jig = top && !h1130.normal ? Resources.Load<Texture2D>($"{sportDir}/KitsV2/{sexDir}/KitV2_{sportDir}_{sexDir}_Top_J") : null;   // (looseness map in the classic kit's UVs)
                         if (jig && System.Environment.GetEnvironmentVariable("CLOTH_JIGGLE") != "0")
                         {
                             m.SetTexture("_JiggleMap", jig); m.SetFloat("_JigOn", 1);
@@ -593,6 +597,7 @@ namespace GolfArcade.Tennis
                 m.SetFloat("_Wrap", .26f); m.SetFloat("_RimStrength", .035f);
             }
             if (golfKit) HeroGolfSurfaceFinish.Cloth(m, tag);
+            if (h1130.normal) m.SetFloat("_FabricVersion", 3);   // the six heroes' masks: fabric id = alpha x 15 (V3 atlas ids)
             return m;
         }
 
@@ -637,7 +642,7 @@ namespace GolfArcade.Tennis
             var unwrap = new System.Collections.Generic.List<Vector2>(); src.GetUVs(1, unwrap);
             if (unwrap.Count == src.vertexCount && src.GetVertexAttributeDimension(UnityEngine.Rendering.VertexAttribute.TexCoord1) == 2) copy.SetUVs(4, unwrap);
             copy.SetUVs(1, new System.Collections.Generic.List<Vector3>(src.vertices));
-            bindPoseMeshes[src] = copy; return copy;
+            bindPoseMeshes[src] = HeroMeshCache.Track(copy, src); return copy;
         }
 
         /// CHARACTER QUALITY 10-24: the baked skin set (Resources/Tennis/SkinMaps/<Sex>_skin_pigment / _mask) on a body that carries the
@@ -663,7 +668,83 @@ namespace GolfArcade.Tennis
         }
 
         Material[] skinMaterials; Material[] faceMaterials; Color authoredSkin;
-        bool referenceAnatomy, originalSeam;
+        bool referenceAnatomy, originalSeam, hero1130;
+        public bool IsHero1130 => hero1130;
+        /// The racket and accessory part of OwnMaterials for the new bodies (no classic body/face/kit chain: Hero1130Body).
+        void FinishHero1130()
+        {
+            if (racketFrame && racketFrame.sharedMaterial)
+            {
+                frameMaterial = FrameSurface(OnShader(racketFrame.sharedMaterial, CharacterShader, racketFrame.sharedMaterial.name + " (hero)"));
+                frameDefault = frameMaterial.HasProperty("_BaseColor") ? frameMaterial.GetColor("_BaseColor") : Color.white;
+                racketFrame.sharedMaterial = frameMaterial; owned.Add(frameMaterial);
+            }
+            // BASIC HEROES 11-30 (Adnan: "lit by the game itself, not pre-lit"): the skin goes on the game's character shader (TennisCharacter:
+            // wrap, subsurface, rim, the triplanar skin normal from the bind pose) with the Tripo colour as albedo, and the garments on the
+            // game's cloth shader (TennisCloth weave/sheen, starter colours, tinted through the kit roles). HERO_1130_SHADER=0 = plain URP Lit.
+            bool gameShaders = System.Environment.GetEnvironmentVariable("HERO_1130_SHADER") != "0";
+            if (gameShaders && body && body.sharedMaterials.Length > 0 && body.sharedMaterials[0])
+            {
+                var src = body.sharedMaterials[0];
+                var bound = WithBindPose(body.sharedMesh); bool bump = bound != null;
+                if (bump) body.sharedMesh = bound;
+                var skin = SkinSurface(OnShader(src, CharacterShader, src.name.Replace(" (hero)", "") + " (hero skin)"), bump);
+                skin.SetTexture("_BaseMap", src.GetTexture("_BaseMap")); skin.SetColor("_BaseColor", Color.white);
+                // SIX HEROES 12-01 (Adnan: "one skin shade everywhere and the environment lights the skin"): the hero's own albedo at full colour
+                // (the classic 0.74 desaturation greys a real skin texture), a skin-level highlight, and _SceneLit: scene sun, extra lights and
+                // SH ambient/probes as they are (no camera-side presentation fill, bounded hero light or camera rim). HERO_1130_SCENELIT=0 = classic hero lighting.
+                // SIX HEROES 12-01 ("way more depth"): the game's HeroSkinV2 skin (HeroFaceSkin: pre-integrated scatter, broad + oil GGX lobes,
+                // transmission through thin parts, baked AO) with the hero's own sculpt normal (baked from the full-res mesh) under the pore normal.
+                var faceSkin = Resources.Load<Shader>("Tennis/Shaders/HeroFaceSkin");
+                var macro = src.HasProperty("_BumpMap") ? src.GetTexture("_BumpMap") : null; var mask = src.HasProperty("_OcclusionMap") ? src.GetTexture("_OcclusionMap") : null;
+                if (faceSkin && macro && mask && bump && System.Environment.GetEnvironmentVariable("HERO_1130_SKINV2") != "0")
+                {
+                    owned.Remove(skin); if (Application.isPlaying) Object.Destroy(skin); else Object.DestroyImmediate(skin);
+                    skin = new Material(faceSkin) { name = src.name.Replace(" (hero)", "") + " (hero skin v2)" };
+                    skin.SetTexture("_BaseMap", src.GetTexture("_BaseMap")); skin.SetColor("_BaseColor", Color.white);
+                    skin.SetFloat("_SkinTex", 1); skin.SetTexture("_SkinPigmentMap", NeutralPigment); skin.SetTexture("_SkinMaskMap", mask);
+                    skin.SetTexture("_MacroNormalMap", macro); skin.SetFloat("_MacroScale", float.TryParse(System.Environment.GetEnvironmentVariable("HERO_1130_SCULPT"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ms) ? ms : 1f);
+                    if (SkinBumpMap) { skin.SetTexture("_BumpMap", SkinBumpMap); skin.SetFloat("_BumpScale", .22f); skin.SetFloat("_BumpTriplanar", 1); skin.SetFloat("_BumpTile", 9f); }
+                    skin.EnableKeyword("_NORMALMAP");
+                    skin.SetFloat("_SceneLit", 1); skin.SetFloat("_Saturation", 1f); skin.SetFloat("_SkinLightChroma", .75f); skin.SetFloat("_SkinCoolFill", .30f);
+                    skin.SetFloat("_SkinScatter", .9f); skin.SetFloat("_SkinTransmission", .4f); skin.SetFloat("_SkinAO", 1); skin.SetFloat("_SkinSpecular", 1.3f);
+                    skin.SetFloat("_Smoothness", .42f); skin.SetFloat("_SpecularStrength", .7f); skin.SetFloat("_EnvironmentStrength", .12f); skin.SetFloat("_RimStrength", .03f);
+                    skin.SetFloat("_Wrap", .22f); skin.SetColor("_Subsurface", SkinSubsurface);
+                    Hero1130Body.ApplyFace(skin, female);   // MALE FACES 12-01: per-hero face map (HERO_1130_FACE=0 = off)
+                    owned.Add(skin); body.sharedMaterials = Enumerable.Repeat(skin, body.sharedMaterials.Length).ToArray();
+                }
+                else if (System.Environment.GetEnvironmentVariable("HERO_1130_SCENELIT") != "0" && skin.HasProperty("_SceneLit"))
+                { skin.SetFloat("_SceneLit", 1); skin.SetFloat("_Saturation", 1); skin.SetFloat("_SpecularStrength", .6f); skin.SetFloat("_Smoothness", .36f); skin.SetFloat("_RimStrength", .04f); }
+                owned.Add(skin); body.sharedMaterials = Enumerable.Repeat(skin, body.sharedMaterials.Length).ToArray();
+            }
+            foreach (var (part, r) in Hero1130Body.Garments(this))
+            {
+                if (!r) continue;
+                string role = part == "Top" ? RoleShirt : part == "Bottom" ? RoleShorts : part == "Shoes" ? RoleShoe : part == "Socks" ? RoleSock : null;
+                var m = r.sharedMaterial;
+                if (gameShaders && role != null)
+                {
+                    // tag "H1130_*": no classic detail maps (they are cut for the classic garment UVs)
+                    // ROUND 3: outfit garments with their own construction maps take the shirt / bottom finish (FN7) like the classic kit
+                    string ctag = Hero1130Body.MapsFor(r.sharedMesh).normal && (part == "Top" || part == "Bottom") ? part : "H1130_" + part;
+                    m = ClothSurface(OnShader(m, ClothShader, role + " (hero)"), role, ctag, r.sharedMesh, 0, r.transform.lossyScale.x);
+                    if (StarterColour(role, out var starter)) { if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", starter); if (m.HasProperty("_Color")) m.SetColor("_Color", starter); }
+                    // ROUND 3: the outfit's trim (collar / cuffs / armholes) starts on the starter shade, not black; SetKit derives it from the pick
+                    if (ctag == part && kitSport != "Bowling" && m.HasProperty("_TrimColor")) m.SetColor("_TrimColor", KitTint(StarterTrim(role)));
+                    r.sharedMaterial = m;
+                }
+                // SPORT OUTFITS 12-02: the sport Top/Bottom are single cloth sheets (no inner shell): both sides drawn, so a sleeve, collar or
+                // skirt opening shows cloth, not the hidden skin under it (the material is this hero's own copy, Hero1130Body.Apply)
+                if (Hero1130Body.Worn(this) != null && (part == "Top" || part == "Bottom") && m.HasProperty("_Cull")) m.SetFloat("_Cull", 0);
+                owned.Add(m);
+                if (role == null || role == RoleSock) continue;   // socks keep their starter colour (SetKit has no sock pick)
+                if (!kitMaterials.TryGetValue(role, out var list)) kitMaterials[role] = list = new System.Collections.Generic.List<Material>();
+                list.Add(m); if (!kitAuthored.ContainsKey(role)) kitAuthored[role] = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : Color.white;
+            }
+            if (System.Environment.GetEnvironmentVariable("HERO_1130_SEAT") != "0") HeroRacketSeat.Apply(this);
+            HeroAccessories.Setup(this);
+            foreach (var r in GetComponentsInChildren<Renderer>(true)) r.renderingLayerMask |= HeroRimLight.Layer;
+        }
         readonly System.Collections.Generic.Dictionary<Material, Color> anatomicalPaint = new();
         Material frameMaterial; Color frameDefault = Color.white;
         // role -> this hero's material(s) for it: one per kit piece that uses the role (the left and right shoe / sock carry their own seam maps), all recoloured together
@@ -696,6 +777,8 @@ namespace GolfArcade.Tennis
         void OwnMaterials()
         {
             if (skinMaterials != null) return;
+            hero1130 = Hero1130Body.Apply(this);   // BASIC HEROES 11-30: HERO_1130=1 swaps in the new bodies (classic stays the fallback)
+            if (hero1130) { skinMaterials = new Material[0]; FinishHero1130(); return; }
             originalSeam = HeroOriginalSeamAnatomy.Apply(this);
             referenceAnatomy = originalSeam || HeroReferenceAnatomy.Apply(this);
             if (!golfKit && kit != null && !IsKitV2(KitPiece("Kit_Top"))) {

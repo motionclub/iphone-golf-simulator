@@ -104,7 +104,7 @@ namespace GolfArcade.Tennis
         readonly float[] targetBuf = new float[Count], weightVel = new float[Count];
         float actionWeightVel;
         Clip action = Clip.Ready; bool actionActive, followThrough; float actionWeight; double actionTime;
-        float lead = .4f; bool wasSwinging; Clip juice; bool juiceActive; double juiceTime;
+        float lead = .4f; bool wasSwinging; int swingSerial; Clip juice; bool juiceActive; double juiceTime;
         public Clip CurrentAction => actionActive ? action : juiceActive ? juice : Clip.Ready;
         readonly string[] clipName = new string[Count];
         /// Proof / review: the action, reaction or strongest base clip actually rendered.
@@ -174,6 +174,10 @@ namespace GolfArcade.Tennis
             foreach (var smr in Rig.GetComponentsInChildren<SkinnedMeshRenderer>(true)) { smr.updateWhenOffscreen = true; smr.quality = SkinQuality.Bone4; }
             {
                 poseSafety = new HeroPoseSafety(matchLook);
+                // ARM-TORSO 12-02/03: the upper arms out of the torso in the strokes: the baked fix (HeroArmTorsoBake, tracks solved offline) + a slow
+                // safety net (HeroArmTorsoGuard); ARM_TORSO_BAKE=0 / ARM_TORSO_1202=0 switch them off
+                HeroArmTorsoGuard.Attach(matchLook, () => isActiveAndEnabled && actor && !(game && game.ReplayPlaying) ? StrokeArmShare : 0,
+                    list => { if (isActiveAndEnabled && actor && !(game && game.ReplayPlaying)) list.AddRange(BakeMix); });
                 // hand clearance, bake-first: the baked corrections of the clips this graph plays (layer 1 = the upper-body mask)
                 var hips = Bone(HumanBodyBones.Hips); var spine = Bone(HumanBodyBones.Spine);
                 poseSafety.UseGraph(graph, (layer, bone) => layer == 0 || bone == hips || (spine && bone.IsChildOf(spine)));
@@ -216,6 +220,16 @@ namespace GolfArcade.Tennis
                 var repaired=Resources.Load<AnimationClip>("Tennis/Performance/"+sex+"_"+id+"ArmCorrected");
                 if(repaired)for(int i=0;i<combined.Count;i++)if(combined[i].id==id){var slot=combined[i];slot.clip=repaired;combined[i]=slot;break;}
             }
+            // FEMALE TENNIS MATCH 11-30 (Adnan: "the male extends his arms for both the forehand and backhand while the female has her arms
+            // bent way more"): a clip with a same-named override in Tennis/Performance/Matched (her match clips with his arm motion, built by
+            // work/female-tennis-match/tools/FemaleMatchClips.cs) plays instead; name and length are hers, so her clearance tracks still apply.
+            if (Environment.GetEnvironmentVariable("HERO_MATCHED_CLIPS") != "0")
+                for (int i = 0; i < combined.Count; i++)
+                {
+                    if (!combined[i].clip) continue;
+                    var matched = Resources.Load<AnimationClip>("Tennis/Performance/Matched/" + combined[i].clip.name);
+                    if (matched && Mathf.Abs(matched.length - combined[i].clip.length) < .002f) { var slot = combined[i]; slot.clip = matched; combined[i] = slot; }
+                }
             // EMOTE STANDARD: the point and match reactions are the emotion set's full-body clips when the hero has them
             // (they replace the one-arm Performance gestures): won point = jump for joy / fist pump, lost point = slump (or stomp,
             // see OnReacted), whiff = hands on head, match won = victory spin, match lost = drop to the knees.
@@ -455,7 +469,7 @@ namespace GolfArcade.Tennis
             // never decide whether that first contact sub-step hits the ball.
             if (isPlayer && (!wasSwinging || !actionActive || !IsStroke(action)))
             {
-                swingClip = Playable(StrokeClip()); BeginSwingTime(swingClip,actor.SignedTimeToContact);
+                swingClip = Playable(StrokeClip()); BeginSwingTime(swingClip,actor.SignedTimeToContact); swingSerial = actor.SwingSerial;
                 action = swingClip; actionActive = true;
                 juiceActive = false; followThrough = true; wasSwinging = true;
                 actionWeight = 1; actionWeightVel = 0;
@@ -529,6 +543,7 @@ namespace GolfArcade.Tennis
         Clip queued; bool hasQueued;
         void OnContact(Vector2 face, Timing grade, bool super)
         {
+            if (game && game.Doubles && actor != game.Player) return;   // doubles: the contact was the partner's
             // Score80 B: heavy contact = the body takes the hit after the hit-stop (chest recoil + root squash);
             // Great gets a light one; routine hits stay clean.
             bool ult = isPlayer && game && game.UltimateArmed && game.PlayerUltimate >= 1;   // this contact spends the ultimate
@@ -551,7 +566,8 @@ namespace GolfArcade.Tennis
             if (!trail) return; trailFor = seconds; trail.Clear(); trail.emitting = true;
             trail.startColor = c; trail.endColor = new Color(c.r, c.g, c.b, 0);
         }
-        void OnWhiff() { if (actionActive) { queued = Clip.MissWhiff; hasQueued = valid[(int)Clip.MissWhiff]; }
+        void OnWhiff() { if (game && game.Doubles && actor != game.Player) return;
+            if (actionActive) { queued = Clip.MissWhiff; hasQueued = valid[(int)Clip.MissWhiff]; }
             else { if (valid[(int)Clip.MissWhiff]) actionActive = false; PlayJuice(Clip.MissWhiff); }
             Trail(.4f, new Color(.75f, .88f, 1f, .75f)); }
         // ---- EMOTES: in-place full-body clips (Emote_Scuba / Emote_Thrust / Emote_Spike taunts, Intro_Wave / Intro_BringIt / Intro_Pushups intros) played on the juice path:
@@ -704,10 +720,12 @@ namespace GolfArcade.Tennis
             bool responsiveStroke = isPlayer && swinging;
             if (swinging)
             {
-                if (!wasSwinging) swingClip = Playable(StrokeClip());
+                // (a new stroke with no frame between: see TennisActor.SwingSerial)
+                bool restarted = actor.SwingSerial != swingSerial; swingSerial = actor.SwingSerial;
+                if (!wasSwinging || restarted) swingClip = Playable(StrokeClip());
                 var c = swingClip; int i = (int)c;
                 float ttc = RenderTtc();
-                if (!wasSwinging || !actionActive || action != c) { BeginSwingTime(c,ttc); lead = Mathf.Lerp(lead, Mathf.Clamp(ttc, .15f, .9f), .5f); action = c; actionActive = true; juiceActive = false; }
+                if (!wasSwinging || restarted || !actionActive || action != c) { BeginSwingTime(c,ttc); lead = Mathf.Lerp(lead, Mathf.Clamp(ttc, .15f, .9f), .5f); action = c; actionActive = true; juiceActive = false; }
                 actionTime = displayContactFrame == Time.frameCount ? displayContactTime : StrokeTime(i, ttc);
                 actionVirtual = displayContactFrame == Time.frameCount ? displayContactVirtual : MatchAuthoredTime(i, ttc);
                 followThrough = true;
@@ -870,6 +888,22 @@ namespace GolfArcade.Tennis
                 int wantUp = movingReaction ? (int)juice : actionActive && IsStroke(action) ? (int)action : upperFadeClip; float upSum = 0;
                 for (int k = 0; k < Count; k++) { if (!upperPlayables[k].IsValid()) continue; upperBlend[k] = responsiveStroke || snapWeights ? (k == wantUp ? 1 : 0) : Mathf.MoveTowards(upperBlend[k], k == wantUp ? 1 : 0, dt / MatchUpperSwitch); upSum += upperBlend[k]; }
                 for (int k = 0; k < Count; k++) if (upperPlayables[k].IsValid()) upperMixer.SetInputWeight(k, upSum > 1e-4f ? upperBlend[k] / upSum : (k == wantUp ? 1 : 0));
+            }
+            {
+                // ARM-TORSO 12-02: how much of the arms on screen is a stroke clip (the base mix's stroke weights under the upper layer + the upper
+                // layer when it carries a stroke): the guard corrects only that share (runs, split / recover, ReadyIdle, reactions and emotes as shipped)
+                float baseStroke = 0, upStroke = 0, upSum = 0;
+                for (int k = 0; k < Count; k++) { if (valid[k] && strokeClip[k]) baseStroke += weight[k]; if (upperPlayables[k].IsValid()) { upSum += upperBlend[k]; if (strokeClip[k]) upStroke += upperBlend[k]; } }
+                float upW = Mathf.Clamp01(upperW), upShare = upSum > 1e-4f ? upStroke / upSum : 0;
+                StrokeArmShare = Mathf.Clamp01(baseStroke * (1 - upW) + upShare * upW);
+                // ARM-TORSO BAKE 12-03: each stroke on screen with its clip time and its share of the arms (base under the upper layer + the upper layer)
+                BakeMix.Clear();
+                for (int k = 0; k < Count; k++)
+                {
+                    if (!valid[k] || !strokeClip[k]) continue;
+                    float w = weight[k] * (1 - upW) + (upperPlayables[k].IsValid() && upSum > 1e-4f ? upperBlend[k] / upSum * upW : 0);
+                    if (w > 1e-3f) BakeMix.Add((clipName[k], (float)time[k], w));
+                }
             }
             SetUpperMask(!actionActive&&(IsReaction((Clip)upperFadeClip)||IsEmote((Clip)upperFadeClip)));
             snapWeights = false;
@@ -1335,6 +1369,11 @@ namespace GolfArcade.Tennis
             return new Vector2(Y(hips.rotation, torsoFwdHips), Y(chest.rotation, torsoFwdChest));
         }
 
+        /// ARM-TORSO 12-02: share (0..1) of the arms on screen that is a stroke clip (HeroArmTorsoGuard corrects only that).
+        public float StrokeArmShare { get; private set; }
+        /// ARM-TORSO BAKE 12-03: the strokes on screen (clip name, clip time s, share of the arms) for HeroArmTorsoBake.
+        public readonly List<(string clip, float t, float w)> BakeMix = new List<(string clip, float t, float w)>();
+        public string ClipName(Clip c) => clipName[(int)c];
         /// Deterministic review: one clip at one time, with the same hands/props logic as gameplay.
         public void Sample(Clip c, float t)
         {
@@ -1350,6 +1389,8 @@ namespace GolfArcade.Tennis
             }
             graph.Evaluate(0);
             HeroFingerRig.Apply(matchLook);
+            StrokeArmShare = IsStroke(c) ? 1 : 0;
+            BakeMix.Clear(); if (IsStroke(c)) BakeMix.Add((clipName[(int)c], t, 1));
             State = c + " sampled";
             ApplyOpenForehandClearance(c, t, 1);
             ApplyServeWrist(c, t);

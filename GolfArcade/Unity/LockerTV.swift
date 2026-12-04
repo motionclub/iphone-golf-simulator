@@ -8,8 +8,13 @@ import Foundation
 @MainActor
 enum LockerTV {
     static let sports: [(id: String, label: String)] = [("tennis", "TENNIS"), ("golf", "GOLF"), ("bowling", "BOWLING")]
-    /// Top, Bottom, Shoes and Accessories are the clothes (colours per sport); Body is the mirror (skin, player, hand); Emotes the three picks.
-    static let sections: [(id: String, label: String)] = [("top", "TOP"), ("bottom", "BOTTOM"), ("shoes", "SHOES"), ("accessories", "ACCESSORIES"), ("body", "BODY"), ("emotes", "EMOTES")]
+    /// Top, Bottom and Shoes are the clothes; Equipment is what you play with (12-02, Adnan: "change accessories to be for equipment, not
+    /// hats and whats on the back": the racket, club and ball of the sport picked, no colours); Body is the mirror (skin, player, hand);
+    /// Emotes the three picks.
+    /// HAT (12-02 later): the visor is a pick, head to toe before the clothes.
+    static let sections: [(id: String, label: String)] = [("hat", "HAT"), ("top", "TOP"), ("bottom", "BOTTOM"), ("shoes", "SHOES"), ("equipment", "EQUIPMENT"), ("body", "BODY"), ("emotes", "EMOTES")]
+    /// The pieces the EQUIPMENT section lists, in order.
+    static let equipment: [LockerSlot] = [.racket, .club, .ball]
     /// The emote slot being filled (the TV's EMOTES section).
     static var emoteSlot = 0
 
@@ -39,18 +44,26 @@ enum LockerTV {
         let bottom = sport == "tennis" ? "SHORTS" : "PANTS"
         var title = "", blocks: [Block] = []
         switch section {
+        case "hat":
+            // 12-02 (Adnan: "visor can only play for tennis"): the pick lives on the tennis page; golf and bowling say so (Unity's hint)
+            title = "Hat"; blocks = sport == "tennis" ? [words("hat", "HAT", HatChoice.allCases.map { ($0.rawValue, $0.title) }, on: p.hat.rawValue)] : []
         case "top":
             title = "Top"; blocks = [colours("shirt", sport == "tennis" ? "POLO COLOUR" : "SHIRT COLOUR", p)]
         case "bottom":
             title = "Bottom"; blocks = [colours("shorts", "\(bottom) COLOUR", p)]
         case "shoes":
             title = "Shoes"; blocks = [colours("accent", "SHOE COLOUR", p)]
-        case "accessories":
-            title = "Accessories"
-            if sport == "tennis" { blocks.append(colours("racket", "RACKET COLOUR", p)) }
-            if sport == "golf" { blocks.append(colours("racket", "CLUB COLOUR", p)) }
-            blocks.append(words("hat", "HAT", HatChoice.allCases.map { ($0.rawValue, $0.title) }, on: p.hat.rawValue))
-            blocks.append(words("back", "ON YOUR BACK", [("racket", "Racket"), ("bag", "Golf bag"), ("none", "None")], on: p.backCarry.rawValue))
+        case "equipment":
+            // what you play with (the Candy Cane racket / club / balls, the party clubs, golf balls): one pick list per piece this sport has.
+            // Looks only, and no colour row: the racket and club keep their own colours (Player.outfitHex)
+            title = "Equipment"
+            guard let sp = Sport(rawValue: sport) else { return nil }
+            for slot in equipment where LockerCatalog.slots(for: sp).contains(slot) {
+                let items = LockerCatalog.shelf(sport: sp, slot: slot, wearing: p.equipped(slot, sport: sp).id)   // shop items once claimed
+                blocks.append(words("gear:\(sport):\(slot.rawValue)", slot.title(for: sp).uppercased(), items.map { ($0.id, $0.name) }, on: p.equipped(slot, sport: sp).id))
+            }
+            // 12-04 (Adnan: "put cigars under equipment ... called accessories"): the cigar, always listed; picking it claims it
+            blocks.append(words("face", "ACCESSORIES", FaceChoice.allCases.map { ($0.rawValue, $0.title) }, on: p.face.rawValue))
         case "body":
             title = "Body"
             let nearest = LockerColor.skinPresets.indices.min { abs(LockerColor.skinPresets[$0] - p.skinT) < abs(LockerColor.skinPresets[$1] - p.skinT) } ?? 0
@@ -83,13 +96,19 @@ enum LockerTV {
             let slot = String(k.dropFirst(7))
             guard Player.outfitSlots.contains(slot) else { return }
             if value == "kit" { p.clearOutfit(slot) } else if value.count == 6, UInt64(value, radix: 16) != nil { p.setOutfitHex(slot, value) } else { return }
+        case let k where k.hasPrefix("gear:"):
+            // "gear:golf:club" | "party.candycane"
+            let parts = k.split(separator: ":").map(String.init)
+            guard parts.count == 3, let sp = Sport(rawValue: parts[1]), let slot = LockerSlot(rawValue: parts[2]),
+                  let item = LockerCatalog.shelf(sport: sp, slot: slot).first(where: { $0.id == value }) else { return }
+            p.equip(item, sport: sp)
         case "skin":
             guard let i = Int(value), LockerColor.skinPresets.indices.contains(i) else { return }
             p.setSkin(LockerColor.skinPresets[i])
         case "body": p.standardFemale = value == "girl"
         case "hand": p.handedness = value == "left" ? .left : .right
-        case "back": p.backCarry = BackCarry(rawValue: value) ?? .bag
-        case "hat": p.hat = HatChoice(rawValue: value) ?? .sport
+        case "hat": guard let hat = HatChoice(rawValue: value) else { return }; p.hat = hat
+        case "face": guard let face = FaceChoice(rawValue: value) else { return }; if face != .nothing { ItemShop.claim(face.rawValue) }; p.face = face
         case "slot": emoteSlot = min(max(0, Int(value) ?? 0), 2); return
         case "emote": p.equipEmote(value, slot: min(max(0, emoteSlot), 2))
         default: return

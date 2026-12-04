@@ -162,10 +162,25 @@ namespace GolfArcade.Tests {
             Assert.AreEqual(0,m.State.turn);Step(m,NetworkGolfRound.AwayTurnPassSeconds+5);
             Assert.AreEqual(0,m.State.turn,"back: the turn waits for them as for anyone");
         }
+        [Test] public void GolfALinkBlipShorterThanTheAwayPassKeepsTheTurnAndAReplayedSwingAppliesOnce(){
+            // 11-30 Local Play: a friend's link drops mid-turn and their phone dials back (Swift suspends, then resumes the seat). Back
+            // before the away pass, the turn is still theirs and costs nothing; the swing their phone sends again after the reconnect
+            // (MultiplayerService replays reliable packets lost with the broken link) counts once.
+            var m=new NetworkGolfRound(new[]{0,1},20);
+            Assert.True(m.Input(0,Golf(m,1),m.State.time));FinishFlight(m);Assert.AreEqual(1,m.State.turn);
+            m.SetAway(new[]{1});Step(m,NetworkGolfRound.AwayTurnPassSeconds*.5);
+            m.SetAway(new int[0]);Step(m,NetworkGolfRound.AwayTurnPassSeconds+1);
+            Assert.AreEqual(1,m.State.turn,"still their turn");Assert.AreEqual(0,m.State.golfers[1].strokes,"no stroke for the blip");
+            Assert.False(m.State.golfers[1].dnf);
+            var swing=Golf(m,7);
+            Assert.True(m.Input(1,swing,m.State.time));int after=m.State.golfers[1].strokes;Assert.GreaterOrEqual(after,1);   // (a penalty can add one)
+            Assert.False(m.Input(1,swing,m.State.time),"the same swing again (a replay) is not a second shot");
+            Assert.AreEqual(after,m.State.golfers[1].strokes,"no stroke for the replay");
+        }
         [Test] public void GolfTimeoutAddsStrokeAndMovesTurn(){var m=new NetworkGolfRound(new[]{0,1,2,3},20);Step(m,NetworkGolfRound.TurnLimitSeconds+.1);Assert.AreEqual(1,m.State.golfers[0].strokes);Assert.AreEqual(1,m.State.turn);Assert.Null(m.State.shot);}
         [Test] public void GolfDnfSkipsPlayerAndOnlyInterruptsWithOneRemaining(){var m=new NetworkGolfRound(new[]{0,1,2,3},20);m.Drop(0);Assert.AreEqual(1,m.State.turn);Assert.True(m.State.golfers[0].dnf);Assert.False(m.State.complete);m.Drop(1);Assert.False(m.State.complete);m.Drop(2);Assert.True(m.State.complete);Assert.AreEqual("interrupted",m.State.phase);}
         [Test] public void GolfSameSeedAndShotsGiveIdenticalOfficialOutcome(){var a=new NetworkGolfRound(new[]{0,1,2,3},20);var b=new NetworkGolfRound(new[]{0,1,2,3},20);a.Input(0,Golf(a),0);b.Input(0,Golf(b),0);Assert.AreEqual(a.State.shot.nextX,b.State.shot.nextX);Assert.AreEqual(a.State.shot.nextD,b.State.shot.nextD);Assert.AreEqual(a.State.shot.penalty,b.State.shot.penalty);}
-        [Test] public void GolfInvalidRosterRejected(){Assert.Throws<ArgumentException>(()=>new NetworkGolfRound(new[]{0,0},1));Assert.Throws<ArgumentException>(()=>new NetworkGolfRound(new[]{0,4},1));}
+        [Test] public void GolfInvalidRosterRejected(){Assert.Throws<ArgumentException>(()=>new NetworkGolfRound(new[]{0,0},1));Assert.Throws<ArgumentException>(()=>new NetworkGolfRound(new[]{0,NetworkLimits.MaxPlayers},1));}
         [Test] public void FullPowerServeReachesLegalFirstBounce(){var m=new NetworkTennisMatch();Step(m,.25);m.Input(0,Input(m,"toss"),m.State.time);Step(m,.75);var hit=Input(m,"swing");hit.power=1;Assert.True(m.Input(0,hit,m.State.time));for(int i=0;i<240&&m.State.bounces==0&&m.State.phase=="rally";i++)m.Step(1.0/120);Assert.AreEqual("rally",m.State.phase);Assert.AreEqual(1,m.State.bounces);Assert.False(m.State.secondServe);}
 
         [Test] public void NetworkTossIgnoresClaimedAccuracyAndUsesTheCompensatedSweep() {
@@ -357,7 +372,30 @@ namespace GolfArcade.Tests {
             Assert.False(plain.Valid,"without a screen, guests are the host's");
             plain.participants[2].controllerID="a";Assert.True(plain.Valid);Assert.True(plain.Controls("a",2));Assert.False(plain.Controls("b",2));
         }
-        [Test] public void ConfigurationAllowsWatchersButRejectsDuplicateSeatsAndFivePeople(){var c=Config();Assert.True(c.Valid);c.participants[2].seat=1;Assert.False(c.Valid);c=Config();c.participants=new[]{c.participants[0],c.participants[1],c.participants[2],new NetworkParticipant{id="d"},new NetworkParticipant{id="e"}};Assert.False(c.Valid);}
+        /// (12-02: a lobby holds up to 8 players and a screen phone, 9 people; it was 4)
+        /// 12-03 four-phone doubles: seats 0-3 (team = seat % 2), only in doubles, both team leads present, every phone with its own end.
+        [Test] public void FourPhoneDoublesSeatsTwoAside(){
+            var c=Config();c.doubles=true;c.participants=new[]{new NetworkParticipant{id="a",seat=0},new NetworkParticipant{id="b",seat=1},new NetworkParticipant{id="c",seat=2},new NetworkParticipant{id="d",seat=3},new NetworkParticipant{id="watch",seat=-1}};
+            Assert.True(c.Valid,"four humans, two a side");
+            Assert.True(UnityEngine.JsonUtility.FromJson<NetworkConfiguration>(UnityEngine.JsonUtility.ToJson(c)).Valid,"survives Unity JSON");
+            foreach(var id in new[]{"a","b","c","d"})Assert.True(c.Controls(id,c.Seat(id)),id);
+            Assert.False(c.Controls("c",0),"a phone plays only its own seat");
+            var three=Config();three.doubles=true;three.participants=new[]{new NetworkParticipant{id="a",seat=0},new NetworkParticipant{id="b",seat=1},new NetworkParticipant{id="c",seat=3}};
+            Assert.True(three.Valid,"three humans: the missing one's partner phone plays the CPU partner");
+            var singles=Config();singles.participants=new[]{new NetworkParticipant{id="a",seat=0},new NetworkParticipant{id="b",seat=1},new NetworkParticipant{id="c",seat=2}};
+            Assert.False(singles.Valid,"seat 2 only in doubles");
+            var noLead=Config();noLead.doubles=true;noLead.participants=new[]{new NetworkParticipant{id="a",seat=0},new NetworkParticipant{id="c",seat=2}};
+            Assert.False(noLead.Valid,"both teams need their lead (seat 1)");
+            var four=Config();four.doubles=true;four.participants=new[]{new NetworkParticipant{id="a",seat=0},new NetworkParticipant{id="b",seat=1},new NetworkParticipant{id="c",seat=4}};
+            Assert.False(four.Valid,"no fifth seat");
+            var split=Config();split.doubles=true;split.participants=new[]{new NetworkParticipant{id="a",seat=0,view="split"},new NetworkParticipant{id="b",seat=1,view="none"},new NetworkParticipant{id="c",seat=2,view="none"}};
+            Assert.True(split.Valid,"12-03 nearby: one phone's TV split for three or four, the others controllers");
+            split.participants[2].view="split";
+            Assert.False(split.Valid,"only one phone draws the split TV");
+            var two=Config();two.doubles=true;two.participants[0].view="split";two.participants[1].view="none";
+            Assert.True(two.Valid,"two-phone doubles on a shared TV as before");
+        }
+        [Test] public void ConfigurationAllowsWatchersButRejectsDuplicateSeatsAndTenPeople(){var c=Config();Assert.True(c.Valid);c.participants[2].seat=1;Assert.False(c.Valid);c=Config();c.participants=c.participants.Concat(Enumerable.Range(0,NetworkLimits.MaxParticipants-3).Select(i=>new NetworkParticipant{id="w"+i})).ToArray();Assert.True(c.Valid,"nine people");c.participants=c.participants.Append(new NetworkParticipant{id="tenth"}).ToArray();Assert.False(c.Valid);}
         [Test] public void EquippedEmoteRequiresWinningPointAndCannotExtendNextServe() {
             var m=new NetworkTennisMatch(emotes:new[]{new[]{"pushups","wave","scuba"},new[]{"thrust","spike","bringIt"}});
             m.State.phase="point";m.State.winner=1;m.State.presentationUntil=.8;

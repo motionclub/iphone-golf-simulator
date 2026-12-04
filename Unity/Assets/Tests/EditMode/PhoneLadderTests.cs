@@ -4,8 +4,7 @@ using NUnit.Framework;
 
 namespace GolfArcade.Tests
 {
-    /// The phone's ladder (2026-11-26: "we are not allowing anything under 30 fps. we can degrade quality to the worst at 720p, nothing
-    /// worse than that. also make sure phone only mode and airplayed mode works for the phone @ 720p and 30fps minimum").
+    /// The phone's chip from its model identifier (PhoneClass). Since 11-30 it only feeds the first-load Graphics preset (GameGraphicsTests).
     public sealed class PhoneLadderTests
     {
         [Test]
@@ -31,57 +30,6 @@ namespace GolfArcade.Tests
             Assert.AreEqual(Chip.Newer, PhoneClass.ForModel("iPhone19,1"));
             Assert.AreEqual(Chip.Unknown, PhoneClass.ForModel("MacBookAir10,1"));
             Assert.AreEqual(Chip.Unknown, PhoneClass.ForModel("iPhone"));
-        }
-
-        [Test]
-        public void SlowerChipsStartWithFewerLinesButNeverUnder720()
-        {
-            Assert.AreEqual(1080, PhoneClass.StartLines(Chip.A19Pro));
-            Assert.AreEqual(1080, PhoneClass.StartLines(Chip.Unknown), "a phone we do not know starts as before");
-            int last = int.MaxValue;
-            foreach (var chip in new[] { Chip.A19Pro, Chip.A18Pro, Chip.A18, Chip.A16, Chip.A15, Chip.A15Small, Chip.A14, Chip.A13, Chip.A12OrOlder })
-            {
-                int lines = PhoneClass.StartLines(chip);
-                Assert.GreaterOrEqual(lines, PhoneClass.MinLines, chip.ToString());
-                Assert.LessOrEqual(lines, last, $"{chip} starts no sharper than a faster chip");
-                last = lines;
-            }
-        }
-
-        [Test]
-        public void ThePhonesDrawingSizeStepsTenPercentAndStopsAt720()
-        {
-            Assert.AreEqual(1080, TennisQuality.DrawnLines(1320, 1080, 0), "the 17 Pro Max: 1080 lines of its 1320, as before");
-            Assert.AreEqual(972, TennisQuality.DrawnLines(1320, 1080, 1));
-            Assert.AreEqual(875, TennisQuality.DrawnLines(1320, 1080, 2));
-            for (int steps = 0; steps < 30; steps++)
-                foreach (int panel in new[] { 750, 1080, 1170, 1179, 1206, 1290, 1320 })
-                {
-                    int lines = TennisQuality.DrawnLines(panel, 1080, steps);
-                    Assert.GreaterOrEqual(lines, PhoneClass.MinLines, $"panel {panel}, {steps} steps");
-                    Assert.LessOrEqual(lines, panel);
-                }
-            Assert.AreEqual(720, TennisQuality.DrawnLines(1170, 1080, 5), "the floor");
-        }
-
-        [Test]
-        public void OnATVThePhonesFloorNeverPassesLean()
-        {
-            Assert.AreEqual(TVLevels.Full, TVLink.ChipStartLevel(Chip.A19Pro));
-            Assert.AreEqual(TVLevels.Guarded, TVLink.ChipStartLevel(Chip.A16));
-            Assert.AreEqual(TVLevels.Light, TVLink.ChipStartLevel(Chip.A15));
-            Assert.AreEqual(TVLevels.Lean, TVLink.ChipStartLevel(Chip.A13));
-            // lean and steady30 draw 720 lines on a 1080 TV: the floor
-            Assert.AreEqual(720, TVLevels.Size(TVLevels.Lean, 1920, 1080).y);
-            Assert.AreEqual(720, TVLevels.Size(TVLevels.Steady30, 1920, 1080).y);
-        }
-
-        [Test]
-        public void NothingIsEverSlowerThanThirty()
-        {
-            Assert.AreEqual(30, PhoneClass.MinFps);
-            for (int level = 0; level < TVLevels.Count; level++) Assert.GreaterOrEqual(TVLevels.Fps(level, 60), PhoneClass.MinFps);
-            Assert.AreEqual(60, TennisQuality.CapFps(60), "no 30 cap until the ladder's last step");
         }
 
         [Test]

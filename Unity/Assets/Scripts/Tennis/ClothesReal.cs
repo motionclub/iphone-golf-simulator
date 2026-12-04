@@ -89,7 +89,7 @@ namespace GolfArcade.Tennis
         {
             if (Environment.GetEnvironmentVariable("CLOTHES_REAL_UNPIN") == "0" || !r || !r.sharedMesh || !r.sharedMesh.isReadable) return null;
             var mesh = r.sharedMesh; if (unpinned.Contains(mesh)) return null;
-            if (unpinCopy.TryGetValue(mesh, out var c)) { r.sharedMesh = c; return null; }
+            if (unpinCopy.TryGetValue(mesh, out var c) && c) { r.sharedMesh = c; return null; }
             int head = -1, neck = -1, chest = -1; var bn = r.bones;
             for (int i = 0; i < bn.Length; i++) if (bn[i]) { string n = bn[i].name; if (n == "Head") head = i; else if (n == "Neck") neck = i; else if (n == "UpperChest") chest = i; }
             if (head < 0) { unpinned.Add(mesh); return "no head bone"; }
@@ -109,7 +109,7 @@ namespace GolfArcade.Tennis
             if (moved == 0) { unpinned.Add(mesh); return "no head weights"; }
             bool runtime = mesh.name.Contains(" (") || mesh.name.Contains("(Clone)");
             var target = runtime ? mesh : UnityEngine.Object.Instantiate(mesh);
-            if (!runtime) { target.name = mesh.name + " (unpinned)"; target.hideFlags = HideFlags.DontSave; unpinCopy[mesh] = target; r.sharedMesh = target; }
+            if (!runtime) { target.name = mesh.name + " (unpinned)"; target.hideFlags = HideFlags.DontSave; unpinCopy[mesh] = HeroMeshCache.Track(target); r.sharedMesh = target; }
             target.boneWeights = bw; unpinned.Add(target);
             return $"{moved} verts had head weight (max {maxW:0.00}) -> neck{(runtime ? " (in place)" : " (copy)")}";
         }

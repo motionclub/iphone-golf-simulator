@@ -64,7 +64,7 @@ enum GameTips {
         t(.party, "Same shots for everyone", "The whole world plays these three shots today. Your first go is the one that counts."),
         t(.strategy, "Find the flag", "The cup is cut somewhere new every day. Check the shot map before you pick your line."),
         t(.strategy, "Mind the wind", "On the long shot the wind moves the ball a lot. Read the arrow, then aim off."),
-        t(.technique, "Club up as you go", "Each shot is longer: a soft chip, a wedge from 100, then a mid iron. Pick the club for the yards."),
+        t(.technique, "Club up as you go", "Each shot is longer: a wedge from 100–125, then 125–150, then a mid iron from 150–175. Pick the club for the yards."),
         t(.strategy, "Stay dry", "Water, lava and out of bounds score nothing for that shot. A safe miss still scores."),
     ]
 
@@ -77,7 +77,7 @@ enum GameTips {
         t(.technique, "Square the face", "Keep the phone's face square. A twist of more than about 10° starts to curve the shot."),
         t(.technique, "Smooth tempo", "Smooth tempo, a square face and a committed swing together earn a PERFECT strike."),
         t(.technique, "Commit to it", "A tentative downswing is graded THIN and flies low. Take it back, then go through."),
-        t(.technique, "Line up first", "Touching the aim pad or club arrows after you tap resets the swing. Line up first, then tap the button."),
+        t(.technique, "Line up first", "Touching the aim stick or club arrows after you tap resets the swing. Line up first, then tap the button."),
         t(.technique, "Putting power", "The farther you rock the phone back, the farther a putt rolls. Full power is the phone swung well back."),
         t(.strategy, "Read the wind", "Check the wind arrow and MPH badge before you pick a club, and aim off for a strong crosswind."),
         t(.strategy, "Play it safe", "Water and lava cost a stroke. Play short of trouble with a safer club."),
@@ -174,7 +174,7 @@ enum GuideDeck: String, CaseIterable, Identifiable {
     }
     var cards: [HowToCard] {
         switch self {
-        case .golf: HowTo.golfGuide
+        case .golf: GolfGuideLesson.cards   // 12-04: the full-screen lessons (GolfGuideLessons.swift); HowTo.golfGuide kept as reference text
         case .tennis: HowTo.tennisGuide
         case .setup: HowTo.setupGuide
         case .better: HowTo.betterGuide
@@ -191,7 +191,7 @@ extension HowTo {
             "One under par is a birdie and two under is an eagle. One over is a bogey.",
         ], art: .golfStance, icon: "flag.fill"),
         HowToCard(id: "gg-shot", title: "Taking a shot", steps: [
-            "Drag the AIM pad, or tap its arrows, to point your shot. The map shows where the ball should land.",
+            "Push the AIM stick the way you want the shot to go, or tap its arrows. The map shows where the ball should land. AERIAL flies the camera up the hole.",
             "Use the arrows beside the CLUB card to change club. The game starts you on one that reaches the target.",
             "Tap READY if it asks, then tap the swing button. It turns green and says SWING! straight away.",
             "Settle the phone in your stance and swing back and through. Tap the button again before contact to cancel the swing.",
@@ -206,7 +206,7 @@ extension HowTo {
         HowToCard(id: "gg-strike", title: "A clean strike", steps: [
             "Keep the phone's face square through the swing. Twisting it more than about 10° starts to bend the ball.",
             "Twisted open it slices right, and twisted closed it hooks left (the other way if you play left-handed).",
-            "A smooth tempo, a square face and a committed swing together earn a PERFECT strike, with a little extra ball speed.",
+            "A smooth tempo, a square face and a committed swing together earn a PERFECT strike, which carries the club's full listed yardage.",
             "Strikes are graded PERFECT!, GREAT!, GOOD or THIN.",
         ], art: .golfSwing, icon: "checkmark.seal.fill"),
         HowToCard(id: "gg-clubs", title: "Choosing a club", steps: [
@@ -227,7 +227,7 @@ extension HowTo {
             "There is no curve on a putt, so keep the face quiet and the stroke smooth.",
         ], art: .golfAim, icon: "scope"),
         HowToCard(id: "gg-party", title: "Party golf", steps: [
-            "Party golf takes 2–4 players: Pass the Phone on one phone, Nearby with phones in the same room, or Online with Game Center.",
+            "Party golf takes 2–8 players: Pass the Phone on one phone (up to 4), Nearby with phones in the same room, or Online with Game Center.",
             "Everyone tees off first. After that, whoever is farthest from the hole plays. An idle turn costs a stroke after 60 seconds.",
             "While a friend's shot is in the air, tap an emote to react.",
         ], art: .golfClubs, icon: "person.3.fill"),
@@ -290,7 +290,7 @@ extension HowTo {
             "Online play needs a Game Center sign-in. Nearby play needs your friends' phones in the same room (no shared Wi-Fi needed).",
         ], art: .mirror, icon: "camera.fill"),
         HowToCard(id: "sg-fix", title: "Fixing common problems", steps: [
-            "Golf swing not registering? Tap the swing button first, settle the phone in your stance, and don't touch the aim pad or club arrows after you tap.",
+            "Golf swing not registering? Tap the swing button first, settle the phone in your stance, and don't touch the aim stick or club arrows after you tap.",
             "Tennis tracking dropping out? Keep the rear camera uncovered, point it at a room with some detail rather than a blank wall, and keep the lights on.",
             "Swings always early or late? Turn on your TV's Game Mode and run Settings → Controls → TV timing check.",
             "Moved the TV, or steering feels off? Settings → Controls → Court direction → Set again. Left-handed? Set Plays to Left.",
@@ -299,7 +299,7 @@ extension HowTo {
         HowToCard(id: "sg-friends", title: "Playing with friends", steps: [
             "Pass the Phone: 2–4 players share one phone and one screen.",
             "Nearby: friends in the same room, each with their own phone. Online: Quick Match or Play with Friends through Game Center.",
-            "Golf has up to 4 players and tennis has 2. A lobby holds up to 4 people including spectators.",
+            "Golf and bowling have up to 8 players and tennis has 2. Quick play fills empty seats with bots, who make way when someone joins.",
         ], art: .mirror, icon: "person.3.fill"),
     ]
 

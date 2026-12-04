@@ -35,6 +35,12 @@ namespace GolfArcade.Majestic
         public static Color TennisHot = new(1f, .82f, .45f);
         static int Pick(string v) => v == "B" ? 1 : v == "C" ? 2 : 0;
 
+        /// 12-03: a game asks for no outline this frame (tennis with the candy cane racket: the frozen rope is the ball's only look).
+        /// Self-expiring: it must be asked again each frame, so leaving tennis can never leave a ball without its outline.
+        public static void HideThisFrame() => hideUntil = Time.frameCount + 1;
+        static int hideUntil = -1;
+        static bool Hidden => Time.frameCount <= hideUntil;
+
         readonly Material rimMat, trailMat;
         GameObject rim, trail; Mesh trailMesh;
         Vector3 lastPos, vel; bool havePos;
@@ -53,7 +59,7 @@ namespace GolfArcade.Majestic
             Renderer src = null;
             if (ballRoot) foreach (var r in ballRoot.GetComponentsInChildren<MeshRenderer>()) if (r.enabled && r.gameObject.activeInHierarchy && !r.name.StartsWith("Majestic weather")) { src = r; break; }
             Make();
-            bool on = src && w.Cam;
+            bool on = src && w.Cam && !Hidden;
             if (rim.activeSelf != on) rim.SetActive(on);
             if (!on) { trail.SetActive(false); havePos = false; return; }
             var st = Styles[Mathf.Clamp(Variant, 0, Styles.Length - 1)];

@@ -18,13 +18,13 @@ namespace GolfArcade.Hub.Menu
     }
 
     /// The pointer menu's TV half (PLAN_PointerMenu.md, Brand Guide v1.0): one overlay canvas at 1920×1080 drawn over the plaza
-    /// line-up. Screens: Home, Sport, Modes (tennis / golf / bowling), Locker, Clubhouse and Loading; tabs PLAZA · LOCKER · CLUBHOUSE are the
+    /// line-up. Screens: Home, Sport, Modes (tennis / golf / bowling), Locker, Shop and Loading; tabs PLAZA · LOCKER · SHOP · FEEDBACK are the
     /// roots and Back pops toward them. The phone's pointer (or a finger on a phone with no TV) drives a cursor; hovering lights an item,
     /// Select presses it. Detail screens that live on the phone (mode options, the course picker, the full locker, settings, invites)
     /// open there: the TV shows "Finish on your phone" until the phone closes them. Only the party leader drives; guests' TVs follow.
     public sealed partial class MenuHud : MonoBehaviour
     {
-        public const string Home = "home", Sport = "sport", TennisModes = "modes:tennis", GolfModes = "modes:golf", BowlingModes = "modes:bowling", Locker = "locker", Clubhouse = "clubhouse", Loading = "loading",
+        public const string Home = "home", Sport = "sport", TennisModes = "modes:tennis", GolfModes = "modes:golf", BowlingModes = "modes:bowling", Locker = "locker", Shop = "shop", Loading = "loading",
             Setup = "setup", Players = "players", Training = "training", Feedback = "feedback";
         public const float WipeSeconds = .36f;
         /// Phone-bound events: (type, message) — the session emits them on the bridge.
@@ -58,7 +58,7 @@ namespace GolfArcade.Hub.Menu
         public static MenuHud Attach(HubWorld world, MenuStage stage)
         {
             var h = world.gameObject.GetComponent<MenuHud>(); if (!h) h = world.gameObject.AddComponent<MenuHud>();
-            h.world = world; h.stage = stage; h.Build();
+            h.world = world; h.stage = stage; if (!h.canvas && MenuPoses.On) h.lockerSport = MenuPoses.Sport; h.Build();   // MENU POSES 12-04: the menu's sport, kept between launches
             return h;
         }
 
@@ -79,7 +79,7 @@ namespace GolfArcade.Hub.Menu
             fx = BrandUi.Fill(canvasRT, "FX"); SubCanvas(fx, 3);
             BuildChrome(); BuildHeroEmotes();
             BuildScreen(Home, BuildHome); BuildScreen(Sport, BuildSport); BuildScreen(TennisModes, r => BuildModes(r, "tennis"));
-            BuildScreen(GolfModes, r => BuildModes(r, "golf")); BuildScreen(BowlingModes, r => BuildModes(r, "bowling")); BuildScreen(Locker, BuildLocker); BuildScreen(Clubhouse, BuildClubhouse);
+            BuildScreen(GolfModes, r => BuildModes(r, "golf")); BuildScreen(BowlingModes, r => BuildModes(r, "bowling")); BuildScreen(Locker, BuildLocker); BuildScreen(Shop, BuildShop);
             BuildScreen(Loading, BuildLoading); BuildScreen(Setup, BuildSetup); BuildScreen(Players, BuildPlayers);
             BuildScreen(Daily, BuildDaily); BuildScreen(DailyBoard, BuildDailyBoard);   // PLAY → Daily Challenges (MenuHud.Daily.cs)
             BuildScreen(Tutorial, BuildTutorial);   // PLAY → Training → Tutorial (MenuHud.Tutorial.cs)
@@ -136,11 +136,13 @@ namespace GolfArcade.Hub.Menu
 
         void BuildChrome()
         {
-            // the bar (mock .bar, 5.6cqw): wordmark, PLAZA · LOCKER · CLUBHOUSE as words (the active one white on a gold skewed underline),
+            // the bar (mock .bar, 5.6cqw): wordmark, PLAZA · LOCKER · SHOP · FEEDBACK as words (the active one white on a gold skewed underline),
             // the player's name and settings as small skewed chips top right
             var mark = BrandUi.Wordmark(chrome, Left, 12, WordmarkSize);   // 11-13: "make the MotionSports logo bigger" (46 -> 72)
             tabBar = BrandUi.Box(chrome, "Tabs", 0, 0, 1920, 108);
-            string[] names = { "PLAZA", "LOCKER", "CLUBHOUSE", "FEEDBACK" }; string[] go = { Home, Locker, Clubhouse, Feedback };
+            // 12-02 (Adnan: "remove the clubhouse tab completely and replace it with a shop"): its Invite is the + on each empty spot of
+            // the Plaza's squad, How to Play is in Settings (its How to Play tab), Trophies went (progression is coming)
+            string[] names = { "PLAZA", "LOCKER", "SHOP", "FEEDBACK" }; string[] go = { Home, Locker, Shop, Feedback };
             float x = Left + mark.preferredWidth + 50; tabsFrom = x;
             for (int i = 0; i < names.Length; i++)
             {
@@ -191,7 +193,7 @@ namespace GolfArcade.Hub.Menu
                 joinSeats.Add((seat, item));
             }
         }
-        bool Active(string tab) => tab == (Screen == Locker ? Locker : Screen == Clubhouse ? Clubhouse : Screen == Feedback ? Feedback : Home);
+        bool Active(string tab) => tab == (Screen == Locker ? Locker : Screen == Shop ? Shop : Screen == Feedback ? Feedback : Home);
         void SetChipName(string name)
         {
             if (!nameChipText) return;
@@ -244,7 +246,7 @@ namespace GolfArcade.Hub.Menu
             bool tennis = sport == "tennis", bowling = sport == "bowling";
             Heading(r, tennis ? "Tennis" : bowling ? "Bowling" : "Golf", 720);
             var rows = bowling
-                ? new[] { ("bay-bowling-play", "PLAY", "Four lanes, ten frames, you", true), ("bay-bowling-exhibition", "EXHIBITION", "Face a CPU, rookie to pro", true), ("bay-bowling-pass", "LOCAL PLAY", "Friends nearby join, or pass yours", true), ("bay-bowling-cast", "PHONE SCREEN", "This phone is the screen, friends' phones bowl", true), ("bay-bowling-online", "ONLINE", "Ten frames, up to four players", false) }
+                ? new[] { ("bay-bowling-play", "PLAY", "Four lanes, ten frames, you", true), ("bay-bowling-exhibition", "EXHIBITION", "Face a CPU, rookie to pro", true), ("bay-bowling-pass", "LOCAL PLAY", "Friends nearby join, or pass yours", true), ("bay-bowling-cast", "PHONE SCREEN", "This phone is the screen, friends' phones bowl", true), ("bay-bowling-online", "ONLINE", "Ten frames, up to eight players", false) }
                 : tennis
                 ? new[] { ("bay-tennis-exhibition", "EXHIBITION", "Pick your rival, set the rules", true), ("bay-tennis-nearby", "LOCAL PLAY", "Two phones, one TV, one court", true), ("bay-tennis-online", "ONLINE", "One set against a friend", false) }
                 : new[] { ("bay-golf-round", "ROUND", "Your pace, nine holes or eighteen", true), ("bay-golf-pass", "LOCAL PLAY", "Friends nearby join, or pass yours", true), ("bay-golf-cast", "PHONE SCREEN", "This phone is the screen, friends' phones play", true), ("bay-golf-online", "ONLINE", "Nine holes, then a closest-to-the-pin playoff", false) };
@@ -275,19 +277,6 @@ namespace GolfArcade.Hub.Menu
             }
         }
         static string Title(string upper) => upper.Length == 0 ? upper : upper.Substring(0, 1) + upper.Substring(1).ToLowerInvariant();
-
-        void BuildClubhouse(RectTransform r)
-        {
-            Heading(r, "Clubhouse", 720);
-            var rows = new[] { ("board-invite", "INVITE FRIENDS", "Through Game Center or a party code"), ("screen-howto", "HOW TO PLAY", "Controls and rules for every game"),
-                               ("shelf-trophies", "TROPHIES", "Every record you've set") };
-            var group = new List<MenuItem>(); float y = ListTop;
-            foreach (var (id, label, sub) in rows)
-            {
-                string key = id, t = Title(label);
-                y += WordItem(r, id, label, label, sub, Left, y, WordSize, () => OpenPhone(key, t), group) + 6;
-            }
-        }
 
         // ---- Loading: the match builds behind the line-up. Left: who is in, SPORT · LOADING, the mode's name big, what you picked, a
         // skewed gold bar (START under it when it waits for you); right: the venue you are about to play. Built: READY! pops in its place.
@@ -394,7 +383,7 @@ namespace GolfArcade.Hub.Menu
         public void SetFriendTag(string id, string tag) { if (string.IsNullOrEmpty(tag)) friendTags.Remove(id); else friendTags[id] = tag; }
         void UpdatePlates()
         {
-            bool show = (Screen == Home || Screen == TennisModes || Screen == GolfModes || Screen == BowlingModes || Screen == Clubhouse || (Screen == Loading && !bannerUp)) && !phoneOpen && world && world.Camera;
+            bool show = (Screen == Home || Screen == TennisModes || Screen == GolfModes || Screen == BowlingModes || (Screen == Loading && !bannerUp)) && !phoneOpen && world && world.Camera;
             // (upright with no TV the hero stands just under the tabs off Home: no tag over his face, POLISH 11-24)
             if (HubWorld.PhoneOnly && fitted.upright && Screen != Home) show = false;
             var remotes = world ? HubRemotes.For(world) : null;
@@ -475,10 +464,12 @@ namespace GolfArcade.Hub.Menu
             if (modes) { StyleModes(); PreviewFor(screen == GolfModes ? "golf" : screen == BowlingModes ? "bowling" : "tennis", null); }
             if (screen == Sport) PreviewSport("tennis");
             ShowPreview(modes || screen == Setup || screen == Sport || screen == Training, screen == Setup);
-            if (screen == Locker) OpenLocker(); else if (world) world.ShowKit("tennis");   // (the locker's kit is for editing: back in tennis whites off it)
+            // (the locker's kit is for editing: back in tennis whites off it; MENU POSES 12-04: off it the hero wears the locker sport's kit and holds its pose)
+            if (screen == Locker) OpenLocker(); else if (world) world.ShowKit(MenuPoses.On ? lockerSport : "tennis");
             if (screen == Training) PreviewSport("tutorial");
             if (screen == Sport) Send("menuDailyLoad", "");   // (today's done / not done, for the Daily Challenges entry)
             if (screen == Feedback) ResetFeedback();
+            if (screen == Shop) OpenShop();   // (which free items are claimed, from the phone: MenuHud.Shop)
             if (screen == Daily || screen == DailyBoard) EnterDaily();
             if (stage) stage.GoTo(ShotOf(screen), snap);
             var r = screens[screen];
@@ -497,6 +488,7 @@ namespace GolfArcade.Hub.Menu
             if (phoneOpen) return;   // the phone closes its own panel
             if (CoachHolds) return;   // a first-launch tip is waiting for its own button
             if (Screen == Loading) { Send("menuCancel", ""); return; }
+            if (Screen == Shop && ShopDetailOpen) { CloseShopDetail(); return; }   // ITEM SHOP: an item's page closes back to the tiles
             var parent = ParentOf(Screen);
             if (parent != null && Screen != Home) Go(parent);
         }
@@ -668,6 +660,14 @@ namespace GolfArcade.Hub.Menu
             foreach (var it in Visible()) if (it.id == id) { var r = RectOf(it); at = r.center; return true; }
             return false;
         }
+        /// Test hooks: an item's box in frame units, and the ids of every item on screen now.
+        public bool TryRect(string id, out Rect rect)
+        {
+            rect = default;
+            foreach (var it in Visible()) if (it.id == id) { rect = RectOf(it); return true; }
+            return false;
+        }
+        public List<string> VisibleIds() { var ids = new List<string>(); foreach (var it in Visible()) ids.Add(it.id); return ids; }
 
         void Click(MenuItem item)
         {

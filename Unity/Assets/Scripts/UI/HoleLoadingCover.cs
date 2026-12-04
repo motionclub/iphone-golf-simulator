@@ -22,10 +22,9 @@ namespace GolfArcade.UI
             public int Ordinal, Count, Par;
             public double Yards;
             /// A mode with its own screen (the Daily Challenge: GolfGame.DailyLoadingInfo) says these instead of the hole's:
-            /// the gold tab's words, the big title, the line under it, the chips (in place of par / yards / hazards), the tip
-            /// card's tab ("DAILY TIP") and its own tips. Null: the hole's.
+            /// the gold tab's words, the big title, the line under it, the tip card's tab ("DAILY TIP") and its own tips.
+            /// Null: the hole's. (No chip bubbles under the title: Adnan 12-01 "looks AI", e.g. "2 BUNKERS".)
             public string Tab, Title, Objective, TipTab;
-            public string[] Chips;
             public (string title, string text)[] Tips;
         }
 
@@ -56,7 +55,7 @@ namespace GolfArcade.UI
         Canvas canvas;
         CanvasScaler scaler;
         CanvasGroup group;
-        RectTransform root, artFrame, wordmark, header, holeTab, chips, card, cardTab, phoneIcon, barRoot, track, fill, sparkle, ring, ringArc;
+        RectTransform root, artFrame, wordmark, header, holeTab, card, cardTab, phoneIcon, barRoot, track, fill, sparkle, ring, ringArc;
         RawImage art;
         AspectRatioFitter artFit;
         GradientGraphic topShade, bottomShade;
@@ -164,7 +163,6 @@ namespace GolfArcade.UI
             title = Words(header, "Name", Display, 96, Color.white, TextAnchor.UpperLeft, true);
             title.horizontalOverflow = HorizontalWrapMode.Overflow;
             objective = Words(header, "Objective", Subline, 34, BrandColors.N100, TextAnchor.UpperLeft, true);
-            chips = Node(header, "Chips");
 
             // GOLF TIP 1/2: the phone, a headline in gold and one line of how to play
             card = Node(root, "Tip");
@@ -317,10 +315,7 @@ namespace GolfArcade.UI
             objective.fontSize = portrait ? 34 : 34;
             float objectiveTall = string.IsNullOrEmpty(objective.text) ? 0 : TallAt(objective, headerWidth);
             Place(objective, 0, -62 - title.fontSize * 1.2f, headerWidth, objectiveTall + 8);
-            float chipsY = -62 - title.fontSize * 1.2f - objectiveTall - 22;
-            ArrangeChips(portrait);
-            Put(chips, topLeft, topLeft, 0, chipsY, headerWidth, 64);
-            float headerTall = -chipsY + 64;
+            float headerTall = 62 + title.fontSize * 1.2f + objectiveTall + 8;
 
             if (portrait)
             {
@@ -332,7 +327,7 @@ namespace GolfArcade.UI
                 Put(bottomShade.rectTransform, new Vector2(.5f, 1), new Vector2(.5f, 1), 0, -(artH - 420), W, 422);
                 bottomShade.Stops = new[] { Ink(0), new Color(BrandColors.NavyDeep.r, BrandColors.NavyDeep.g, BrandColors.NavyDeep.b, .85f), BrandColors.NavyDeep };
                 Put(wordmark, new Vector2(.5f, 1), new Vector2(.5f, 1), 0, -(safeTop + 70), mw + sw, markSize * 1.4f);
-                // the name over the foot of the art, what to do and the chips under it, then the tip
+                // the name over the foot of the art, what to do under it, then the tip
                 float headerTop = artH - (62 + title.fontSize * 1.2f) - 30;
                 Put(header, topLeft, topLeft, 60, -headerTop, headerWidth, headerTall);
                 LayoutCard(topLeft, topLeft, 60, -(headerTop + headerTall + 70), W - 120, true);
@@ -380,41 +375,6 @@ namespace GolfArcade.UI
             Put(cardTab, topLeft2, new Vector2(0, .5f), 28, 0, tipTab.preferredWidth + 44, 46);
         }
         static readonly Vector2 topLeft2 = new(0, 1);
-
-        void ArrangeChips(bool portrait)
-        {
-            foreach (Transform child in chips) { child.gameObject.SetActive(false); Destroy(child.gameObject); }
-            float h = 64, size = 30, pad = 30, x = 0;
-            void Chip(string text, Color fill)
-            {
-                var rt = Node(chips, "Chip"); rt.anchorMin = rt.anchorMax = new Vector2(0, .5f); rt.pivot = new Vector2(0, .5f);
-                Panel(rt, fill, 32, 3, 6);
-                var t = Words(rt, "Text", Display, (int)size, Color.white, TextAnchor.MiddleCenter, true, false);
-                t.horizontalOverflow = HorizontalWrapMode.Overflow; t.text = text;
-                float w = t.preferredWidth + 2 * pad;
-                rt.sizeDelta = new Vector2(w, h); rt.anchoredPosition = new Vector2(x, 0);
-                x += w + 14;
-            }
-            if (info.Chips != null)
-            {
-                // a mode's own chips: the first (the score) on the Daily Challenge's coral, the others navy like a hole's
-                for (int i = 0; i < info.Chips.Length; i++) if (!string.IsNullOrEmpty(info.Chips[i])) Chip(info.Chips[i], i == 0 ? UiKit.Hex("D9365E") : BrandColors.NavyDeep);
-                return;
-            }
-            Chip($"PAR {info.Par}", BrandColors.NavyDeep);
-            Chip($"{info.Yards:F0} YD", BrandColors.NavyDeep);
-            if (info.Hole != null)
-            {
-                int wet = 0, sand = 0; bool lava = false;
-                foreach (var hz in info.Hole.Hazards)
-                {
-                    if (hz.Kind == HazardKind.Water || hz.Kind == HazardKind.Lava) { wet++; lava |= hz.Kind == HazardKind.Lava; }
-                    else if (hz.Kind == HazardKind.Bunker) sand++;
-                }
-                if (wet > 0) Chip($"{wet} {(lava ? "LAVA" : "WATER")}", lava ? UiKit.Hex("B5341B") : BrandColors.Bright);
-                else if (sand > 0) Chip($"{sand} BUNKER{(sand > 1 ? "S" : "")}", UiKit.Hex("A07818"));
-            }
-        }
 
         // ---- Showing
 

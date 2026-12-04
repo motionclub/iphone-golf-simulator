@@ -131,5 +131,53 @@ namespace GolfArcade.Tests
                     Assert.AreEqual(g, VersusWire.TossFall(g), $"lag {lag:0.00} s, drop {drop:0.0} m");
                 }
         }
-    }
+    
+        /// 12-02 online doubles: the pose also says which of the sender's team is up and where the other one stands; a singles pose
+        /// stays the 12-field line older builds read.
+        [Test] public void DoublesPoseCarriesTheLivePlayerAndThePartner()
+        {
+            var singles = VersusWire.EncodePose(Pose());
+            Assert.AreEqual(12, singles.Split('|').Length, "singles: the line every build reads");
+            var m = Pose(); m.who = 1; m.px = -2.3f; m.pz = -4.25f;
+            string text = VersusWire.EncodePose(m);
+            Assert.AreEqual(15, text.Split('|').Length, text);
+            Assert.IsTrue(VersusWire.TryDecodePose(text, out var got), text);
+            Assert.AreEqual(1, got.who); Assert.AreEqual(-2.3f, got.px, 1e-3f); Assert.AreEqual(-4.25f, got.pz, 1e-3f);
+            Assert.AreEqual(m.x, got.x, 1e-3f, "the live player's pose as before");
+            Assert.IsFalse(VersusWire.TryDecodePose(text.Replace("|1|-2.3|", "|7|-2.3|"), out _), "no third player");
+            Assert.IsFalse(VersusWire.TryDecodePose(text + "|9", out _));
+            Assert.Less(Encoding.UTF8.GetByteCount(text), 110, "still small enough to go unreliably");
+        }
+
+        /// 12-03 four-phone doubles: flag 16 says the sender plays its missing teammate's hero too (px/pz is where it stands);
+        /// the hit's taker (tk) and half swap (sw) ride in the JSON event.
+        [Test] public void FourPhonePoseSaysTheSenderPlaysBoth()
+        {
+            var m = Pose(); m.w2 = true; m.px = 2.1f; m.pz = -9.5f;
+            string text = VersusWire.EncodePose(m);
+            Assert.IsTrue(VersusWire.TryDecodePose(text, out var got), text);
+            Assert.IsTrue(got.w2); Assert.AreEqual(0, got.who); Assert.AreEqual(2.1f, got.px, 1e-3f); Assert.AreEqual(-9.5f, got.pz, 1e-3f);
+            var alone = Pose(); alone.who = 1;
+            Assert.IsTrue(VersusWire.TryDecodePose(VersusWire.EncodePose(alone), out var one)); Assert.IsFalse(one.w2, "a pose without the flag drives one hero");
+            var hit = new VersusMessage { k = "hit", s = 2, tk = 2, sw = true, who = 1 };
+            var back = UnityEngine.JsonUtility.FromJson<VersusMessage>(UnityEngine.JsonUtility.ToJson(hit));
+            Assert.AreEqual(2, back.tk); Assert.IsTrue(back.sw); Assert.AreEqual(1, back.who); Assert.AreEqual(2, back.s);
+        }
+
+        /// 12-02 (Adnan: "having a big delay would be a problem"): a late rival shot is not flown on by the whole delay; up to
+        /// VersusGiveBackMax of it is given back, so the player has the whole flight to react. Our own shot towards them is drawn a
+        /// little slower so it meets their strings when their reply is due.
+        [Test] public void ALateRivalShotGivesTheDelayBackAndOurShotWaitsForTheirs()
+        {
+            Assert.AreEqual(0, TennisGame.FlownOn(0), 1e-6f);
+            Assert.AreEqual(0, TennisGame.FlownOn(.08f), 1e-6f, "a usual delay: the flight starts at their strings");
+            Assert.AreEqual(0, TennisGame.FlownOn(TennisGame.VersusGiveBackMax), 1e-6f);
+            Assert.AreEqual(.18f, TennisGame.FlownOn(.3f), 1e-4f, "a spike: only what is past the give-back is flown on");
+            Assert.AreEqual(.6f, TennisGame.FlownOn(5), 1e-6f, "never more than before");
+            Assert.AreEqual(1, TennisGame.OutgoingRate(1, 0), 1e-6f, "no delay, no change");
+            Assert.AreEqual(1.0f / 1.16f, TennisGame.OutgoingRate(1, .16f), 1e-4f, "lands when the reply is due");
+            Assert.AreEqual(TennisGame.VersusSlowestOutgoing, TennisGame.OutgoingRate(.5f, .4f), 1e-6f, "never slower than shows");
+            Assert.AreEqual(1, TennisGame.OutgoingRate(.01f, .2f), 1e-6f, "nothing to stretch");
+        }
+}
 }

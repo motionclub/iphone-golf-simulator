@@ -82,6 +82,9 @@ extension Player {
     }
     /// nil = the kit's own colour.
     func outfitHex(_ slot: String) -> String? {
+        // 12-02 (Adnan: "make sure the color of the racket cannot be changed anymore"): the racket and the golf club always show their
+        // own colour; an old saved pick stays in the save but is never read (locker, plaza hero, matches and online loadouts all come here)
+        if slot == "racket" { return nil }
         // A swatch pick stores its exact colour after hue and shade ([h, shade, r, g, b]); the sliders store [hue, shade] only.
         if let v = look[slot], v.count >= 5 { return LockerColor.hex((v[2], v[3], v[4])) }
         if let v = look[slot], v.count >= 2 { return LockerColor.hueShade(v[0], v[1]) }

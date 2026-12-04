@@ -88,7 +88,7 @@ enum PartyLinkPlan: Equatable {
         var canJoin = true
         /// New friends may be brought in now (false: later, a match is on; nil: never, this phone is a guest elsewhere).
         var canHost: Bool? = true
-        var capacity = 4
+        var capacity = PartyLimits.maxPlayers
         var now: Double
         var patience: Double
     }

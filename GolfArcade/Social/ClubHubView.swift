@@ -1,4 +1,3 @@
-import MessageUI
 import SwiftUI
 
 /// The online hub (one button on the phone): invites, your party, who is online, who is not, adding friends, inviting someone
@@ -7,9 +6,6 @@ struct ClubHubView: View {
     @Bindable var hub = ClubHub.shared
     var dismiss: () -> Void = {}
     @State private var code = ""
-    @State private var sharing = false
-    @State private var texting = false
-    @State private var shareText = ""
     @State private var confirmJoin: HubInvite?
     @State private var confirmRemove: MultiplayerParticipant?
     private var calls: CallWatcher { .shared }
@@ -19,6 +15,7 @@ struct ClubHubView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     statusCard
+                    if hub.link != .signedOut { quickActions }
                     if !hub.notice.isEmpty { noticeBar }
                     if let invite = hub.resolvedInvite { codeCard(invite) }
                     if !hub.invites.isEmpty { invitesSection }
@@ -38,9 +35,16 @@ struct ClubHubView: View {
         }
         .preferredColorScheme(.dark)
         .foregroundStyle(.white)
-        .task { hub.start(); hub.friendsOpened(); await hub.refresh() }
-        .sheet(isPresented: $sharing) { ShareSheet(items: [shareText]).presentationDetents([.medium, .large]) }
-        .sheet(isPresented: $texting) { MessageComposer(body: shareText).ignoresSafeArea() }
+        .task {
+            hub.start(); hub.friendsOpened()
+            // Apple's friends-list question at once, then the list keeps itself up to date while it is open: a friend who accepts
+            // your request (or gets the game) pops in without a refresh (11-30)
+            await hub.showFriendsNow()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { await hub.refresh() }
+            }
+        }
         .confirmationDialog("Remove \(confirmRemove?.name ?? "them") from the party?", isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
             Button("Remove", role: .destructive) { if let p = confirmRemove { leaderAction { try MultiplayerService.shared.removeFromParty(p.id) } }; confirmRemove = nil }
             Button("Keep", role: .cancel) { confirmRemove = nil }
@@ -53,6 +57,26 @@ struct ClubHubView: View {
     }
 
     // MARK: sections
+
+    /// The two things a player comes here for, one tap each (Adnan, 11-30): Game Center's invite screen (friends, contacts, any phone
+    /// number, through Messages) and Game Center's friend request sheet.
+    private var quickActions: some View {
+        HStack(spacing: 12) {
+            Button { hub.inviteFriends() } label: { quickButton("Invite friends", "paperplane.fill", filled: true) }
+                .accessibilityIdentifier("club-invite-friends")
+            Button { hub.addFriend() } label: { quickButton("Add friend", "person.badge.plus", filled: false) }
+                .accessibilityIdentifier("club-add-friend")
+        }
+    }
+    private func quickButton(_ title: String, _ icon: String, filled: Bool) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 22, weight: .bold))
+            Text(title).font(IslandUI.font(16, bold: true)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(filled ? IslandUI.navy : .white)
+        .frame(maxWidth: .infinity, minHeight: 74)
+        .background(filled ? IslandUI.lime : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
 
     private var statusCard: some View {
         HStack(spacing: 12) {
@@ -222,8 +246,8 @@ struct ClubHubView: View {
                 }
             } else {
                 // one tap, online or offline (offline friends get it the moment they open the game)
+                // (never greyed out: signed out, the tap asks Game Center's sign-in and then invites)
                 Button { hub.invite(f) } label: { smallButton("Invite", filled: true) }
-                    .disabled(!hub.canInvite).opacity(hub.canInvite ? 1 : 0.4)
                     .accessibilityIdentifier("club-invite-\(f.id)")
             }
         }
@@ -243,8 +267,7 @@ struct ClubHubView: View {
     private var noFriendsYet: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("No friends here yet").font(IslandUI.font(18, bold: true))
-            Text("A friend shows up here when they have MotionSports and you are friends in Game Center.").font(IslandUI.font(14)).foregroundStyle(.white.opacity(0.75))
-            Button { hub.addFriend() } label: { bigButton("Add a friend") }.accessibilityIdentifier("club-add-friend-empty")
+            Text("A friend shows up here when they have MotionSports and you are friends in Game Center. Not on Game Center yet? Tap Invite friends and pick their phone number.").font(IslandUI.font(14)).foregroundStyle(.white.opacity(0.75))
         }
         .padding(14).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
@@ -259,10 +282,7 @@ struct ClubHubView: View {
     /// Everyone who is not in the list above: people on your FaceTime call, and (when the empty list has no big button of its own) a
     /// Game Center friend request.
     private var inviteNewSection: some View {
-        section("Invite someone new") {
-            Button { textInvite() } label: {
-                rowButton("message.fill", "Text an invite", "Any phone number. They don't need the game yet")
-            }.accessibilityIdentifier("club-text-invite")
+        section("More ways to play") {
             if hub.cloud.on || hub.link == .online {
                 HStack(spacing: 10) {
                     TextField("Got a code? Type it here", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
@@ -276,21 +296,6 @@ struct ClubHubView: View {
                 rowButton("shareplay", calls.active ? "Invite everyone on your call" : "Invite your FaceTime call",
                           calls.active ? "They tap Join on their phone" : "Start a FaceTime call first, then tap here")
             }.accessibilityIdentifier("club-shareplay")
-            if !showsNoFriendsYet {
-                Button { hub.addFriend() } label: { rowButton("person.badge.plus", "Add a friend", "Send a Game Center friend request") }.accessibilityIdentifier("club-add-friend")
-            }
-        }
-    }
-    /// Messages with the invite written in, so a phone number is all it takes (the share sheet where Messages is not set up).
-    private func textInvite() {
-        guard !sharing, !texting else { return }
-        Task {
-            guard let text = await hub.prepareTextInvite() else {
-                if !hub.cloud.on { hub.say("Texting invites needs iCloud. Sign in to iCloud in Settings, then try again.") }
-                return
-            }
-            shareText = text
-            if MessageComposer.canSend { texting = true } else { sharing = true }
         }
     }
     private func startSharePlay() {
@@ -348,25 +353,6 @@ struct ClubHubView: View {
             Spacer(); Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(.white.opacity(0.4))
         }
         .padding(10).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
-/// Messages, with the invite already written: the player only picks who (a contact or any phone number) and taps Send.
-struct MessageComposer: UIViewControllerRepresentable {
-    let body: String
-    static var canSend: Bool { MFMessageComposeViewController.canSendText() }
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeUIViewController(context: Context) -> MFMessageComposeViewController {
-        let vc = MFMessageComposeViewController(); vc.body = body; vc.messageComposeDelegate = context.coordinator; return vc
-    }
-    func updateUIViewController(_ controller: MFMessageComposeViewController, context: Context) {}
-    final class Coordinator: NSObject, MFMessageComposeViewControllerDelegate {
-        func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
-            MainActor.assumeIsolated {
-                if result == .sent { ClubHub.shared.say("Invite sent! They tap the link or type the code to join you.") }
-                controller.dismiss(animated: true)
-            }
-        }
     }
 }
 

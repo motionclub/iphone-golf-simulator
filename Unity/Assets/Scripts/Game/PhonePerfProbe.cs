@@ -81,11 +81,21 @@ namespace GolfArcade.Game
             phaseStart[idx] = now;
         }
 
-        void Start() { start = Time.realtimeSinceStartup; }
+        void Start() { start = Time.realtimeSinceStartup; SceneManager.sceneLoaded += (_, _) => memAt = Time.realtimeSinceStartup + 5; memAt = start + 5; }
+        float memAt = -1;
+        /// 12-02 memory plan: one MEM line 5 s after each scene loads (PhoneMemory).
+        void MemLine()
+        {
+            if (memAt < 0 || Time.realtimeSinceStartup < memAt) return;
+            memAt = -1; var line = PhoneMemory.SceneLine();
+            Debug.Log(line);
+            try { System.IO.File.AppendAllText(System.IO.Path.Combine(Application.persistentDataPath, "perf_probe.txt"), line + "\n"); } catch { }
+        }
 
         void Update()
         {
             ms.Add(Time.unscaledDeltaTime * 1000f);
+            MemLine();
             // 11-25 (Adnan: tennis "froze for a good second on the first or second point"): every frame over 250 ms, the moment it happens,
             // to line up with SportsDiagnostics.log (camera on/off, setup steps) by time
             if (Time.unscaledDeltaTime > .25f)
@@ -102,7 +112,7 @@ namespace GolfArcade.Game
             float P(float q) => s[Mathf.Clamp(Mathf.RoundToInt(q * (s.Count - 1)), 0, s.Count - 1)];
             var game = FindAnyObjectByType<GolfGame>();
             string hole = game && game.CurrentHole != null ? game.CurrentHole.Number.ToString() : "-";
-            var line = $"[PerfProbe] {System.DateTime.Now:HH:mm:ss} scene={SceneManager.GetActiveScene().name} hole={hole} frames={s.Count} avg={sum / s.Count:F1}ms p50={P(.5f):F1} p95={P(.95f):F1} p99={P(.99f):F1} max={s[s.Count - 1]:F1} over20={over / s.Count * 100:F0}% cpuMain={(timed > 0 ? cpu / timed : 0):F1}ms gpu={(timed > 0 ? gpu / timed : 0):F1}ms target={Application.targetFrameRate} mem={UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / 1048576}MB gc={System.GC.CollectionCount(0) - gcAt}{PerfSweep.Take()}"; gcAt = System.GC.CollectionCount(0);
+            var line = $"[PerfProbe] {System.DateTime.Now:HH:mm:ss} scene={SceneManager.GetActiveScene().name} hole={hole} frames={s.Count} avg={sum / s.Count:F1}ms p50={P(.5f):F1} p95={P(.95f):F1} p99={P(.99f):F1} max={s[s.Count - 1]:F1} over20={over / s.Count * 100:F0}% cpuMain={(timed > 0 ? cpu / timed : 0):F1}ms gpu={(timed > 0 ? gpu / timed : 0):F1}ms target={Application.targetFrameRate} mem={UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / 1048576}MB gc={System.GC.CollectionCount(0) - gcAt}{PhoneMemory.Line()}{PerfSweep.Take()}"; gcAt = System.GC.CollectionCount(0);
             Debug.Log(line);
             try { System.IO.File.AppendAllText(System.IO.Path.Combine(Application.persistentDataPath, "perf_probe.txt"), line + "\n"); } catch { }
             ms.Clear(); cpu = gpu = 0; timed = 0; start = Time.realtimeSinceStartup;

@@ -42,6 +42,9 @@ namespace GolfArcade.Tennis
         }
         sealed class State { public readonly float[] swivel = new float[2], turn = new float[2], support = new float[2], free = new float[2]; public int frame = -100; public readonly Report[] report = new Report[2]; }
         static readonly Dictionary<MatchHeroLook, State> states = new Dictionary<MatchHeroLook, State>();
+        /// GOLF ADDRESS 12-01: the hero's eased state is dropped, so the next Apply starts fresh from the pose it is given (GolferView.Snap at
+        /// a camera cut: the first call of the cut's frame came before the hands were on the club, and the grip weights then eased in late).
+        public static void Forget(MatchHeroLook look) { if (look) states.Remove(look); }
 
         struct Frame { public Vector3 ax, ac, pn; }
         static bool HandFrame(Transform hand, Transform ip, Transform mp, Transform lp, bool left, out Frame f)

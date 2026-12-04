@@ -104,9 +104,9 @@ struct IslandLockerScreen: View {
         ZStack(alignment: .bottom) {
             // MENU HERO: on the Customize tab the hero stands relaxed with the back pick on (the Gear tab keeps the racket in hand for the racket slot)
             if menu.lockerTab == .gear, menu.lockerSlot == .ball,
-               let image = PartyCosmeticPreview.ballThumbnail(player.equipped(.ball, sport: .golf).id) {
+               let image = PartyCosmeticPreview.ballThumbnail(player.equipped(.ball, sport: menu.lockerSport).id, sport: menu.lockerSport) {
                 Image(uiImage: image).resizable().scaledToFit().padding(32)
-                    .accessibilityLabel(player.equipped(.ball, sport: .golf).name + " golf ball")
+                    .accessibilityLabel(player.equipped(.ball, sport: menu.lockerSport).name + (menu.lockerSport == .bowling ? " bowling ball" : " golf ball"))
             } else {
             CharacterModelPreview(player: player, cameraDistance: 2.7, framing: framing, outfitSport: menu.lockerSport,
                                   backCarry: menu.lockerTab == .customize && menu.lockerSport == .tennis ? player.backCarry : nil)
@@ -271,7 +271,7 @@ struct IslandLockerScreen: View {
     private var gear: some View {
         VStack(alignment: .leading, spacing: 12 * k) {
             HStack(spacing: 8) {
-                ForEach(LockerCatalog.slots(for: menu.lockerSport)) { slot in
+                ForEach(LockerCatalog.shelfSlots(for: menu.lockerSport)) { slot in
                     let on = menu.lockerSlot == slot, id = "lk-slot-\(slot.rawValue)"
                     Button { menu.tap(id) } label: {
                         HStack(spacing: 6) {
@@ -292,6 +292,14 @@ struct IslandLockerScreen: View {
                     HStack(spacing: 6) { Text("Shirt, \(menu.lockerBottomName.lowercased()) and skin colours").font(IslandUI.font(14 * k, bold: true)); Text("Customize ›").font(IslandUI.font(14 * k, bold: true)).foregroundStyle(IslandUI.muted) }
                         .foregroundStyle(IslandUI.ink)
                 }.buttonStyle(.plain)
+            }
+            // 12-04 (Adnan: "put cigars under equipment in a section under the racket/club/ball section, called accessories")
+            labelledRow("Accessories", id: "lk-face") {
+                let faces = FaceChoice.allCases
+                IslandSegments(titles: faces.map(\.title), selected: faces.firstIndex(of: player.face) ?? 0, compact: compact) { i in
+                    if faces[i] != .nothing { ItemShop.claim(faces[i].rawValue) }
+                    menu.lockerEdit { $0.face = faces[i] }
+                }
             }
         }
     }
@@ -339,10 +347,9 @@ struct IslandLockerScreen: View {
                 labelledRow("Plays", id: "lk-hand") {
                     IslandSegments(titles: ["Right", "Left"], selected: player.handedness == .left ? 1 : 0, compact: compact) { i in menu.lockerEdit { $0.handedness = i == 1 ? .left : .right } }
                 }
-                // MENU HERO: what the hero carries on the back in the menus and the plaza (saved on the player)
-                labelledRow("Back", id: "lk-back") {
-                    let backs: [BackCarry] = [.racket, .bag, .nothing]
-                    IslandSegments(titles: backs.map(\.title), selected: backs.firstIndex(of: player.backCarry) ?? 1, compact: compact) { i in menu.lockerEdit { $0.backCarry = backs[i] } }
+                labelledRow("Hat", id: "lk-hat") {
+                    let hats = HatChoice.allCases
+                    IslandSegments(titles: hats.map(\.title), selected: hats.firstIndex(of: player.hat) ?? 0, compact: compact) { i in menu.lockerEdit { $0.hat = hats[i] } }
                 }
                 labelledRow("Skin", id: "lk-skin", custom: "skin") {
                     IslandSwatchRow(colours: LockerColor.skinPresets.map { Color(hex: LockerColor.ramp(LockerColor.skinStops, $0)) }, selected: menu.lockerSkinIndex(), size: 28 * k) { menu.lockerPickSkin($0) }
@@ -460,7 +467,8 @@ struct LockerTile: View {
         if slot == .club, item.id.hasPrefix("party.") {
             return PartyCosmeticPreview.clubThumbnail(item.id)
         }
-        if slot == .ball { return PartyCosmeticPreview.ballThumbnail(item.id) }
+        if slot == .ball { return PartyCosmeticPreview.ballThumbnail(item.id, sport: sport) }
+        if slot == .racket, let skin = PartyCosmeticPreview.racketThumbnail(item.id) { return skin }
         let k = sport.rawValue + key(p, slot: slot, item: item)
         if let c = cache[k] { return c }
         var candidate = p

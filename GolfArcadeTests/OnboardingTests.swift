@@ -64,7 +64,7 @@ import UIKit
             tips.append(f.coach(tv: tv)!.id)
             XCTAssertEqual(f.coach(tv: tv)?.target, "play")
             XCTAssertEqual(tips, ["welcome", "customize", "locker", "goPlay"], "G1: four tips")
-            f.menuScreenChanged("clubhouse"); XCTAssertEqual(f.coach(tv: tv)?.target, "tab-home", "wandered off: back to the Plaza first")
+            f.menuScreenChanged("shop"); XCTAssertEqual(f.coach(tv: tv)?.target, "tab-home", "wandered off: back to the Plaza first")
             f.menuScreenChanged("home"); f.menuScreenChanged("sport"); XCTAssertEqual(f.step, .tutorial)
             XCTAssertEqual(PlaySafeGate.shared.request?.kind, .tutorial, "G2: the first PLAY opens the Tutorial's card")
             XCTAssertNil(f.coach(tv: tv), "no tip over the card")

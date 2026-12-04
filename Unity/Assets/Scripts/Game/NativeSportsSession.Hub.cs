@@ -38,7 +38,7 @@ namespace GolfArcade.Game
         string menuSession; int menuToken; double lastMenuSample = -1; string menuReturn;
         /// True while the phone is driving the menu.
         public static bool HubActive { get; private set; }
-        /// The menu is up and settled (not loading, no match loading behind it): its governor judges it (FramePace, MenuFrameGovernor).
+        /// The menu is up and settled (not loading, no match loading behind it).
         public static bool MenuUp => live && HubActive && Active && live.hubMode && !live.loading && !live.behindPlaza;
         public HubWorld Hub => hub;
 
@@ -64,13 +64,11 @@ namespace GolfArcade.Game
             Left = m.left; Touch = true; touch = true;
             AudioListener.volume = MuteWhenAutomated.Volume(m.sound); Haptics.Enabled = m.haptics; Haptics.Warm();
             Time.timeScale = 1;
-            InputRate.Stop(); OnTV = m.external;
-            // 11-26: the menu's own ladder (its remembered steps on this screen), and its governor
-            FramePace.NewSession(); GolfArcade.Tennis.TennisQuality.BeginMenu(m.external);
-            if (!GetComponent<MenuFrameGovernor>()) gameObject.AddComponent<MenuFrameGovernor>();
-            Application.targetFrameRate = m.external ? TVLink.TargetFps : GolfArcade.Tennis.TennisQuality.CapFps(FrameRate.Target(m.fps, Screen.currentResolution.refreshRateRatio.value));
-            QualitySettings.vSyncCount = 0;
-            GolfArcade.Tennis.TennisQuality.FitScreen(m.external);
+            OnTV = m.external;
+            // 11-30: the Graphics preset the app sent (Settings → Graphics), at 60 fps; fixed until the player changes it
+            GameGraphics.Set(m.quality);
+            GameGraphics.Apply(m.external);
+            Debug.Log("[Graphics] menu: " + GameGraphics.Describe(m.external));
             // What the plaza used to inherit from GolfGame.Awake while Golf was the build's first scene (Boot.unity is now): the screen
             // never sleeps in the menu, and Unity keeps running behind the phone's own screens. (Its shadows are MenuLight.Lighting's.)
             Screen.sleepTimeout = SleepTimeout.NeverSleep; Application.runInBackground = true;
@@ -100,7 +98,7 @@ namespace GolfArcade.Game
                 for (var steps = hub.BuildSteps(m.female); steps.MoveNext();)
                 { Emit("buildProgress", steps.Current.ToString("0.00", CultureInfo.InvariantCulture)); yield return null; }
             if (!hub || !hub.Initialized || !hub.Camera) { loading = false; Emit("error", "The plaza did not load."); yield break; }
-            hub.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back, m.accessorySkin, m.hat); if (m.emotes != null && m.emotes.Length > 0) GolfArcade.Hub.Menu.MenuHud.EquippedEmotes = GolfArcade.Tennis.TennisEmotes.Normalize(m.emotes);
+            GolfArcade.Hub.Menu.MenuGear.Set(m.clubSkin, m.ballSkin, m.racketSkin, m.bowlingBallSkin); hub.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back, m.accessorySkin, m.hat, m.face); if (m.emotes != null && m.emotes.Length > 0) GolfArcade.Hub.Menu.MenuHud.EquippedEmotes = GolfArcade.Tennis.TennisEmotes.Normalize(m.emotes);
             WireMenu(hub, m);
             if (hub.Hud && !string.IsNullOrEmpty(m.screen)) hub.Hud.Go(m.screen);   // back from a match: straight onto the menu
             else hub.PrepareArrival();   // a fresh boot: the first frame is the arrival's opening shot, held until the phone says go
@@ -153,6 +151,7 @@ namespace GolfArcade.Game
                 case "menuRows": hud.SetRows(m.mode); return true;
                 case "menuSetupState": hud.SetSetup(m.mode); return true;
                 case "menuLockerState": hud.SetLocker(m.mode); return true;   // the TV locker's picks, described by the phone (LockerTV.swift)
+                case "menuShopState": hud.SetShop(m.mode); return true;   // ITEM SHOP 12-03: the free offers and which are claimed (ItemShop, LockerCatalog.swift)
                 case "menuTutorialState": hud.SetTutorial(m.mode); return true;
                 case "menuCoach": hud.SetCoach(m.mode); return true;   // the first-launch tip over the menu (OnboardingFlow.coach), "" = none   // PLAY → Tutorial: the lock and the lessons' state (OnboardingFlow.menuState)
                 case "menuDailyState": hud.SetDaily(m.mode); return true;   // today's Daily Hole in One and the world board (DailyHoleInOne.swift)   // the TV's match setup, described by the phone (MenuSetup.swift)
@@ -190,7 +189,7 @@ namespace GolfArcade.Game
             if (world.gameObject.scene.IsValid()) SceneManager.SetActiveScene(world.gameObject.scene);
             menuSession = m.session; menuToken = m.token; lastMenuSample = -1;
             world.MatchLoading(-1);
-            world.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back, m.accessorySkin, m.hat); if (m.emotes != null && m.emotes.Length > 0) GolfArcade.Hub.Menu.MenuHud.EquippedEmotes = GolfArcade.Tennis.TennisEmotes.Normalize(m.emotes);
+            GolfArcade.Hub.Menu.MenuGear.Set(m.clubSkin, m.ballSkin, m.racketSkin, m.bowlingBallSkin); world.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back, m.accessorySkin, m.hat, m.face); if (m.emotes != null && m.emotes.Length > 0) GolfArcade.Hub.Menu.MenuHud.EquippedEmotes = GolfArcade.Tennis.TennisEmotes.Normalize(m.emotes);
             WireMenu(world, m);
             // a cancelled load: back on the list it was started from
             if (world.Hud) world.Hud.Go(!string.IsNullOrEmpty(m.screen) ? m.screen : menuReturn ?? MenuHud.Home);
@@ -300,9 +299,7 @@ namespace GolfArcade.Game
         {
             if (!hub || loading) return;
             OnTV = tv; HubWorld.PhoneOnly = !tv;
-            FramePace.NewSession(); GolfArcade.Tennis.TennisQuality.BeginMenu(tv);   // (the other screen's remembered steps)
-            Application.targetFrameRate = tv ? TVLink.TargetFps : GolfArcade.Tennis.TennisQuality.CapFps(FrameRate.Target(60, Screen.currentResolution.refreshRateRatio.value));
-            GolfArcade.Tennis.TennisQuality.FitScreen(tv);
+            GameGraphics.Apply(tv);   // (the same preset on the other screen)
             FollowTheApp();
             if (hub.Camera) { hub.Camera.rect = new Rect(0, 0, 1, 1); hub.Camera.ResetAspect(); }
             if (tv && hub.Hud) hub.Hud.LeavePhone();
@@ -329,7 +326,7 @@ namespace GolfArcade.Game
                         Emit("emoteResult", hub.Player.PlayEmote(clip.ToString()) ? TennisEmotes.Name(m.mode) : "Stand still to emote");
                     return true;
                 case "hubLook":
-                    if (hub) hub.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back, m.accessorySkin, m.hat);
+                    if (hub) { GolfArcade.Hub.Menu.MenuGear.Set(m.clubSkin, m.ballSkin, m.racketSkin, m.bowlingBallSkin); hub.ApplyLook(m.female, m.skinHex, m.skin, m.shirt, m.shorts, m.accent, m.racket, m.back, m.accessorySkin, m.hat, m.face); }
                     if (hub && hub.Hud) hub.Hud.SetLook(m.shirt, m.shorts, m.accent, m.racket);
                     return true;
                 // party: a friend's state, the member list, chat
