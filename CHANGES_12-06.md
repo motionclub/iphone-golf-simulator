@@ -20,3 +20,9 @@
   - The menu remote's name chip lost its "1" circle.
   - The plate's level ticket is 64 → 128.
 - Proof: `work/menu-fixes-1206/shots/` (Unity, clone capture) and `work/play-menu-redesign/proof/` (`02-step2-sport-pad.png` new). Unity capture test is in `work/menu-fixes-1206/tools/`.
+
+## Quick play search + new icon (319d48788)
+
+- Adnan: "users CANNOT KNOW" quick play fills seats with CPUs, and no timer for when the queue ends. Removed the small line under the doubles search status ("No one by N s: … CPUs" / "CPU partners fill the empty spots in N s"), the CPU toast and party notices when nobody is found, the how-to card's bots sentence, and the Play menu's CPU wording. Bot fallback name is "Guest N". The CPU fill itself still happens, silently.
+- New MotionClub app icon (two heroes jumping, two-tone wordmark). The old icon is in work/menu-fixes-1206/backup/.
+- Tests: MultiplayerTests + PlayFlowTests + MenuBetaTests 181/184; the 3 failures were already failing before tonight.
