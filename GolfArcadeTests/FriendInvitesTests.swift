@@ -11,8 +11,8 @@ final class FriendInvitesTests: XCTestCase {
     typealias Room = ClubHubTests.FakeRoom
 
     func testInviteWordsAreOurs() {
-        XCTAssertEqual(ClubHub.inviteMessage(from: "Ann"), "Ann wants to play MotionSports with you! Tap to join the party.")
-        XCTAssertEqual(ClubHub.inviteMessage(from: "  "), "Your friend wants to play MotionSports with you! Tap to join the party.")
+        XCTAssertEqual(ClubHub.inviteMessage(from: "Ann"), "Ann wants to play MotionClub with you! Tap to join the party.")
+        XCTAssertEqual(ClubHub.inviteMessage(from: "  "), "Your friend wants to play MotionClub with you! Tap to join the party.")
     }
 
     func testEveryFriendsAndInviteButtonSignsInFirst() async throws {
@@ -42,7 +42,7 @@ final class FriendInvitesTests: XCTestCase {
         p.hub.inviteFriends()
         XCTAssertTrue(p.screens.isEmpty, "Game Center's invite screen waits for the sign-in")
         p.signIn()
-        XCTAssertEqual(p.screens, ["Bea wants to play MotionSports with you! Tap to join the party."])
+        XCTAssertEqual(p.screens, ["Bea wants to play MotionClub with you! Tap to join the party."])
         XCTAssertEqual(p.order, ["gate", "signed in"])
 
         // signed in already: one tap, straight through

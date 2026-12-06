@@ -1,12 +1,12 @@
 using System.Collections.Generic;
 using GolfArcade.UI;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GolfArcade.Bowling
 {
-    /// The bowling TV HUD in the MotionSports brand (MotionSports_Brand_Guide.pdf §3–§10):
+    /// The bowling TV HUD in the MotionClub brand (MotionClub_Brand_Guide.pdf §3–§10):
     ///   * the score sheet as the brand HUD score plate: Deep Navy at 92 % with a 5 px white
     ///     border, a gold pill title tab, Navy Ink wells for the frames, HUD labels in Neutral 300,
     ///     the leader's total in Gold, the bowler marked with a gold dot;

@@ -1,9 +1,9 @@
-// MotionSports brand tokens - generated from motionsports_tokens.json (2026-10-24).
+// MotionClub brand tokens - generated from motionsports_tokens.json (2026-10-24).
 // Drop into Assets/Scripts/Brand/. Colors are sRGB; Unity's Color constructor takes 0-1 floats.
-// Source: MotionSports_Brand_Guide.pdf v1.0, Appendix A (copied verbatim).
+// Source: MotionClub_Brand_Guide.pdf v1.0, Appendix A (copied verbatim).
 using UnityEngine;
 
-namespace MotionSports.Brand
+namespace MotionClub.Brand
 {
     public static class BrandColors
     {

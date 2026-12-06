@@ -1147,7 +1147,7 @@ namespace GolfArcade.UI
                 var top = new Vector2(.5f, 1);
                 noticePill = Club.Box(safeArea, "Notice", top, top, top, new Vector2(0, -368), new Vector2(720, 70));
                 noticeFace = Skin.CardSurface(noticePill, "Notice surface", 34);
-                noticeText = Club.Words(noticeFace.transform, "Text", "", MotionSports.Brand.BrandUi.SemiBold, 32, Skin.Cream, TextAnchor.MiddleCenter);
+                noticeText = Club.Words(noticeFace.transform, "Text", "", MotionClub.Brand.BrandUi.SemiBold, 32, Skin.Cream, TextAnchor.MiddleCenter);
                 noticeText.rectTransform.offsetMin = new Vector2(24, 0);
                 noticeText.rectTransform.offsetMax = new Vector2(-24, 0);
                 Icons.Fit(noticeText, 18, 32);

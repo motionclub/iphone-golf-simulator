@@ -41,7 +41,7 @@ private struct OnbArcs: Shape {
 struct OnbWordmark: View {
     var size: CGFloat = 32
     var body: some View {
-        (Text("Motion").foregroundStyle(.white) + Text("Sports").foregroundStyle(Onb.gold))
+        (Text("Motion").foregroundStyle(.white) + Text("Club").foregroundStyle(Onb.gold))
             .font(Onb.font(size, 900)).italic().shadow(color: Onb.ink.opacity(0.55), radius: 4, y: 2)
     }
 }

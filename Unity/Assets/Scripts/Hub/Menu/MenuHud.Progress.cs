@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -71,7 +71,7 @@ namespace GolfArcade.Hub.Menu
             GolfArcade.Tennis.UiGradient.On(dim, new Color(.0f, .2f, .58f, .985f), new Color(.02f, .07f, .24f, 1f));
 
             progHead = BrandUi.Box(progPage, "Head", 0, 0, 1920, 300);
-            progKicker = BrandUi.Word(BrandUi.Box(progHead, "Kicker", Left + 4, 132, 900, 40), "Text", "MOTION SPORTS · SEASON 0", BrandUi.ExtraBoldItalic, 28, BrandColors.Gold);
+            progKicker = BrandUi.Word(BrandUi.Box(progHead, "Kicker", Left + 4, 132, 900, 40), "Text", "MOTIONCLUB · SEASON 0", BrandUi.ExtraBoldItalic, 28, BrandColors.Gold);
             BrandUi.Word(BrandUi.Box(progHead, "Title", Left, 166, 1100, 110), "Text", "PROGRESSION", BrandUi.ExtraBoldItalic, 92, BrandColors.White);
 
             // ---- the season card
@@ -211,7 +211,7 @@ namespace GolfArcade.Hub.Menu
             if (!progPage) return;
             var p = progress;
             int level = p != null ? Mathf.Max(1, p.level) : 1, tier = TierForLevel(level);
-            progKicker.text = "MOTION SPORTS · " + (string.IsNullOrEmpty(p?.season) ? "SEASON 0" : p.season);
+            progKicker.text = "MOTIONCLUB · " + (string.IsNullOrEmpty(p?.season) ? "SEASON 0" : p.season);
             PaintFlairMiniBadge(progBadge.root, progBadge.plate, progBadge.num, level, tier);
             progLevel.text = "LEVEL " + level;
             progTier.text = (p?.title ?? TierNames[tier]).ToUpperInvariant();

@@ -180,7 +180,7 @@ private struct GolfGuideBrand: View {
         }
     }
     private func wordmark(_ size: CGFloat) -> some View {
-        (Text("Motion") + Text("Sports").foregroundColor(MotionBrand.gold)).font(MotionBrand.font(.extraBoldItalic, size))
+        (Text("Motion") + Text("Club").foregroundColor(MotionBrand.gold)).font(MotionBrand.font(.extraBoldItalic, size))
             .shadow(color: MotionBrand.textShadow, radius: 0, y: 3)
     }
 }

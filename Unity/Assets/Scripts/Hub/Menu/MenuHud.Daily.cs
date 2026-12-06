@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using GolfArcade.Game;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -125,42 +125,6 @@ namespace GolfArcade.Hub.Menu
             y += WordItem(r, "daily-board", "LEADERBOARDS", "Leaderboards", "Friends · World · Friend records · Rivals", Left, y, WordSize, OpenDailyBoards, group) + 6;
             dailyCountdown = BrandUi.Word(BrandUi.Box(r, "Countdown", Left + 10, y + 18, 760, 40), "Text", "", BrandUi.MediumItalic, 28, BrandColors.Gold);
 
-            // today's quests: refined dark-navy cards with live progress bars, check box, XP readout, sweep bar, and personal reroll
-            float qy = y + 72;
-            questKicker = BrandUi.Word(BrandUi.Box(r, "Quests", Left + 10, qy, 760, 32), "Text", "TODAY'S QUESTS", BrandUi.SemiBold, 22, BrandColors.Gold);
-            questRows.Clear();
-            const float QCardW = 740, QCardH = 62;
-            for (int i = 0; i < DailyQuests; i++)
-            {
-                var row = BrandUi.Box(r, "Quest " + i, Left + 10, qy + 38 + i * (QCardH + 8), QCardW, QCardH);
-                var bg = BrandUi.Layer(row, "Bg", new Color(0.03f, 0.095f, 0.27f, 0.84f), 0, 11);
-                BrandUi.Layer(row, "Rim", new Color(1f, 1f, 1f, 0.12f), 0, 11, BrandUi.Ring);
-                var tick = BrandUi.Layer(BrandUi.Box(row, "Tick", 14, 15, 30, 30), "Fill", BrandUi.WhiteA(.18f), 0, 8);
-                var title = BrandUi.Word(BrandUi.Box(row, "Title", 58, 6, 450, 30), "Text", "", BrandUi.SemiBold, 24, BrandColors.White);
-                // Live progress rail under quest title
-                var track = BrandUi.Box(row, "Track", 58, 42, 430, 8);
-                BrandUi.Layer(track, "Bg", BrandUi.WhiteA(.14f), 0, 4);
-                var fill = BrandUi.Layer(track, "Fill", BrandColors.Gold, 0, 4);
-                fill.rectTransform.anchorMax = new Vector2(0, 1);
-                var count = BrandUi.Word(BrandUi.Box(row, "Count", 510, 0, 96, QCardH), "Text", "", BrandUi.ExtraBoldItalic, 22, BrandUi.WhiteA(.84f), TextAnchor.MiddleRight);
-                var xp = BrandUi.Word(BrandUi.Box(row, "XP", 608, 0, 118, QCardH), "Text", "", BrandUi.ExtraBoldItalic, 24, BrandColors.Gold, TextAnchor.MiddleRight);
-                questRows.Add((row, bg, tick, fill, title, count, xp));
-            }
-            // Refined cream + gold-rail Daily Sweep Bonus bar (matches proof 6_daily_challenges_track.jpg)
-            float sy = qy + 38 + DailyQuests * (QCardH + 8) + 4;
-            var sweepBox = BrandUi.Box(r, "SweepCard", Left + 10, sy, QCardW, 48);
-            BrandUi.Layer(sweepBox, "Fill", new Color(1f, 0.965f, 0.90f, 0.96f), 0, 10);
-            var sweepRail = BrandUi.Box(sweepBox, "Rail", 0, 0, 6, 48).gameObject.AddComponent<Image>();
-            sweepRail.color = BrandColors.Gold; sweepRail.raycastTarget = false;
-            questSweep = BrandUi.Word(BrandUi.Box(sweepBox, "Text", 20, 0, 540, 48), "Text", "", BrandUi.BoldItalic, 21, BrandColors.NavyInk);
-            foreach (var sh in questSweep.GetComponents<Shadow>()) sh.enabled = false;
-            questSweepXP = BrandUi.Word(BrandUi.Box(sweepBox, "XP", 560, 0, 162, 48), "Text", "+3,000 XP", BrandUi.ExtraBoldItalic, 24, BrandColors.GoldDeep, TextAnchor.MiddleRight);
-            foreach (var sh in questSweepXP.GetComponents<Shadow>()) sh.enabled = false;
-
-            // Personal daily quest reroll action (1 per day; sends menuQuestReroll -> HubSession -> ProfileStore.rerollQuest)
-            WordItem(r, "daily-reroll", "REROLL QUEST", "Reroll a daily quest", "1 free swap left today", Left, sy + 58, 34, PressRerollQuest, group);
-            questReroll = group[group.Count - 1];
-
             // today's card, right of the hero: bespoke Daily Hole in One 3D banner art (falls back to cliffside map still)
             const float W = PreviewW, H = PreviewH + 40;
             var card = BrandUi.Box(r, "Today", RightX, PreviewModesY, W, H);
@@ -175,6 +139,45 @@ namespace GolfArcade.Hub.Menu
                 "A chip, a 100-yard pitch, then a 150–175 yard iron, to a wider cup. Hole it for 1,000; a miss scores up to 800, more the closer it stops.",
                 BrandUi.Medium, 24, new Color(.863f, .89f, .949f), TextAnchor.UpperLeft);
             dailyCardStatus = BrandUi.Word(BrandUi.Box(mask, "Status", 50, H - 62, 570, 40), "Text", "", BrandUi.ExtraBoldItalic, 30, BrandColors.Gold);
+        }
+
+        // ---- TODAY'S QUESTS live on the plaza's Home (Adnan 12-06: "quests shouldn't show in daily challenges, it should show in the plaza
+        // menu on the right"): the pop-up column right of the hero, dark-navy cards with live progress rails, the sweep bar and the reroll.
+        void BuildHomeQuests(RectTransform r)
+        {
+            var group = new List<MenuItem>();
+            float qx = RightX + 10, qy = 300;
+            questKicker = BrandUi.Word(BrandUi.Box(r, "Quests", qx, qy, 640, 32), "Text", "TODAY'S QUESTS", BrandUi.SemiBold, 22, BrandColors.Gold);
+            questRows.Clear();
+            const float QCardW = 640, QCardH = 62;
+            for (int i = 0; i < DailyQuests; i++)
+            {
+                var row = BrandUi.Box(r, "Quest " + i, qx, qy + 38 + i * (QCardH + 8), QCardW, QCardH);
+                var bg = BrandUi.Layer(row, "Bg", new Color(0.03f, 0.095f, 0.27f, 0.84f), 0, 11);
+                BrandUi.Layer(row, "Rim", new Color(1f, 1f, 1f, 0.12f), 0, 11, BrandUi.Ring);
+                var tick = BrandUi.Layer(BrandUi.Box(row, "Tick", 14, 15, 30, 30), "Fill", BrandUi.WhiteA(.18f), 0, 8);
+                var title = BrandUi.Word(BrandUi.Box(row, "Title", 58, 6, 380, 30), "Text", "", BrandUi.SemiBold, 22, BrandColors.White);
+                var track = BrandUi.Box(row, "Track", 58, 42, 370, 8);
+                BrandUi.Layer(track, "Bg", BrandUi.WhiteA(.14f), 0, 4);
+                var fill = BrandUi.Layer(track, "Fill", BrandColors.Gold, 0, 4);
+                fill.rectTransform.anchorMax = new Vector2(0, 1);
+                var count = BrandUi.Word(BrandUi.Box(row, "Count", 440, 0, 90, QCardH), "Text", "", BrandUi.ExtraBoldItalic, 21, BrandUi.WhiteA(.84f), TextAnchor.MiddleRight);
+                var xp = BrandUi.Word(BrandUi.Box(row, "XP", 534, 0, 98, QCardH), "Text", "", BrandUi.ExtraBoldItalic, 22, BrandColors.Gold, TextAnchor.MiddleRight);
+                questRows.Add((row, bg, tick, fill, title, count, xp));
+            }
+            float sy = qy + 38 + DailyQuests * (QCardH + 8) + 4;
+            var sweepBox = BrandUi.Box(r, "SweepCard", qx, sy, QCardW, 48);
+            BrandUi.Layer(sweepBox, "Fill", new Color(1f, 0.965f, 0.90f, 0.96f), 0, 10);
+            var sweepRail = BrandUi.Box(sweepBox, "Rail", 0, 0, 6, 48).gameObject.AddComponent<Image>();
+            sweepRail.color = BrandColors.Gold; sweepRail.raycastTarget = false;
+            questSweep = BrandUi.Word(BrandUi.Box(sweepBox, "Text", 20, 0, 450, 48), "Text", "", BrandUi.BoldItalic, 19, BrandColors.NavyInk);
+            foreach (var sh in questSweep.GetComponents<Shadow>()) sh.enabled = false;
+            questSweepXP = BrandUi.Word(BrandUi.Box(sweepBox, "XP", 470, 0, 160, 48), "Text", "+3,000 XP", BrandUi.ExtraBoldItalic, 24, BrandColors.GoldDeep, TextAnchor.MiddleRight);
+            foreach (var sh in questSweepXP.GetComponents<Shadow>()) sh.enabled = false;
+            // one free swap a day (menuQuestReroll -> HubSession -> ProfileStore.rerollQuest)
+            WordItem(r, "daily-reroll", "REROLL QUEST", "Reroll a daily quest", "1 free swap left today", qx, sy + 58, 30, PressRerollQuest, group);
+            questReroll = group[group.Count - 1];
+            PaintQuests();
         }
 
         void PressHoleInOne()

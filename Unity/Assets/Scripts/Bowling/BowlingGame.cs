@@ -156,7 +156,7 @@ namespace GolfArcade.Bowling
             cam = new GameObject("BowlingCamera").AddComponent<Camera>();
             cam.tag = "MainCamera"; cam.fieldOfView = 38; cam.nearClipPlane = .05f; cam.farClipPlane = 80;
             cam.gameObject.AddComponent<AudioListener>();   // (the TV session adds its recorder tap to it)
-            cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = MotionSports.Brand.BrandColors.N900;
+            cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = MotionClub.Brand.BrandColors.N900;
             venue = BowlingVenue.Build(transform, cam);
             sound = BowlingAudio.Create(this, BowlingVenue.Current);
             // the neighbouring lanes are racked too (dressing only; their pins never move)
@@ -209,7 +209,7 @@ namespace GolfArcade.Bowling
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
-            r.sharedMaterial = BowlingAlleyKit.Emissive(MotionSports.Brand.BrandColors.Gold, 1.1f);   // (2.2 bloomed to white)
+            r.sharedMaterial = BowlingAlleyKit.Emissive(MotionClub.Brand.BrandColors.Gold, 1.1f);   // (2.2 bloomed to white)
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
             go.SetActive(false);
             return go;

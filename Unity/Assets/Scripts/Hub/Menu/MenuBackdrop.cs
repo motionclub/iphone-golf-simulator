@@ -21,7 +21,7 @@ namespace GolfArcade.Hub.Menu
             // (the bowling plates showed the four indoor centres removed 11-21; the open-air alleys have none baked yet)
         };
         /// The camera's clear colour when no plate could be loaded (brand navy).
-        public static readonly Color FallbackColour = MotionSports.Brand.BrandColors.NavyDeep;
+        public static readonly Color FallbackColour = MotionClub.Brand.BrandColors.NavyDeep;
         /// Proof captures: the venue to show instead of a random one.
         public static string Pin;
         const string LastKey = "menu.backdrop.last";

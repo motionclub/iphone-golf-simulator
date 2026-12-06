@@ -195,7 +195,7 @@ final class NearbyPlayScreen {
 
     fileprivate func failed(_ source: AnyObject) {
         guard source === browser || source === advertiser else { return }
-        message = "Allow Local Network access for MotionSports in Settings, then try again."
+        message = "Allow Local Network access for MotionClub in Settings, then try again."
     }
 
     fileprivate func changed(_ peer: MCPeerID, on session: MCSession, state: MCSessionState) {

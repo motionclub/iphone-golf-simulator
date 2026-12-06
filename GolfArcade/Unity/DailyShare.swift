@@ -98,10 +98,10 @@ final class DailyShare {
     /// Copy challenge link.
     func copyLink() { copy(link) }
 
-    /// The card as a PNG in tmp/DailyShare ("MotionSports-Daily-Hole-in-One-Nov-15.png").
+    /// The card as a PNG in tmp/DailyShare ("MotionClub-Daily-Hole-in-One-Nov-15.png").
     static func cardFile(_ info: FriendChallengeInfo) -> URL? {
         guard let data = FriendChallengeCard.image(info)?.pngData() else { return nil }
-        let url = DailyShareClips.folder.appendingPathComponent("MotionSports-Daily-Hole-in-One-\(DailyShareText.formatted(day: info.day, "MMM-d")).png")
+        let url = DailyShareClips.folder.appendingPathComponent("MotionClub-Daily-Hole-in-One-\(DailyShareText.formatted(day: info.day, "MMM-d")).png")
         do { try data.write(to: url); return url } catch { return nil }
     }
 
@@ -120,7 +120,7 @@ final class DailyShare {
         let folder = DailyShareClips.folder
         composing = Task.detached(priority: .userInitiated) { [weak self] in
             do {
-                let wide = try await DailyShareComposer.compose(clips: shots, card: card, shape: .wide, to: folder.appendingPathComponent("MotionSports-Daily-\(card.number).mp4")) { p in
+                let wide = try await DailyShareComposer.compose(clips: shots, card: card, shape: .wide, to: folder.appendingPathComponent("MotionClub-Daily-\(card.number).mp4")) { p in
                     Task { @MainActor in self?.progress(p) }
                 }
                 await self?.made(wide: wide)
@@ -129,7 +129,7 @@ final class DailyShare {
                 await self?.made(wide: nil)
                 return
             }
-            if let tall = try? await DailyShareComposer.compose(clips: shots, card: card, shape: .tall, to: folder.appendingPathComponent("MotionSports-Daily-\(card.number)-tall.mp4")) {
+            if let tall = try? await DailyShareComposer.compose(clips: shots, card: card, shape: .tall, to: folder.appendingPathComponent("MotionClub-Daily-\(card.number)-tall.mp4")) {
                 await self?.madeTall(tall)
             }
         }

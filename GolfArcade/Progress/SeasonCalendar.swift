@@ -6,7 +6,7 @@ import Foundation
 // clock as the Daily Hole in One board and the daily quests.
 
 struct Season: Equatable, Sendable {
-    /// 0, 1, 2 … (Game Center boards: motionsports.s<id>.xp).
+    /// 0, 1, 2 … (Game Center boards: motionclub.s<id>.xp).
     let id: Int
     let name: String
     /// First day (yyyymmdd, Eastern).
@@ -15,8 +15,8 @@ struct Season: Equatable, Sendable {
     let endDay: Int?
 
     var key: String { "S\(id)" }
-    var xpBoard: String { "motionsports.s\(id).xp" }
-    var dailyTotalBoard: String { "motionsports.s\(id).dailytotal" }
+    var xpBoard: String { "motionclub.s\(id).xp" }
+    var dailyTotalBoard: String { "motionclub.s\(id).dailytotal" }
     func contains(day: Int) -> Bool { day >= startDay && (endDay.map { day <= $0 } ?? true) }
 }
 

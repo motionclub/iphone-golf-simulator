@@ -1,7 +1,7 @@
-MotionSports: Party Games - notes for App Review (v1.0)
+MotionClub: Party Games - notes for App Review (v1.0)
 
 HOW THE GAME WORKS
-MotionSports is golf, tennis and bowling played by swinging your iPhone. The phone is the controller: it reads your swing with its motion sensors and shows the buttons. The game itself shows on a TV, Apple TV or Mac through AirPlay Screen Mirroring, so everyone in the room can watch. Golf and bowling can also be played on the phone screen alone, with no TV. No login or demo account is needed; everything works as a guest.
+MotionClub is golf, tennis and bowling played by swinging your iPhone. The phone is the controller: it reads your swing with its motion sensors and shows the buttons. The game itself shows on a TV, Apple TV or Mac through AirPlay Screen Mirroring, so everyone in the room can watch. Golf and bowling can also be played on the phone screen alone, with no TV. No login or demo account is needed; everything works as a guest.
 
 GETTING STARTED
 1. Put the iPhone and the TV/Apple TV/Mac on the same Wi-Fi.

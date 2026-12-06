@@ -216,7 +216,7 @@ final class ClubCloud {
     /// The words texted to a phone number: the link (Apple's, iOS 26) or the code, and where to get the game.
     func message(from name: String) -> String {
         let code = code.map(Self.pretty) ?? ""
-        var lines = ["\(name) wants to play MotionSports with you!"]
+        var lines = ["\(name) wants to play MotionClub with you!"]
         if let link { lines.append("Tap to join: \(link.absoluteString)") }
         if let store = Bundle.main.object(forInfoDictionaryKey: "ClubAppStoreURL") as? String, !store.isEmpty { lines.append("Get the game: \(store)") }
         lines.append("Then open Friends and enter code \(code)")

@@ -65,7 +65,7 @@ import SceneKit
 
 // MARK: - Loading
 
-// MARK: - MotionSports loading pieces (MotionSports_Brand_Guide.pdf §4–8)
+// MARK: - MotionClub loading pieces (MotionClub_Brand_Guide.pdf §4–8)
 
 /// The loading screens' type: Kanit (§5) once its TTFs are in the bundle; until then SF's heavy italic, which keeps the brand's
 /// loud, slanted look (the club fonts are upright).
@@ -82,14 +82,14 @@ enum MSLoadingFont {
     }
 }
 
-/// "MotionSports": white Motion, Wordmark Gold Sports, no space, with its required text shadow (§6).
+/// "MotionClub": white Motion, Wordmark Gold Club, no space, with its required text shadow (§6).
 struct MSWordmark: View {
     let size: CGFloat
     var body: some View {
-        (Text("Motion").foregroundColor(MSBrand.white) + Text("Sports").foregroundColor(MSBrand.goldWordmark))
+        (Text("Motion").foregroundColor(MSBrand.white) + Text("Club").foregroundColor(MSBrand.goldWordmark))
             .font(MSLoadingFont.display(size)).fixedSize()
             .shadow(color: MSBrand.textShadow.opacity(0.55), radius: size / 14, y: size / 40)
-            .accessibilityLabel("MotionSports")
+            .accessibilityLabel("MotionClub")
     }
 }
 
@@ -145,7 +145,7 @@ struct MSLoadingPercent: UIViewRepresentable {
 struct PacedBar: UIViewRepresentable {
     struct Style: Equatable {
         var fill: [UIColor], track: UIColor, rim: UIColor? = nil, rimWidth: CGFloat = 0, insetRatio: CGFloat = 0, sparkle = false
-        /// The MotionSports bar: white rim, inset fill with a top-lit gradient, sparkle on the head.
+        /// The MotionClub bar: white rim, inset fill with a top-lit gradient, sparkle on the head.
         static func brand(fill: Color, height: CGFloat) -> Style {
             Style(fill: [UIColor(fill.mix(.white, 0.35)), UIColor(fill), UIColor(fill.mix(MSBrand.goldDeep, 0.25))], track: UIColor(MSBrand.navyInk),
                   rim: .white, rimWidth: max(2, height * 0.14), insetRatio: 0.22, sparkle: true)

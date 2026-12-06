@@ -5,7 +5,7 @@
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDisplayName</key>
-	<string>MotionSports</string>
+	<string>MotionClub</string>
 	<key>ClubAppStoreURL</key>
 	<string></string>
 	<key>ClubCloudContainer</key>
@@ -34,9 +34,9 @@
 		<string>_motionscreen._tcp</string>
 	</array>
 	<key>NSGKFriendListUsageDescription</key>
-	<string>MotionSports shows which of your Game Center friends are online, so you can invite them to play.</string>
+	<string>MotionClub shows which of your Game Center friends are online, so you can invite them to play.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>MotionSports finds nearby games and connects to a phone or iPad to show the match.</string>
+	<string>MotionClub finds nearby games and connects to a phone or iPad to show the match.</string>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

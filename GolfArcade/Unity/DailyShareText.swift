@@ -10,7 +10,7 @@ import Foundation
 //     https://apps.apple.com/app/id6820719910
 
 enum DailyShareText {
-    /// The App Store page (MotionSports, App Store Connect app id 6820719910): it opens for anyone, with or without the game.
+    /// The App Store page (MotionClub, App Store Connect app id 6820719910): it opens for anyone, with or without the game.
     nonisolated static let appLink = "https://apps.apple.com/app/id6820719910"
     /// The first Daily Hole in One, 2026-11-15, is #1.
     nonisolated static let firstDay = 20261115

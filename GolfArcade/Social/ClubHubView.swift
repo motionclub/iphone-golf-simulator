@@ -68,7 +68,7 @@ struct ClubHubView: View {
     /// Auto-filled text for someone who does not have the game yet: who is asking and the App Store link.
     static func newPlayerMessage(from name: String) -> String {
         let who = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(who.isEmpty ? "Your friend" : who) wants to play MotionSports with you! Download the game here: \(DailyShareText.appLink)"
+        return "\(who.isEmpty ? "Your friend" : who) wants to play MotionClub with you! Download the game here: \(DailyShareText.appLink)"
     }
 
     // MARK: sections
@@ -217,10 +217,10 @@ struct ClubHubView: View {
                 section("Friends") {
                     switch hub.access {
                     case .notDetermined:
-                        Text("Let MotionSports see your Game Center friends, so you can invite them.").font(IslandUI.font(14)).foregroundStyle(.white.opacity(0.75))
+                        Text("Let MotionClub see your Game Center friends, so you can invite them.").font(IslandUI.font(14)).foregroundStyle(.white.opacity(0.75))
                         Button { Task { await hub.allowFriends() } } label: { bigButton("Show my friends") }.accessibilityIdentifier("club-allow-friends")
                     case .denied, .restricted:
-                        Text("Friends are turned off for this game. Turn them on in Settings › Game Center › MotionSports.").font(IslandUI.font(14)).foregroundStyle(.white.opacity(0.75))
+                        Text("Friends are turned off for this game. Turn them on in Settings › Game Center › MotionClub.").font(IslandUI.font(14)).foregroundStyle(.white.opacity(0.75))
                         Button { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } } label: { bigButton("Open Settings") }
                             .accessibilityIdentifier("club-open-settings")
                     default:
@@ -282,7 +282,7 @@ struct ClubHubView: View {
     private var noFriendsYet: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("No friends here yet").font(IslandUI.font(18, bold: true))
-            Text("A friend shows up here when they have MotionSports and you are friends in Game Center. Not on Game Center yet? Tap Invite friends and pick their phone number.").font(IslandUI.font(14)).foregroundStyle(.white.opacity(0.75))
+            Text("A friend shows up here when they have MotionClub and you are friends in Game Center. Not on Game Center yet? Tap Invite friends and pick their phone number.").font(IslandUI.font(14)).foregroundStyle(.white.opacity(0.75))
         }
         .padding(14).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
@@ -315,7 +315,7 @@ struct ClubHubView: View {
             Toggle("Appear offline", isOn: $hub.invisible).tint(IslandUI.lime).accessibilityIdentifier("club-appear-offline")
             Toggle("Do not disturb", isOn: $hub.doNotDisturb).tint(IslandUI.lime).accessibilityIdentifier("club-dnd")
             Text("Friends who invite you see \"Busy\" and no banner appears.").font(IslandUI.font(12)).foregroundStyle(.white.opacity(0.5))
-            Text("Your Game Center friends who have MotionSports appear here.").font(IslandUI.font(12)).foregroundStyle(.white.opacity(0.5))
+            Text("Your Game Center friends who have MotionClub appear here.").font(IslandUI.font(12)).foregroundStyle(.white.opacity(0.5))
         }
     }
 

@@ -81,7 +81,7 @@ final class RivalsLeaderboardsTests: XCTestCase {
         XCTAssertEqual(v[ProgressBoards.bowlingHigh], 237)
         XCTAssertEqual(v[ProgressBoards.weeklyXP], 52_000, "Monday 12-07 onward only")
         XCTAssertEqual(v[ProgressBoards.dailyQuests], 5_000)
-        XCTAssertEqual(v["motionsports.s0.dailytotal"], 4_500)
+        XCTAssertEqual(v["motionclub.s0.dailytotal"], 4_500)
         XCTAssertEqual(v[ProgressBoards.golfBest("cliffside")], 997)
         XCTAssertEqual(ProgressBoards.text(997, .toPar), "\u{2212}3")
         XCTAssertEqual(ProgressBoards.text(100_003, .level), "Lv 100\u{2605}3")

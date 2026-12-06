@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 

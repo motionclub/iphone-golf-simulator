@@ -176,7 +176,7 @@ final class RecordingService {
         if let why = unavailableReason { state = .failed; message = why; return }
         // Photos was turned down once, so iOS will not ask again: ask here (Open Settings / Record without Photos) instead of
         // silently keeping every recording in the app (11-16: both takes stayed in the app and no prompt ever showed).
-        if !withoutPhotos && photos.blocked { photosBlockedAsk = true; Self.log("Photos is off for MotionSports: asking to open Settings"); return }
+        if !withoutPhotos && photos.blocked { photosBlockedAsk = true; Self.log("Photos is off for MotionClub: asking to open Settings"); return }
         if freeBytes() < 1_200_000_000 { state = .failed; message = "Free up some storage first: recording needs about 1 GB free."; return }
         nativeRunning = false; rolling = false; rollingSince = nil; elapsed = 0; keptFile = nil
         state = .recording; message = "Recording starts when the game is on the TV."
@@ -332,7 +332,7 @@ final class RecordingService {
         state = .saving; elapsed = seconds
         let why: String
         switch reason {
-        case "background": why = "Recording stopped because MotionSports left the screen. "
+        case "background": why = "Recording stopped because MotionClub left the screen. "
         case "storage": why = "Recording stopped: the phone is almost out of storage. "
         case "thermal": why = "Recording stopped: the phone is too warm. "
         case "limit": why = "Recording stopped at the 90 minute limit. "
@@ -361,7 +361,7 @@ final class RecordingService {
         }
         keptFile = kept
         state = .saved
-        message = why + "Photos could not take it, so it is kept in MotionSports. Hold the record button for Recordings, then Share."
+        message = why + "Photos could not take it, so it is kept in MotionClub. Hold the record button for Recordings, then Share."
         Self.log("kept in the app: \(kept.path)")
         remember(.kept, seconds: seconds, note: note, file: kept.lastPathComponent)
     }

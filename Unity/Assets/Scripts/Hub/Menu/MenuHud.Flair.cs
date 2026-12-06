@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using GolfArcade.Tennis;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -62,7 +62,7 @@ namespace GolfArcade.Hub.Menu
             return Mathf.Clamp(level / 10, 0, 9);
         }
 
-        /// Formats a W/L/T form string ("WLLWW") with MotionSports semantic rich-text colors for crisp TV legibility.
+        /// Formats a W/L/T form string ("WLLWW") with MotionClub semantic rich-text colors for crisp TV legibility.
         internal static string FormatFormRich(string form)
         {
             if (string.IsNullOrEmpty(form)) return "";

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using GolfArcade.Game;
 using GolfArcade.Profile;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 

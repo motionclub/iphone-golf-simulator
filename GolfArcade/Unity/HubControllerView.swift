@@ -553,7 +553,7 @@ struct HubNearbyBenchPanel: View {
                 ProgressView().tint(IslandUI.lime).scaleEffect(1.4).frame(maxWidth: .infinity)
                 // 11-26 (casual-player run): a friend's phone looks for this game only once it has opened Local play itself (that is when
                 // iOS asks for Local Network), so the old "it pops up by itself" never happened on a new phone. Say what to tap.
-                Text("On your friend's phone: open MotionSports, then Play \u{203A} Tennis \u{203A} Local play. It finds \(me)'s game and joins.")
+                Text("On your friend's phone: open MotionClub, then Play \u{203A} Tennis \u{203A} Local play. It finds \(me)'s game and joins.")
                     .font(IslandUI.font(16)).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
                 Text("No shared Wi-Fi needed: keep the phones close, with Wi-Fi turned on.").font(.footnote).foregroundStyle(.white.opacity(0.6))
                 if let code = service.localJoinCode {
@@ -624,7 +624,7 @@ struct HubCastScreenPanel: View {
             Text(players.isEmpty ? (hub.nearbyHosting ? "Waiting for players…" : "This phone is the screen") : "\(players.count) of \(PartyLimits.maxPlayers) players in")
                 .font(IslandUI.font(26, bold: true)).accessibilityIdentifier("hub-cast-status")
             if hub.nearbyHosting {
-                Text("On each player's phone: open MotionSports, then Play \u{203A} \(game.capitalized) \u{203A} Local play. Each phone finds \(me)'s screen and becomes a controller.")
+                Text("On each player's phone: open MotionClub, then Play \u{203A} \(game.capitalized) \u{203A} Local play. Each phone finds \(me)'s screen and becomes a controller.")
                     .font(IslandUI.font(16)).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
                 ForEach(players, id: \.id) { p in
                     HStack(spacing: 10) {

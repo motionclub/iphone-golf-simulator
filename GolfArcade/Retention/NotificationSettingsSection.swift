@@ -17,7 +17,7 @@ struct NotificationSettingsSection: View {
             }
             Toggle("Daily Challenge reminders", isOn: $notify.dailyOn).accessibilityIdentifier("notify-daily")
             Toggle("Come-back reminders", isOn: $notify.comebackOn).accessibilityIdentifier("notify-comeback")
-            Button { ReviewPrompter.shared.rateTapped() } label: { Label("Rate MotionSports", systemImage: "star.fill") }
+            Button { ReviewPrompter.shared.rateTapped() } label: { Label("Rate MotionClub", systemImage: "star.fill") }
                 .accessibilityIdentifier("rate-app")
         } header: { Text("Notifications") } footer: {
             Text("Daily Challenge: when a new one is live and a few hours before it ends at midnight Eastern. Come-back: every few days when you haven't played, then we stop. Never between 9 PM and 9 AM.")

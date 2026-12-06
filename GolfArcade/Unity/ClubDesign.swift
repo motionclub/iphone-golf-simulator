@@ -73,7 +73,7 @@ enum ClubSound {
 }
 
 
-// MARK: - Island menus, drawn in the MotionSports brand (MotionBrand: Royal / Deep Navy, Kanit, white type, gold accents)
+// MARK: - Island menus, drawn in the MotionClub brand (MotionBrand: Royal / Deep Navy, Kanit, white type, gold accents)
 // The token names are the old Island ones so every screen follows: `navy` is the dark ink that sits on gold, `ink` is the
 // white type on navy panels, `lime` is the gold accent, `paper` / `card` are the Deep Navy panels.
 // Deliberately separate from Arcade: the in-match serve meter keeps its original tokens.
@@ -110,7 +110,7 @@ struct IslandBackdrop: View {
 
 struct IslandWordmark: View {
     var size: CGFloat = 36
-    /// Now the MotionSports wordmark (the brand replaced the palm "Motion Club" mark).
+    /// Now the MotionClub wordmark (the brand replaced the palm "Motion Club" mark).
     var body: some View { MotionWordmark(size: size) }
 }
 

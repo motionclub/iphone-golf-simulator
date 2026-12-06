@@ -11,21 +11,21 @@ import Observation
 // MARK: the boards
 
 enum ProgressBoards {
-    static let careerXP = "motionsports.career.xp"
+    static let careerXP = "motionclub.career.xp"
     static let dailyHoleInOne = DailyHoleInOne.leaderboardID
-    static let dailyQuests = "motionsports.daily.quests"
-    static let weeklyXP = "motionsports.weekly.xp"
-    static let dailyBest = "motionsports.daily.best"
-    static let bestStreak = "motionsports.daily.beststreak"
-    static let bestLevel = "motionsports.career.bestlevel"
-    static let h2hWins = "motionsports.h2h.wins"
-    static let tennisWins = "motionsports.tennis.wins"
-    static let tennisRally = "motionsports.tennis.longestrally"
-    static let tennisAces = "motionsports.tennis.aces"
-    static let golfAces = "motionsports.golf.aces"
-    static let bowlingHigh = "motionsports.bowling.high"
-    static let bowlingStrikes = "motionsports.bowling.strikes"
-    static func golfBest(_ course: String) -> String { "motionsports.golf.best.\(course)" }
+    static let dailyQuests = "motionclub.daily.quests"
+    static let weeklyXP = "motionclub.weekly.xp"
+    static let dailyBest = "motionclub.daily.best"
+    static let bestStreak = "motionclub.daily.beststreak"
+    static let bestLevel = "motionclub.career.bestlevel"
+    static let h2hWins = "motionclub.h2h.wins"
+    static let tennisWins = "motionclub.tennis.wins"
+    static let tennisRally = "motionclub.tennis.longestrally"
+    static let tennisAces = "motionclub.tennis.aces"
+    static let golfAces = "motionclub.golf.aces"
+    static let bowlingHigh = "motionclub.bowling.high"
+    static let bowlingStrikes = "motionclub.bowling.strikes"
+    static func golfBest(_ course: String) -> String { "motionclub.golf.best.\(course)" }
     /// Boards Game Center starts over by itself (App Store Connect: recurring).
     static let recurring: Set<String> = [dailyHoleInOne, dailyQuests, weeklyXP]
     /// Golf to-par goes up as 1000 + to par (a board's scores are counted from zero; low order in App Store Connect).

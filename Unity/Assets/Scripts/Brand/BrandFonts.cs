@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace MotionSports.Brand
+namespace MotionClub.Brand
 {
     /// The brand's Kanit weights (brand guide §5), as dynamic fonts for the uGUI Text the game
     /// uses. Expected at Resources/Fonts/Kanit/Kanit-<Weight>.ttf from the brand kit (OFL 1.1).

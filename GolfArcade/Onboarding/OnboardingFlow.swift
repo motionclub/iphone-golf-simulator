@@ -154,7 +154,7 @@ final class OnboardingFlow {
         let choose = tv ? "Press SELECT on your phone" : "Tap it"
         switch step {
         case .welcome where screen == "home":
-            return Coach(id: "welcome", kicker: "", title: "Welcome to MotionSports",
+            return Coach(id: "welcome", kicker: "", title: "Welcome to MotionClub",
                          body: tv ? "Swing your phone to play golf, tennis and bowling. Your phone is the controller: press SELECT."
                                   : "Swing your phone to play golf, tennis and bowling.")
         case .customize where screen == "home":

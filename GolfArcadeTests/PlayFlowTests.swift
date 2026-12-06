@@ -44,6 +44,29 @@ final class PlayFlowTests: XCTestCase {
         XCTAssertEqual(unity.last, "menuGo:home")
     }
 
+    /// 12-06: a display that is already connected skips "Connect a display" and goes straight to the sports.
+    func testConnectedDisplaySkipsTheConnectStep() {
+        ctx = PlayContext(displayConnected: true)
+        flow.debugShow(.device, device: .phoneOnly)
+        flow.choose("device-phoneToScreen")
+        XCTAssertEqual(flow.step, .sport)
+    }
+
+    /// 12-06: the phone's arrows move the lit entry on the TV; Select picks it.
+    func testRemoteArrowsMoveTheFocusAndSelectChooses() {
+        ctx = PlayContext(displayConnected: true)
+        flow.debugShow(.sport, device: .phoneToScreen)
+        flow.debugResetFocus()
+        XCTAssertEqual(flow.focusID, "sport-daily")
+        flow.moveFocus("right"); XCTAssertEqual(flow.focusID, "sport-tennis")
+        flow.moveFocus("left"); flow.moveFocus("left"); XCTAssertEqual(flow.focusID, "sport-daily")
+        flow.moveFocus("down"); XCTAssertEqual(flow.focusID, "sport-training")
+        flow.moveFocus("up"); XCTAssertEqual(flow.focusID, "sport-daily")
+        flow.moveFocus("right"); flow.chooseFocused()
+        XCTAssertEqual(flow.step, .mode)
+        XCTAssertEqual(flow.sport, .tennis)
+    }
+
     func testBothCastPathsNeedTheirOwnConnectionAndRecoverToTheRightStep() {
         ctx = PlayContext()
         flow.debugShow(.device, device: .phoneOnly)

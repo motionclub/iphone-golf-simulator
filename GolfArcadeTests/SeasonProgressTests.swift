@@ -34,7 +34,7 @@ final class SeasonProgressTests: XCTestCase {
         XCTAssertEqual(SeasonCalendar.current(at: SeasonDay.date(of: 20261205)).id, 0, "this weekend banks into Season 0")
         XCTAssertEqual(SeasonCalendar.current(at: SeasonDay.date(of: 20270615)).id, 0)
         XCTAssertNil(SeasonCalendar.daysLeft(at: SeasonDay.date(of: 20261210)))
-        XCTAssertEqual(s0.xpBoard, "motionsports.s0.xp")
+        XCTAssertEqual(s0.xpBoard, "motionclub.s0.xp")
     }
 
     // MARK: daily quests (Adnan 12-05: the same 3 for everyone)

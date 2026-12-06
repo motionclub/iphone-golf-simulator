@@ -390,7 +390,7 @@ struct PostGameTV: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(levelUp ? "LEVEL UP" : "SEASON PROGRESS")
                             .font(MotionBrand.font(.extraBold, 1.3 * cq)).tracking(0.25 * cq).foregroundStyle(Color(hex: "78BEFF"))
-                        Text("MOTION SPORTS \u{00B7} \(ProfileStore.shared.season.name.uppercased())")
+                        Text("MOTIONCLUB \u{00B7} \(ProfileStore.shared.season.name.uppercased())")
                             .font(MotionBrand.font(.semiBold, 1.2 * cq)).foregroundStyle(.white.opacity(0.6))
                         Spacer()
                         Text("+\(total.formatted()) XP").font(MotionBrand.font(.extraBoldItalic, 3.4 * cq)).foregroundStyle(Color(hex: "F5C542"))

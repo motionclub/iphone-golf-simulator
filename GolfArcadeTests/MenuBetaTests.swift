@@ -101,7 +101,7 @@ import SwiftUI
         for name in ["gameplay-golf-cliffside", "gameplay-tennis-skyscraper"] {
             XCTAssertNotNil(Bundle.main.url(forResource: name, withExtension: "mp4"), name)
         }
-        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "MotionSports")
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "MotionClub")
     }
 }
 

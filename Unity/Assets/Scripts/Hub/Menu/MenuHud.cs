@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -138,7 +138,7 @@ namespace GolfArcade.Hub.Menu
         {
             // the bar (mock .bar, 5.6cqw): wordmark, PLAZA · LOCKER · SHOP · FEEDBACK as words (the active one white on a gold skewed underline),
             // the player's name and settings as small skewed chips top right
-            var mark = BrandUi.Wordmark(chrome, Left, 12, WordmarkSize);   // 11-13: "make the MotionSports logo bigger" (46 -> 72)
+            var mark = BrandUi.Wordmark(chrome, Left, 12, WordmarkSize);   // 11-13: "make the MotionClub logo bigger" (46 -> 72)
             tabBar = BrandUi.Box(chrome, "Tabs", 0, 0, 1920, 108);
             // 12-02 (Adnan: "remove the clubhouse tab completely and replace it with a shop"): its Invite is the + on each empty spot of
             // the Plaza's squad, How to Play is in Settings (its How to Play tab), Trophies went (progression is coming)
@@ -218,6 +218,7 @@ namespace GolfArcade.Hub.Menu
             homePlayLabel = label;
             var play = Item(homePlay, face, "play", "Play", () => Go(Sport), 0);
             play.glow = k => face.anchoredPosition = new Vector2(Nudge * .6f * k, 0);
+            BuildHomeQuests(r);   // TODAY'S QUESTS, right of the squad (MenuHud.Daily.cs)
         }
 
         // ---- Sport (11-13): the sports as a word list left of your hero, the lit sport's venue on the card right of it (the full-width
@@ -361,6 +362,7 @@ namespace GolfArcade.Hub.Menu
         (RectTransform root, RawImage plate, Text num) myPlateBadge;   // 12-05: your level on your plate
         string localName = "You"; Color localColour = GolfArcade.Hub.HubRemotes.PartyColours[0]; string localTag = "";
         readonly Dictionary<string, string> friendTags = new Dictionary<string, string>();
+        const float PlateNameX = 24;
         void BuildPlates()
         {
             for (int i = 0; i < 4; i++)
@@ -371,8 +373,9 @@ namespace GolfArcade.Hub.Menu
                 BrandUi.Slant(pill, "Fill", BrandUi.Ink(.74f));
                 var ul = BrandUi.Slant(pill, "Gold", BrandColors.Gold); ul.rectTransform.offsetMin = new Vector2(-6.5f, 0); ul.rectTransform.offsetMax = new Vector2(-6.5f, -51);
                 var dotBox = BrandUi.Box(pill, "Dot", 8, 8, 40, 40); var dot = BrandUi.Layer(dotBox, "Fill", Color.white, 0, 20);
+                dotBox.gameObject.SetActive(false);   // 12-06: the plate is the name and the ticket only (no player-number circle)
                 var num = BrandUi.Label(dotBox, "Num", (i + 1).ToString(), BrandUi.ExtraBold, 24, BrandColors.NavyInk, TextAnchor.MiddleCenter);
-                var name = BrandUi.Label(BrandUi.Box(pill, "Name", 58, 0, 160, 56), "Text", "", BrandUi.SemiBold, 26, BrandColors.White, TextAnchor.MiddleLeft);
+                var name = BrandUi.Label(BrandUi.Box(pill, "Name", PlateNameX, 0, 160, 56), "Text", "", BrandUi.SemiBold, 26, BrandColors.White, TextAnchor.MiddleLeft);
                 var tag = BrandUi.Label(BrandUi.Box(pill, "Tag", 200, 0, 84, 56), "Text", "", BrandUi.ExtraBold, 18, BrandColors.Gold, TextAnchor.MiddleRight);
                 plateViews.Add((root, name, tag, dot)); root.gameObject.SetActive(false);
                 if (i == 0) myPlateBadge = BuildFlairMiniBadge(root, -62, -4, 64);
@@ -419,9 +422,9 @@ namespace GolfArcade.Hub.Menu
                 {
                     name.text = wantName; tag.text = wantTag;
                     float nw = name.preferredWidth, tw = tag.preferredWidth;
-                    root.sizeDelta = new Vector2(58 + nw + (wantTag.Length > 0 ? tw + 14 : 0) + 24, 56);
+                    root.sizeDelta = new Vector2(PlateNameX + nw + (wantTag.Length > 0 ? tw + 14 : 0) + 24, 56);
                     ((RectTransform)name.transform.parent).sizeDelta = new Vector2(nw + 4, 56);
-                    var tr = (RectTransform)tag.transform.parent; tr.anchoredPosition = new Vector2(58 + nw + 12, 0); tr.sizeDelta = new Vector2(tw + 4, 56);
+                    var tr = (RectTransform)tag.transform.parent; tr.anchoredPosition = new Vector2(PlateNameX + nw + 12, 0); tr.sizeDelta = new Vector2(tw + 4, 56);
                 }
             }
             // a + on each empty spot (the leader's TV only; a guest cannot invite for the party); a spot further back gets a smaller +
@@ -478,7 +481,7 @@ namespace GolfArcade.Hub.Menu
             // (the locker's kit is for editing: back in tennis whites off it; MENU POSES 12-04: off it the hero wears the locker sport's kit and holds its pose)
             if (screen == Locker) OpenLocker(); else if (world) world.ShowKit(MenuPoses.On ? lockerSport : "tennis");
             if (screen == Training) PreviewSport("tutorial");
-            if (screen == Sport) Send("menuDailyLoad", "");   // (today's done / not done, for the Daily Challenges entry)
+            if (screen == Sport || screen == Home) Send("menuDailyLoad", "");   // (today's done / not done, for the Daily Challenges entry)
             if (screen == Feedback) ResetFeedback();
             if (screen == Shop) OpenShop();   // (which free items are claimed, from the phone: MenuHud.Shop)
             if (screen == Daily || screen == DailyBoard) EnterDaily();
@@ -868,7 +871,7 @@ namespace GolfArcade.Hub.Menu
             // every (weight, size) the slash screens draw at; headlines best-fit, so theirs are the likely sizes
             BrandUi.Prewarm(new (Font, int, string)[]
             {
-                (BrandUi.ExtraBoldItalic, 96, upper + lower), (BrandUi.ExtraBoldItalic, 80, upper + lower), (BrandUi.ExtraBoldItalic, WordmarkSize, "MotionSports"), (BrandUi.ExtraBoldItalic, 138, "PLAY"),
+                (BrandUi.ExtraBoldItalic, 96, upper + lower), (BrandUi.ExtraBoldItalic, 80, upper + lower), (BrandUi.ExtraBoldItalic, WordmarkSize, "MotionClub"), (BrandUi.ExtraBoldItalic, 138, "PLAY"),
                 (BrandUi.ExtraBoldItalic, 58, upper), (BrandUi.ExtraBoldItalic, 44, upper), (BrandUi.ExtraBoldItalic, 116, "TennisGolfBowling"), (BrandUi.ExtraBoldItalic, 168, "READY!"),
                 (BrandUi.ExtraBoldItalic, 108, upper + lower), (BrandUi.ExtraBoldItalic, 56, upper + lower), (BrandUi.ExtraBoldItalic, 54, upper + lower), (BrandUi.ExtraBoldItalic, 44, upper + lower),
                 (BrandUi.ExtraBoldItalic, 42, upper), (BrandUi.ExtraBoldItalic, 36, upper + lower), (BrandUi.ExtraBoldItalic, 22, upper), (BrandUi.ExtraBoldItalic, 20, upper),

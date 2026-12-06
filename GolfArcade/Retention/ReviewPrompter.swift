@@ -85,7 +85,7 @@ final class ReviewPrompter {
         present()
     }
 
-    /// Settings → Rate MotionSports: the App Store's review page.
+    /// Settings → Rate MotionClub: the App Store's review page.
     func rateTapped() {
         defaults.set(version(), forKey: Self.ratedKey)
         Analytics.track("review_rate_tapped", ["version": version()])

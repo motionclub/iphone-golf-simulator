@@ -219,6 +219,8 @@ final class PlayFlow {
     private(set) var sport: Sport = .golf
     /// A short line under the list: why a press was refused, or what happens next.
     private(set) var notice = ""
+    /// 12-06: the entry the phone's arrows have lit on the TV (the phone is the controller while a TV shows the flow).
+    private(set) var focusID: String?
     /// Tests: the context instead of the app's.
     @ObservationIgnored var context: () -> PlayContext = { PlayContext.live() }
     /// What a picked entry does (tests record instead).
@@ -367,6 +369,35 @@ final class PlayFlow {
     private func go(_ next: Step) {
         step = next
         notice = ""
+        focusID = options.first(where: { $0.enabled })?.id ?? options.first?.id
+    }
+
+    /// An arrow on the phone's remote: moves the lit entry on the TV. Rows follow the TV's grid (device 3 across, sport 4, mode 2).
+    func moveFocus(_ direction: String) {
+        let all = options
+        guard !all.isEmpty else { return }
+        let main = all.filter { $0.action != .training }
+        let columns = step == .sport ? 4 : step == .device ? 3 : 2
+        let current = all.firstIndex(where: { $0.id == focusID }) ?? 0
+        var next = current
+        let inTraining = all[current].action == .training
+        switch direction {
+        case "left": next = max(0, current - 1)
+        case "right": next = min(all.count - 1, current + 1)
+        case "up":
+            if inTraining { next = max(0, main.count - 1 - ((main.count - 1) % columns)) }   // up from Training: the last row's first
+            else { next = current >= columns ? current - columns : current }
+        case "down":
+            if inTraining { next = current }
+            else if current + columns < main.count { next = current + columns }
+            else if all.count > main.count { next = all.count - 1 }   // Training sits under the grid
+        default: break
+        }
+        focusID = all[next].id
+    }
+    /// Select on the phone's remote: the lit entry, as a finger on it.
+    func chooseFocused() {
+        if let id = focusID ?? options.first?.id { choose(id) }
     }
 
     func continueAfterConnection() {
@@ -407,8 +438,8 @@ final class PlayFlow {
             selectedOutput = d
             device = d; UserDefaults.standard.set(d.rawValue, forKey: Self.deviceKey)
             NearbyPlayScreen.shared.selectAsGameScreen(d == .phoneToPhone)
-            afterConnection = .sport
-            go(d == .phoneOnly ? .sport : .connection)
+            // 12-06: a display (or paired screen) that is already connected goes straight to the sport picker
+            requireScreen(before: .sport)
         case .sport(let s):
             sport = s
             // a sport whose lesson comes first asks (lesson or skip) before its modes, as its modes screen did
@@ -526,6 +557,7 @@ final class PlayFlow {
         if let sport { self.sport = sport }
         open = true; go(step)
     }
+    func debugResetFocus() { focusID = options.first(where: { $0.enabled })?.id }
     func debugReset() { selectedOutput = nil; open = false; step = .device; notice = ""; resumeAt = nil; resumeOnStationClose = false; afterConnection = .sport
         context = { PlayContext.live() }; perform = { PlayFlow.run($0) }; PlayFlow.debugUnity = nil }
     #endif
@@ -534,13 +566,20 @@ final class PlayFlow {
 // MARK: - Play screens
 
 private enum PlayPrint {
-    static let stock = Color(hex: "F5F0E3")
+    // 12-06: the Play menu wears the Motion theme (Adnan: translucent background, yellow text, blue accents): navy glass, gold type.
+    static let stock = Color(hex: "061A52").opacity(0.80)
+    static let solid = Color(hex: "061A52")
+    static let panel = Color(hex: "0E2C80").opacity(0.62)
     static let ivory = Color(hex: "FFF9EC")
-    static let ink = Color(hex: "112252")
-    static let secondary = Color(hex: "4F5870")
-    static let royal = Color(hex: "1538A8")
-    static let line = Color(hex: "D8CEB8")
-    static let gold = Color(hex: "FBE285")
+    /// Primary text: the menu's gold.
+    static let ink = Color(hex: "F5C542")
+    /// Text that sits on a gold fill.
+    static let onGold = Color(hex: "0B1E55")
+    static let secondary = Color(hex: "C4D2F5")
+    /// Accent blue.
+    static let royal = Color(hex: "3F7BFF")
+    static let line = Color.white.opacity(0.20)
+    static let gold = Color(hex: "F5C542")
 }
 
 struct PlayFlowScreen: View {
@@ -591,6 +630,7 @@ struct PlayFlowScreen: View {
             if !flow.notice.isEmpty {
                 Label(flow.notice, systemImage: "info.circle.fill")
                     .font(MotionBrand.font(.medium, 14))
+                    .foregroundStyle(PlayPrint.onGold)
                     .padding(.horizontal, 12).padding(.vertical, 7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(PlayPrint.gold, in: RoundedRectangle(cornerRadius: 8))
@@ -601,7 +641,7 @@ struct PlayFlowScreen: View {
                     Label(flow.connectionAction, systemImage: "arrow.right")
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .font(MotionBrand.font(.extraBoldItalic, 19))
-                        .foregroundStyle(flow.screenReady ? PlayPrint.ink : PlayPrint.secondary)
+                        .foregroundStyle(flow.screenReady ? PlayPrint.onGold : PlayPrint.secondary)
                         .background(flow.screenReady ? PlayPrint.gold : PlayPrint.line, in: RoundedRectangle(cornerRadius: 9))
                 }
                 .buttonStyle(.plain)
@@ -614,7 +654,7 @@ struct PlayFlowScreen: View {
     private var navigation: some View {
         HStack(spacing: 10) {
             if tv {
-                Text("MotionSports")
+                Text("MotionClub")
                     .font(MotionBrand.font(.extraBoldItalic, 23))
             } else {
                 Button {
@@ -694,6 +734,9 @@ struct PlayFlowScreen: View {
 
     @ViewBuilder private func card(_ option: PlayOption, poster: Bool, featured: Bool, compact: Bool, extra: Bool = false) -> some View {
         let card = PlayChoiceCard(option: option, sport: flow.sport, poster: poster, featured: featured, compact: compact, extra: extra, tv: tv)
+            .overlay { if tv && flow.focusID == option.id { RoundedRectangle(cornerRadius: 10).strokeBorder(PlayPrint.gold, lineWidth: 4) } }
+            .scaleEffect(tv && flow.focusID == option.id ? 1.03 : 1)
+            .animation(.easeOut(duration: 0.12), value: flow.focusID)
         if tv {
             card
         } else {
@@ -767,14 +810,14 @@ struct PlayFlowScreen: View {
         return VStack(alignment: .leading, spacing: 8) {
             status(flow.pairedScreenName.map { "Connected to \($0)" } ?? "Looking for a nearby screen", ready: flow.screenReady)
             if !flow.screenReady {
-                instruction("Set up the other phone or iPad", "Open MotionSports and tap Use as a screen. On the main menu, find it under Play → Phone to phone or iPad.", icon: "ipad.landscape")
+                instruction("Set up the other phone or iPad", "Open MotionClub and tap Use as a screen. On the main menu, find it under Play → Phone to phone or iPad.", icon: "ipad.landscape")
                 ForEach(nearby.discovered) { screen in
                     Button { nearby.connect(screen) } label: {
                         Label(screen.name, systemImage: "ipad.landscape")
                             .font(MotionBrand.font(.semiBold, 17))
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .padding(.horizontal, 12)
-                            .background(PlayPrint.ivory, in: RoundedRectangle(cornerRadius: 8))
+                            .background(PlayPrint.panel, in: RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain).disabled(nearby.connecting)
                 }
@@ -790,8 +833,8 @@ struct PlayFlowScreen: View {
                     Label("Use this device as the screen", systemImage: "ipad.landscape")
                         .font(MotionBrand.font(.semiBold, 15))
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(PlayPrint.royal)
-                        .background(PlayPrint.ivory, in: RoundedRectangle(cornerRadius: 8))
+                        .foregroundStyle(PlayPrint.ink)
+                        .background(PlayPrint.panel, in: RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(PlayPrint.line))
                 }
                 .buttonStyle(.plain)
@@ -811,7 +854,7 @@ struct PlayFlowScreen: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(9)
-        .background(PlayPrint.ivory, in: RoundedRectangle(cornerRadius: 8))
+        .background(PlayPrint.panel, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(PlayPrint.line))
     }
 
@@ -857,7 +900,7 @@ private struct PlayChoiceCard: View {
         case "sport-bowling", "mode-friends": Color(hex: "182E6A")
         case "sport-daily", "mode-tournament": Color(hex: "33234B")
         case "mode-quick-doubles": Color(hex: "692642")
-        default: PlayPrint.ink
+        default: Color(hex: "183FA8")
         }
     }
 
@@ -922,7 +965,7 @@ private struct PlayChoiceCard: View {
                                     Spacer(minLength: 0)
                                     Circle().frame(width: 11, height: 11)
                                 }
-                                .foregroundStyle(PlayPrint.stock)
+                                .foregroundStyle(PlayPrint.solid)
                                 .padding(.vertical, -5)
                                 .offset(x: -5.5)
                                 .accessibilityHidden(true)
@@ -977,14 +1020,70 @@ struct PlayReceiverStandby: View {
             .padding(.horizontal, 20).padding(.top, 42)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(PlayPrint.stock.ignoresSafeArea())
+        .background(PlayPrint.solid.ignoresSafeArea())
     }
 }
 
-/// A connected TV mirrors the choices while the phone keeps direct touch controls.
+/// A connected TV shows the choices; this phone is the controller (arrows + Select + Back) once the screen is ready. Before that (the
+/// connection step: how to mirror, pairing) it keeps the touch screen.
 struct PlayFlowRemote: View {
     @Bindable var flow: PlayFlow = .shared
-    var body: some View { PlayFlowScreen(flow: flow, remote: true) }
+    @Bindable var session: SportsSession = .shared
+    var body: some View {
+        if session.displayConnected && flow.step != .connection { PlayFlowPad(flow: flow) }
+        else { PlayFlowScreen(flow: flow, remote: true) }
+    }
+}
+
+/// The remote: what the TV has lit, the arrows, a big Select, Back.
+struct PlayFlowPad: View {
+    @Bindable var flow: PlayFlow
+    @State private var pressed = false
+    private var lit: String { flow.options.first(where: { $0.id == flow.focusID })?.title ?? "Use the arrows" }
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack {
+                Button { flow.back() } label: { Label(flow.step == .device ? "Home" : "Back", systemImage: "chevron.left") }
+                    .buttonStyle(MotionButtonStyle(kind: .secondary)).fixedSize()
+                    .accessibilityIdentifier("play-flow-back")
+                Spacer()
+                Text(flow.title).textCase(.uppercase).font(MotionBrand.font(.extraBoldItalic, 18)).foregroundStyle(MotionBrand.gold).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("SELECTED").font(MotionBrand.font(.semiBold, 15)).tracking(3.5).foregroundStyle(MotionBrand.n300)
+                Text(lit).font(MotionBrand.font(.extraBoldItalic, 40)).foregroundStyle(MotionBrand.gold).lineLimit(1).minimumScaleFactor(0.6)
+                    .accessibilityIdentifier("play-pointing")
+                if !flow.notice.isEmpty { Text(flow.notice).font(MotionBrand.font(.medium, 15)).foregroundStyle(.white.opacity(0.9)) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            MenuArrowPad { flow.moveFocus($0) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("play-arrows")
+            ZStack {
+                ZStack(alignment: .bottom) {
+                    RoundedRectangle(cornerRadius: 32, style: .continuous).fill(MotionBrand.goldDeep)
+                    RoundedRectangle(cornerRadius: 32, style: .continuous)
+                        .fill(LinearGradient(colors: [MotionBrand.gold, MotionBrand.goldWordmark], startPoint: .top, endPoint: .bottom))
+                        .padding(.bottom, pressed ? 0 : 6)
+                }
+                Text("SELECT").font(MotionBrand.font(.extraBoldItalic, 36)).foregroundStyle(MotionBrand.navyInk)
+            }
+            .frame(height: 110)
+            .scaleEffect(pressed ? 0.95 : 1).animation(.easeOut(duration: 0.12), value: pressed)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { _ in if !pressed { pressed = true } }
+                .onEnded { _ in pressed = false; flow.chooseFocused() })
+            .accessibilityElement().accessibilityLabel("Select").accessibilityAddTraits(.isButton)
+            .accessibilityAction { flow.chooseFocused() }
+            .accessibilityIdentifier("play-select")
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+        .background(ZStack { MotionBrand.background; RadialGradient(colors: [MotionBrand.lift.opacity(0.55), .clear], center: .center, startRadius: 0, endRadius: 360) }.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .accessibilityIdentifier("play-remote-pad")
+    }
 }
 
 // MARK: - The TV window
