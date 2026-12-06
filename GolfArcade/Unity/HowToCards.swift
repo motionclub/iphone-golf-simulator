@@ -299,7 +299,7 @@ extension HowTo {
         HowToCard(id: "sg-friends", title: "Playing with friends", steps: [
             "Pass the Phone: 2–4 players share one phone and one screen.",
             "Nearby: friends in the same room, each with their own phone. Online: Quick Match or Play with Friends through Game Center.",
-            "Golf and bowling have up to 8 players and tennis has 2. Quick play fills empty seats with bots, who make way when someone joins.",
+            "Golf and bowling have up to 8 players and tennis has 2.",
         ], art: .mirror, icon: "person.3.fill"),
     ]
 

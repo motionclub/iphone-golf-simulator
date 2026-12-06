@@ -2614,6 +2614,6 @@ final class PartyBotsLobbyTests: XCTestCase {
         stale.cpuTeam = nil
         XCTAssertFalse(stale.canStart); XCTAssertEqual(stale.startReason, "Waiting for a player on the other team")
         stale.cpuTeam = true; stale.participants[stale.participants.firstIndex { $0.id == "friend" }!].doublesCpuOK = nil
-        XCTAssertFalse(stale.canStart); XCTAssertEqual(stale.startReason, "Friend must update the app to play against a CPU team")
+        XCTAssertFalse(stale.canStart); XCTAssertEqual(stale.startReason, "Friend must update the app to play this")
     }
 }

@@ -802,8 +802,7 @@ final class HubSession {
         searchTask?.cancel(); searchTask = nil; searching = false; onlineBench = nil; onlineDoubles = false
         if !partyService.isParty, partyService.lobby != nil { partyService.leave("no doubles players online: doubles against CPUs") }
         Analytics.track("quick_doubles_cpu")
-        let line = "Nobody's playing doubles online right now: you and a CPU partner against two CPUs"
-        notice = ""; toast(line)
+        notice = ""   // (12-06: no "CPU" toast: the match just starts, as one found online would)
         startFromMenu("bay-tennis-exhibition") {
             var match = MenuLaunch(mode: .exhibition, round: menu.quickOpponent)
             match.difficulty = TennisMenu.trainingLevels[menu.quickDifficulty].difficulty

@@ -1086,13 +1086,7 @@ final class MultiplayerService {
             // the party on one side, the players found on the other (startPartyGame keeps it); nobody found: seatTeams has the
             // party of two team up against a CPU team (12-05; a build before plays each other)
             lobby?.seatTeams(team); partyQueueTeam = team
-            if found <= 0 {
-                let line = start >= 3 ? "Nobody else is playing doubles right now: two of you against one and a CPU partner."
-                    : lobby?.cpuTeam == true ? "Nobody else is playing doubles right now: you two team up against a CPU team."
-                    : "Nobody else is playing doubles right now: you two play each other, a CPU partner each."
-                try? broadcast("notice", payload: line)
-                return line
-            }
+            // (12-06: nobody found starts the game without a word about CPUs, like a match found online)
             return nil
         }
         if found <= 0 {
@@ -1138,7 +1132,7 @@ final class MultiplayerService {
     /// A computer player for this lobby: a guest of the owner's phone, ready, with a look of its own and a name nobody in the lobby has.
     private func makeBot(in state: MultiplayerLobby) -> MultiplayerParticipant {
         let taken = Set(state.participants.map { $0.name.lowercased() })
-        let name = Self.botNames.shuffled().first { !taken.contains($0.lowercased()) } ?? "Bot \(state.bots.count + 1)"
+        let name = Self.botNames.shuffled().first { !taken.contains($0.lowercased()) } ?? "Guest \(state.bots.count + 1)"
         let shirt = ["F4A65A", "78C5E8", "C997DF", "8AD0AD", "F19DAB", "F5DD7C", "E86A5C", "5C8DE8"].randomElement()!
         let shorts = ["23344D", "F0E2CC", "425D4D", "2D2A32"].randomElement()!
         let skin = ["F2D0AF", "E3B48F", "D5A17C", "A8704E", "8A5A3E", "754B37"].randomElement()!

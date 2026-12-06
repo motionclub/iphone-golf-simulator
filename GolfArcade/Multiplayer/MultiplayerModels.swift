@@ -416,7 +416,7 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
         if competitors.count < minimumCompetitors { return "Invite another player to play" }
         // (12-05: two friends on one side need the CPU team; a build before cannot play it)
         if sport == .tennis && competitors.count == 2 && !competitors.contains(where: { $0.seat % 2 == 1 }) && !playsCpuTeam {
-            if let old = competitors.first(where: { $0.doublesCpuOK != true }) { return "\(displayName(of: old)) must update the app to play against a CPU team" }
+            if let old = competitors.first(where: { $0.doublesCpuOK != true }) { return "\(displayName(of: old)) must update the app to play this" }   // (12-06: no "CPU" in quick play's words)
             if cpuTeam != true || competitors.allSatisfy(\.hasScreen) { return "Waiting for a player on the other team" }   // (else: a TV each, below)
         }
         if sport == .tennis && competitors.count > 2 && !(playsDoubles && canPlayTeams) {

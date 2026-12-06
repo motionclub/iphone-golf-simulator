@@ -446,15 +446,11 @@ struct HubOnlineBenchPanel: View {
                     .buttonStyle(.plain).accessibilityIdentifier("hub-online-leave")
             }
             if hub.onlineDoubles {
-                // 12-05 doubles: real people first; the countdown says when CPU partners (or, with nobody, CPU doubles) take over
+                // 12-05 doubles: real people first. (Adnan 12-06: "users CANNOT KNOW" empty spots get CPUs, and no timer for when the queue
+                // ends: the panel searches like any online game; the CPU fill happens without a word)
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(Self.doublesStatus(service, found: found, searching: searching))
-                            .font(IslandUI.font(26, bold: true)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("hub-online-status")
-                        if let line = Self.doublesCountdown(service, found: found) {
-                            Text(line).font(IslandUI.font(15, bold: true)).foregroundStyle(.white.opacity(0.75)).accessibilityIdentifier("hub-online-countdown")
-                        }
-                    }
+                    Text(Self.doublesStatus(service, found: found, searching: searching))
+                        .font(IslandUI.font(26, bold: true)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("hub-online-status")
                 }
             } else {
             Text(found ? "Found a player · starting…" : service.checkingConnection ? "Checking the connection…"
@@ -495,15 +491,6 @@ extension HubOnlineBenchPanel {
             return "\(people) of 4 players in · looking for more…"
         }
         return searching ? "Finding doubles players near you…" : "Play tennis doubles online"
-    }
-    /// The seconds before the search stops looking for people: CPU partners fill the empty spots (or, with nobody found, CPU doubles).
-    static func doublesCountdown(_ service: MultiplayerService, found: Bool) -> String? {
-        if found {
-            guard let left = service.quickGatherSecondsLeft, let lobby = service.lobby, lobby.phase == .lobby, lobby.competitors.count < 4 else { return nil }
-            return "CPU partners fill the empty spots in \(Int(left.rounded(.up))) s"
-        }
-        guard let left = service.quickSearchSecondsLeft else { return nil }
-        return "No one by \(Int(left.rounded(.up))) s: you play with a CPU partner against CPUs"
     }
     /// The connection the panel shows once a match is found: a guest's own round trip to the owner; the owner's slowest guest's.
     static func connectionMs(_ service: MultiplayerService) -> Int? {

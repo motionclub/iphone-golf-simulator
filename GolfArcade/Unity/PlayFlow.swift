@@ -288,7 +288,7 @@ final class PlayFlow {
                       lock: noScreen ?? (c.hasParty ? tennisPartyQuickLock : nil)),
                 // 12-05: 2 v 2 online; alone or with your party (on one side). People first, CPU partners fill what's left
                 PlayOption(id: "mode-quick-doubles", title: "Quick Play Doubles",
-                           line: c.hasParty ? "Your party as a team against players online" : "2 v 2 online, CPU partners fill empty spots",
+                           line: c.hasParty ? "Your party as a team against players online" : "2 v 2 against players online",
                            icon: "person.2.wave.2.fill", action: c.hasParty ? .partyQuick(.tennis) : .quickDoubles,
                            lock: noScreen ?? (c.partyFriends >= 3 ? tennisPartyFullLock : c.hasParty && !c.partyQuickMatch ? "Party quick play: coming soon" : nil)),
                 PlayOption(id: "mode-friends", title: "Play vs Friends", line: c.hasParty ? "Your party, one court" : "Two controllers share one court",
