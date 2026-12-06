@@ -210,12 +210,11 @@ namespace GolfArcade.Hub.Menu
         // one gold button bottom left ("we still need the play button on the left"), lit when Home opens, so one press of Select goes to the
         // sports; inviting is the + on each empty spot in the squad. Home has no hover hint: PLAY sits where it was.
         const float HomePlayY = 924, HomePlayH = 104;
-        RectTransform homePlay; Text homePlayLabel; float? homePlayPad;
+        RectTransform homePlay;
         void BuildHome(RectTransform r)
         {
             homePlay = BrandUi.Box(r, "Play", Left, HomePlayY, 300, HomePlayH);
-            var (face, label) = BrandUi.GoButton(homePlay, "PLAY");
-            homePlayLabel = label;
+            var (face, _) = BrandUi.GoButton(homePlay, "PLAY");
             var play = Item(homePlay, face, "play", "Play", () => Go(Sport), 0);
             play.glow = k => face.anchoredPosition = new Vector2(Nudge * .6f * k, 0);
             BuildHomeQuests(r);   // TODAY'S QUESTS, right of the squad (MenuHud.Daily.cs)
@@ -378,7 +377,7 @@ namespace GolfArcade.Hub.Menu
                 var name = BrandUi.Label(BrandUi.Box(pill, "Name", PlateNameX, 0, 160, 56), "Text", "", BrandUi.SemiBold, 26, BrandColors.White, TextAnchor.MiddleLeft);
                 var tag = BrandUi.Label(BrandUi.Box(pill, "Tag", 200, 0, 84, 56), "Text", "", BrandUi.ExtraBold, 18, BrandColors.Gold, TextAnchor.MiddleRight);
                 plateViews.Add((root, name, tag, dot)); root.gameObject.SetActive(false);
-                if (i == 0) myPlateBadge = BuildFlairMiniBadge(root, -62, -4, 64);
+                if (i == 0) myPlateBadge = BuildFlairMiniBadge(root, -112, -36, 128);   // 12-06 (Adnan: "make the ticket level bigger"): 64 -> 128, centred on the plate
             }
         }
         /// Your name, party colour and tag on your plate (the phone sends them; "HOST" for a party's leader).
@@ -505,6 +504,7 @@ namespace GolfArcade.Hub.Menu
             if (CoachHolds) return;   // a first-launch tip is waiting for its own button
             if (Screen == Loading) { Send("menuCancel", ""); return; }
             if (Screen == Shop && ShopDetailOpen) { CloseShopDetail(); return; }   // ITEM SHOP: an item's page closes back to the tiles
+            if (Screen == Home && questsOpen) { SetQuestsOpen(false); return; }   // the quest drawer closes first (MenuHud.Daily.cs)
             var parent = ParentOf(Screen);
             if (parent != null && Screen != Home) Go(parent);
         }
@@ -805,6 +805,7 @@ namespace GolfArcade.Hub.Menu
                 cursor.localScale = Vector3.one * (held ? .86f : 1f + .15f * pulse);
             }
             // hover: the face grows 4 %, a white + glow ring settles round it; pressed: scales to 0.94 (Brand Guide button press)
+            TickQuestDrawer(dt);   // the quest drawer at the right edge (MenuHud.Daily.cs)
             PlaceFocus(now);
             UpdatePlates();
             UpdateHeroEmotes(); UpdateProgress();

@@ -174,18 +174,11 @@ namespace GolfArcade.Hub.Menu
             Put(tabBar, new Vector2(Left - 12 - tabsFrom, f.top + 116));
             Put(chrome.Find("Settings"), new Vector2(f.w - Left - 66, f.top + 22));
             if (nameChip) nameChip.anchoredPosition = new Vector2(ChipRight - 66 - 18 - nameChip.sizeDelta.x, -ChipTop);
-            // Home's PLAY (POLISH 11-24): upright, one wide gold bar across the panel, its word in the middle, for the thumb; sideways it keeps
-            // its TV size bottom left (the deck moves it to the panel's top, ArrangeDeck)
+            // Home's PLAY: bottom left at its TV size on an upright phone too (Adnan 12-06: "on phone only the play button 9:16 is messed up
+            // should just be bottom left not all of the bottom"; it was one wide bar across the panel, POLISH 11-24); the deck moves it to the panel's top
             if (homePlay)
             {
-                Put(homePlay, new Vector2(Left, HomePlayY), new Vector2(f.w - 2 * Left, HomePlayH + 16));
-                if (homePlayLabel)
-                {
-                    homePlayLabel.alignment = f.upright ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
-                    var lr = homePlayLabel.rectTransform;
-                    if (!homePlayPad.HasValue) homePlayPad = lr.offsetMin.x;
-                    lr.offsetMin = new Vector2(f.upright ? 0 : homePlayPad.Value, lr.offsetMin.y);
-                }
+                Put(homePlay, new Vector2(Left, HomePlayY));
                 var a = homePlay.Find("Face/Button A"); if (a) a.gameObject.SetActive(!f.upright);
             }
             Put(hint, new Vector2(Left, f.h - f.bottom - 84));

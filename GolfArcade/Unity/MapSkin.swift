@@ -1,4 +1,5 @@
 import CoreText
+import GameKit
 import SwiftUI
 import UIKit
 
@@ -428,7 +429,18 @@ extension MapSkin {
     /// The player's username (never YOU).
     @MainActor static func playerName(_ session: SportsSession) -> String {
         let p = session.players.indices.contains(session.playerIndex) ? session.players[session.playerIndex].name : ""
-        return p.isEmpty ? "Player" : p
+        return shownName(p)
+    }
+    /// A name as players see it (Adnan 12-06: "make sure it doesn't say player 1 above their name and its their actual user name"): a
+    /// placeholder ("Player 1", "Player 2" … the name a skipped onboarding leaves, or none) becomes the Game Center name when signed in.
+    @MainActor static func shownName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isPlaceholder(trimmed) else { return trimmed }
+        if GKLocalPlayer.local.isAuthenticated, !GKLocalPlayer.local.displayName.isEmpty { return GKLocalPlayer.local.displayName }
+        return trimmed.isEmpty ? "Player" : trimmed
+    }
+    nonisolated static func isPlaceholder(_ name: String) -> Bool {
+        name.isEmpty || name.range(of: #"^Player( \d+)?$"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 }
 

@@ -90,7 +90,7 @@ final class HubSession {
     /// This phone drives the menu: no party, or the party's leader. Guests' TVs follow the leader's.
     var menuLeader: Bool { party == nil || partyService.isOwner }
     var menuLeaderName: String { party.flatMap { p in p.participants.first { $0.id == p.ownerID }?.name } ?? "The host" }
-    var menuPlayerName: String? { session.players.indices.contains(session.playerIndex) ? session.players[session.playerIndex].name : nil }
+    var menuPlayerName: String? { session.players.indices.contains(session.playerIndex) ? MapSkin.shownName(session.players[session.playerIndex].name) : nil }
     @ObservationIgnored private var menuPhoneSent = false
     @ObservationIgnored private var menuPartySent = ""
     @ObservationIgnored private var menuStateScreen = ""
@@ -919,7 +919,7 @@ final class HubSession {
                        "fps": GraphicsSettings.fps, "quality": session.graphicsPreset.rawValue, "left": p.handedness == .left, "emotes": p.equippedEmotes]) { _, new in new }
         if let returnBay, !onPhone { message["bay"] = returnBay }
         lastStartSent = Date()
-        message["menu"] = true; message["leader"] = menuLeader; message["soloLocked"] = soloLocked; message["playerName"] = p.name
+        message["menu"] = true; message["leader"] = menuLeader; message["soloLocked"] = soloLocked; message["playerName"] = MapSkin.shownName(p.name)
         message["colour"] = party?.participants.firstIndex { $0.id == partyService.localID } ?? 0
         if returnBay != nil { message["screen"] = "home" }   // back from a match: straight onto the menu, no fly-in
         sendJSON(message)

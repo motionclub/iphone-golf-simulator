@@ -7,3 +7,16 @@
 - **Name plates** (`MenuHud.BuildPlates`): the numbered player circle is hidden; plate = name + ticket badge.
 - **Daily putt**: not built. "Putt of the Day" was plans-only in `COMBINE_12-05.md`.
 - Tests added in `PlayFlowTests.swift`. Not run: Xcode build, Unity compile, device.
+
+## Menu fixes, 12-06 night (Adnan's 6 notes)
+- **Quest drawer** (`MenuHud.Daily.cs` BuildHomeQuests / SetQuestsOpen / TickQuestDrawer): Home's quests are a tab on the right edge (arrow, QUESTS, done count). Select slides the panel in, drawn over the + spots. The quests are steps for the arrows. Back or the arrow closes it.
+- **Upright phone PLAY** (`MenuHud.Phone.cs`): bottom left at its TV size, not a bar across the bottom.
+- **Play menu** (`PlayFlow.swift`):
+  - No yellow MotionClub wordmark, no Screen › Sport › Mode steps, no rule under them.
+  - Titles are white with the last word gold and a near-black outline (`PlayTitle`).
+- **Play menu controller** (`PlayFlowPad`): the menu remote's layout. Select is 120 tall; Invite + Back sit along the bottom, so Back is where it is on the main controller.
+- **Names** (`MapSkin.shownName`, `HubSession`):
+  - A placeholder name ("Player 1", or none) shows the Game Center name.
+  - The menu remote's name chip lost its "1" circle.
+  - The plate's level ticket is 64 → 128.
+- Proof: `work/menu-fixes-1206/shots/` (Unity, clone capture) and `work/play-menu-redesign/proof/` (`02-step2-sport-pad.png` new). Unity capture test is in `work/menu-fixes-1206/tools/`.

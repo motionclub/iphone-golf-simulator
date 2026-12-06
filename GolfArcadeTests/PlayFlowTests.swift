@@ -389,6 +389,7 @@ final class PlayFlowTests: XCTestCase {
         flow.debugShow(.sport, device: .phoneToScreen, sport: .tennis)
         try await save(PlayFlowScreen(tv: true), "02-step2-sport-screen-tv", tv)
         try await save(PlayFlowRemote(), "02-step2-sport-screen-remote", phone, backdrop: false)
+        try await save(PlayFlowPad(flow: flow), "02-step2-sport-pad", phone, backdrop: false)   // the TV-connected remote: Back bottom right, as on the menu's
         // step 3
         flow.debugShow(.mode, device: .phoneOnly, sport: .golf)
         try await save(PlayFlowScreen(), "03-step3-golf-phoneonly-upright", phone)

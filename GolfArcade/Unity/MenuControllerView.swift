@@ -27,12 +27,8 @@ struct MenuPointerPad: View {
                 MotionWordmark(size: 30)
                 Spacer()
                 if let name = hub.menuPlayerName {
-                    HStack(spacing: 8) {
-                        Text("1").font(MotionBrand.font(.extraBold, 14)).foregroundStyle(MotionBrand.navyInk)
-                            .frame(width: 26, height: 26).background(MotionBrand.glow, in: Circle())
-                        Text(name).font(MotionBrand.font(.semiBold, 16))
-                    }
-                    .padding(.leading, 4).padding(.trailing, 12).frame(height: 36)
+                    Text(name).font(MotionBrand.font(.semiBold, 16))   // (12-06: the name only, no player number)
+                    .padding(.horizontal, 14).frame(height: 36)
                     .background(MotionBrand.navyDeep, in: Capsule()).overlay(Capsule().strokeBorder(.white, lineWidth: 3))
                 }
             }

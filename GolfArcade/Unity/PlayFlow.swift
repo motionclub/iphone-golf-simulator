@@ -614,8 +614,9 @@ struct PlayFlowScreen: View {
 
     private func content(wide: Bool, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? 5 : 10) {
-            navigation
-            Rectangle().fill(PlayPrint.line).frame(height: 1).accessibilityHidden(true)
+            // (Adnan 12-06: "remove where it says motionclub in full yellow, as well as screen sport mode and that line below each": the TV
+            // has no header row; the phone keeps only its Back)
+            if !tv { navigation }
             heading(compact: compact)
             ScrollView {
                 if flow.step == .connection {
@@ -653,56 +654,28 @@ struct PlayFlowScreen: View {
 
     private var navigation: some View {
         HStack(spacing: 10) {
-            if tv {
-                Text("MotionClub")
-                    .font(MotionBrand.font(.extraBoldItalic, 23))
-            } else {
-                Button {
-                    if NearbyPlayScreen.shared.receiving { NearbyPlayScreen.shared.disconnect() }
-                    else { flow.back() }
-                } label: {
-                    Label(flow.step == .device ? "Home" : "Back", systemImage: "chevron.left")
-                        .font(MotionBrand.font(.semiBold, 14))
-                        .padding(.horizontal, 12).frame(minHeight: 44)
-                        .background {
-                            Capsule().strokeBorder(PlayPrint.line, lineWidth: 1)
-                                .padding(.vertical, 4)
-                        }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("play-flow-back")
+            Button {
+                if NearbyPlayScreen.shared.receiving { NearbyPlayScreen.shared.disconnect() }
+                else { flow.back() }
+            } label: {
+                Label(flow.step == .device ? "Home" : "Back", systemImage: "chevron.left")
+                    .font(MotionBrand.font(.semiBold, 14))
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background {
+                        Capsule().strokeBorder(PlayPrint.line, lineWidth: 1)
+                            .padding(.vertical, 4)
+                    }
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("play-flow-back")
             Spacer(minLength: 0)
-            HStack(spacing: 4) {
-                stepLabel("Screen", active: flow.step == .device || flow.step == .connection)
-                Image(systemName: "chevron.right").font(.system(size: 7, weight: .bold))
-                stepLabel("Sport", active: flow.step == .sport)
-                Image(systemName: "chevron.right").font(.system(size: 7, weight: .bold))
-                stepLabel("Mode", active: flow.step == .mode)
-            }
-            .foregroundStyle(PlayPrint.secondary)
-            .accessibilityElement(children: .combine)
         }
         .foregroundStyle(PlayPrint.ink)
     }
 
-    private func stepLabel(_ name: String, active: Bool) -> some View {
-        Text(name)
-            .font(MotionBrand.font(.semiBold, 13))
-            .foregroundStyle(active ? PlayPrint.ivory : PlayPrint.secondary)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(active ? PlayPrint.royal : .clear, in: Capsule())
-            .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
     private func heading(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? -1 : 1) {
-            Text(flow.title)
-                .textCase(.uppercase)
-                .font(MotionBrand.font(.extraBoldItalic, compact ? 32 : tv ? 53 : 42))
-                .tracking(compact ? -0.6 : -1.1)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
+            PlayTitle(text: flow.title, size: compact ? 32 : tv ? 53 : 42, tracking: compact ? -0.6 : -1.1)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("play-flow-title")
             if flow.step != .device {
@@ -865,6 +838,33 @@ struct PlayFlowScreen: View {
             .foregroundStyle(ready ? Color(hex: "174A35") : PlayPrint.ivory)
             .background(ready ? Color(hex: "CEE9C6") : PlayPrint.royal, in: RoundedRectangle(cornerRadius: 6))
             .accessibilityIdentifier("play-connect-status")
+    }
+}
+
+/// A Play title the plaza's way (Adnan 12-06: "text is in white and then a word in yellow with black outlines like at the top left in the
+/// plaza menu"): Kanit ExtraBold Italic capitals, white with the last word gold, a near-black outline drawn as eight offset copies.
+struct PlayTitle: View {
+    let text: String
+    var size: CGFloat = 42
+    var tracking: CGFloat = -1.1
+    var body: some View {
+        let words = text.uppercased().split(separator: " ").map(String.init)
+        let head = words.dropLast().joined(separator: " "), tail = words.last ?? ""
+        let styled = Text(head.isEmpty ? "" : head + " ").foregroundColor(.white) + Text(tail).foregroundColor(MotionBrand.goldWordmark)
+        let w = max(1.5, size / 18)
+        ZStack(alignment: .leading) {
+            ForEach(0..<8, id: \.self) { i in
+                let a = Double(i) * .pi / 4
+                line(Text(text.uppercased()).foregroundColor(MotionBrand.shadowInk)).offset(x: cos(a) * w, y: sin(a) * w)
+            }
+            line(Text(text.uppercased()).foregroundColor(MotionBrand.shadowInk)).offset(y: w * 1.6).opacity(0.55)
+            line(styled)
+        }
+        .padding(w)
+        .accessibilityElement().accessibilityLabel(text)
+    }
+    private func line(_ t: Text) -> some View {
+        t.font(MotionBrand.font(.extraBoldItalic, size)).tracking(tracking).lineLimit(1).minimumScaleFactor(0.65)
     }
 }
 
@@ -1035,7 +1035,8 @@ struct PlayFlowRemote: View {
     }
 }
 
-/// The remote: what the TV has lit, the arrows, a big Select, Back.
+/// The remote: what the TV has lit, the arrows, a big Select, then Invite + Back along the bottom: the same layout as the menu's
+/// remote (MenuPointerPad), so Back stays where the thumb knows it (Adnan 12-06: "back button shouldn't be moved").
 struct PlayFlowPad: View {
     @Bindable var flow: PlayFlow
     @State private var pressed = false
@@ -1043,15 +1044,13 @@ struct PlayFlowPad: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                Button { flow.back() } label: { Label(flow.step == .device ? "Home" : "Back", systemImage: "chevron.left") }
-                    .buttonStyle(MotionButtonStyle(kind: .secondary)).fixedSize()
-                    .accessibilityIdentifier("play-flow-back")
+                PlayTitle(text: flow.title, size: 26, tracking: -0.5)
                 Spacer()
-                Text(flow.title).textCase(.uppercase).font(MotionBrand.font(.extraBoldItalic, 18)).foregroundStyle(MotionBrand.gold).lineLimit(1).minimumScaleFactor(0.6)
             }
+            .frame(height: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text("SELECTED").font(MotionBrand.font(.semiBold, 15)).tracking(3.5).foregroundStyle(MotionBrand.n300)
-                Text(lit).font(MotionBrand.font(.extraBoldItalic, 40)).foregroundStyle(MotionBrand.gold).lineLimit(1).minimumScaleFactor(0.6)
+                Text(lit).font(MotionBrand.font(.extraBoldItalic, 44)).foregroundStyle(MotionBrand.gold).lineLimit(1).minimumScaleFactor(0.6)
                     .accessibilityIdentifier("play-pointing")
                 if !flow.notice.isEmpty { Text(flow.notice).font(MotionBrand.font(.medium, 15)).foregroundStyle(.white.opacity(0.9)) }
             }
@@ -1068,8 +1067,9 @@ struct PlayFlowPad: View {
                 }
                 Text("SELECT").font(MotionBrand.font(.extraBoldItalic, 36)).foregroundStyle(MotionBrand.navyInk)
             }
-            .frame(height: 110)
+            .frame(height: 120)
             .scaleEffect(pressed ? 0.95 : 1).animation(.easeOut(duration: 0.12), value: pressed)
+            .shadow(color: MotionBrand.shadowInk.opacity(0.43), radius: 14, y: 12)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { _ in if !pressed { pressed = true } }
@@ -1077,6 +1077,12 @@ struct PlayFlowPad: View {
             .accessibilityElement().accessibilityLabel("Select").accessibilityAddTraits(.isButton)
             .accessibilityAction { flow.chooseFocused() }
             .accessibilityIdentifier("play-select")
+            HStack(spacing: 12) {
+                Button { ClubHub.shared.inviteFriends() } label: { Label("Invite", systemImage: "paperplane.fill") }
+                    .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("play-invite-friends")
+                Button { flow.back() } label: { Label("Back", systemImage: "chevron.left") }
+                    .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("play-flow-back")
+            }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
