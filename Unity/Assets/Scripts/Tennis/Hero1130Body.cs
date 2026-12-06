@@ -228,7 +228,7 @@ namespace GolfArcade.Tennis
             if (list.Count > 0 && outfit != null && outfit.hidden != null && HideCovered)
             {
                 body.sharedMesh = OutfitCut(mesh, outfit.sport, outfit.hidden, outfit.tuckIdx, outfit.tuck);
-                Hero1130Lining.Add(body, mesh, outfit.sport, outfit.hidden, list, outfit.tuckIdx);   // GARMENT LINING 12-04: the covered skin near an opening as the garment's inner layer (no see-through gap)
+                Hero1130Lining.Add(body, mesh, outfit.sport, outfit.hidden, list, outfit.tuckIdx, outfit.tuck, hero.female);   // GARMENT LINING 12-04: the covered skin near an opening as the garment's inner layer (no see-through gap)
             }
             else if (list.Count > 0 && mesh.subMeshCount > 1 && HideCovered)
             {

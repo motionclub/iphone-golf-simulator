@@ -41,6 +41,17 @@ namespace GolfArcade.Tennis
             /// The palm-side skin at (a, c), hand space (average of the highest points near there).
             public Vector3 Pocket(float a, float c)
             {
+                // PERF 12-04: a pure function of (a, c) that built a list, scanned every palm point and sorted, about 8 times per grip solve
+                // (the golf seat asks for the same two pockets every pass, every frame). The last few answers are kept.
+                for (int k = 0; k < pocketKnown; k++) if (pocketA[k] == a && pocketC[k] == c) return pocketAt[k];
+                var answer = PocketNow(a, c);
+                int slot = pocketKnown < pocketA.Length ? pocketKnown++ : pocketNext++ % pocketA.Length;
+                pocketA[slot] = a; pocketC[slot] = c; pocketAt[slot] = answer;
+                return answer;
+            }
+            readonly float[] pocketA = new float[8], pocketC = new float[8]; readonly Vector3[] pocketAt = new Vector3[8]; int pocketKnown, pocketNext;
+            Vector3 PocketNow(float a, float c)
+            {
                 var pick = new List<(float h, int i)>();
                 for (float widen = 1; pick.Count < 4 && widen < 4; widen *= 1.6f)
                 {

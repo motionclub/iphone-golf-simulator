@@ -169,13 +169,21 @@ final class DailyHoleInOne {
             var day: Int; var played: Bool; var total: Int; var shots: [Int]; var feet: [Double]
             var state: String; var note: String; var rank: Int; var players: Int; var percentile: Int; var top: Int
             var hours: Int; var minutes: Int; var entries: [HoleInOneEntry]
+            // SEASONS 12-05: the day's quests, streak, reroll state & player flair for the same screen (DailyQuests.swift)
+            var quests: [DailyQuestRow]; var streak: Int; var freezes: Int; var sweep: Bool; var season: String; var level: String
+            var canReroll: Bool; var tier: Int; var banner: String
         }
         let r = todayResult
         let left = Int(untilNext)
+        let store = ProfileStore.shared
         let p = Payload(day: today, played: r != nil, total: r?.total ?? 0, shots: r?.shots ?? [], feet: r?.feet ?? [],
                         state: boardState.rawValue, note: boardNote, rank: standing?.rank ?? 0, players: standing?.players ?? 0,
                         percentile: standing?.percentile ?? 0, top: standing?.top ?? 0,
-                        hours: left / 3600, minutes: (left % 3600) / 60, entries: board)
+                        hours: left / 3600, minutes: (left % 3600) / 60, entries: board,
+                        quests: DailyQuestRow.rows(), streak: store.profile.streak.current(on: store.today),
+                        freezes: store.profile.streak.freezes, sweep: store.seasonState.sweepDays.contains(store.today),
+                        season: store.season.name, level: store.level.text,
+                        canReroll: store.canRerollToday, tier: store.tierIndex, banner: store.equippedBanner)
         guard let data = try? JSONEncoder().encode(p), let text = String(data: data, encoding: .utf8) else { return "{}" }
         return text
     }

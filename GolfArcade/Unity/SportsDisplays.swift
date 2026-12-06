@@ -146,14 +146,19 @@ final class SportsDisplays: NSObject {
     /// 11-24 (Adnan: "force people in the menu to use it landscape mode, do not allow vertical until in game. unless they airplay then it
     /// doesnt matter" + "include this for loading screens as well"): with no TV the menu and a game's loading screen are sideways only;
     /// the game itself (handheld golf / bowling) turns upright once its loading screen lifts. With a TV the phone is the controller, upright.
+    /// 12-05 (Adnan: "fix menu so ppl can hold vertically again and arent locked to horizontal"): the menu itself turns either way
+    /// again (phoneMenuRotates); only a game's loading screen stays sideways.
     var phoneSidewaysOnly: Bool {
         guard external == nil else { return false }
         let session = SportsSession.shared
-        if !session.active { return HubSession.shared.onPhone }
+        if !session.active { return false }
         return !session.loading.finished && !session.multiplayerControllerOnly
     }
     /// Phone casting: the screen phone shows the match sideways, like a TV, either way round (PLAN_PhoneCasting_GolfBowling.md).
-    var castScreenSideways: Bool { external == nil && SportsSession.shared.active && SportsSession.shared.castScreen }
+    var castScreenSideways: Bool {
+        NearbyPlayScreen.shared.receiving || (SportsSession.shared.active
+            && (SportsSession.shared.usesScreenCast || (external == nil && SportsSession.shared.castScreen)))
+    }
     /// The phone's windows ask again which ways they may turn; leaving the menu sideways turns the phone's screen back upright.
     func phoneOrientationChanged() {
         guard let scene = phone?.windowScene else { return }
@@ -171,9 +176,9 @@ final class SportsDisplays: NSObject {
     /// Unity's view while bowling plays on the phone with no TV (PLAN_PhonePlay): a window under the app's own, which turns
     /// see-through so the lane fills the screen and the bowling controls sit over its foot (BowlingPhoneController, phone play).
     private var playPhone: UIWindow?
-    func phonePlayWindow() -> UIWindow? {
+    func phonePlayWindow(usingPhone: Bool = false) -> UIWindow? {
         refresh()
-        guard external == nil, let scene = phone?.windowScene else { return nil }
+        guard usingPhone || external == nil, let scene = phone?.windowScene else { return nil }
         if playPhone == nil {
             let window = UIWindow(windowScene: scene)
             window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue - 1)
@@ -322,7 +327,7 @@ final class SportsDisplays: NSObject {
     private var tennisSetupTV: UIWindow?
     func showTennisSetupOnTV() {
         let session = SportsSession.shared
-        guard tennisSetupTV == nil, session.displayConnected, !session.multiplayerControllerOnly, !session.phonePlay,
+        guard tennisSetupTV == nil, session.displayConnected, !session.multiplayerControllerOnly, !session.phonePlay, !session.usesScreenCast,
               let scene = external?.windowScene else { return }
         let window = UIWindow(windowScene: scene); window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 5)
         let host = UIHostingController(rootView: TennisSetupTVView(session: session)); host.view.backgroundColor = .clear
@@ -466,6 +471,7 @@ final class SportsAppDelegate: NSObject, UIApplicationDelegate {
         // a window left without a scene (its TV went away): any way up, so its controller always has an orientation in common
         if let window, window.windowScene == nil { return .all }
         // (the walkable Plaza on a phone with no TV stays upright too: it draws above the controls; the menu alone turns either way)
+        if UIDevice.current.userInterfaceIdiom == .pad { return .all }
         if SportsDisplays.shared.castScreenSideways || SportsDisplays.shared.phoneSidewaysOnly { return .landscape }
         return SportsDisplays.shared.phoneMenuRotates ? .allButUpsideDown : .portrait
     }
@@ -490,8 +496,12 @@ final class SportsExternalScene: NSObject, UIWindowSceneDelegate {
         SportsSession.shared.routeGameToExternalDisplay()
     }
     func sceneDidDisconnect(_ scene:UIScene) {
-        SportsSession.shared.pause(reason:"Display disconnected — reconnect and tap Ready"); SportsSession.shared.displayConnected=false
-        SportsSession.shared.status="Display disconnected. Reconnect your TV or Mac to continue; this phone remains your controller."
+        let game = SportsSession.shared
+        if game.usesExternalScreen {
+            game.pause(reason: "Display disconnected — reconnect and tap Ready")
+            game.status = "Display disconnected. Reconnect your TV or Mac to continue."
+        }
+        game.displayConnected = false
         SportsDisplays.shared.external=nil; window=nil
         // the app's TV window went with the TV: golf and bowling put Unity's own end cards back on (the phone game)
         SportsDisplays.shared.hideTennisSetupOnTV()

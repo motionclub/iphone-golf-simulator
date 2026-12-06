@@ -285,7 +285,7 @@ struct PostGameTV: View {
         let theirs = [rival, s.map { "\($0.gamesLost)" } ?? "–", s.map { "\($0.pointsLost)" } ?? "–", "–"]
         let first = won ? mine : theirs, second = won ? theirs : mine
         let widths: [CGFloat] = [9, 26, 10, 14, 10, 11]
-        return sheetScreen(title: "Match complete", width: 82) {
+        return sheetScreen(title: "Match complete", width: 82, note: Leaderboards.shared.postGameNote) {
             VStack(spacing: 0) {
                 tableRow(["Place", "Player", "Games", "Points won", "Aces", "Result"], widths: widths, header: true)
                 tableRow(["1st"] + first + ["Win"], widths: widths, top: true, bigColumn: 2)
@@ -298,7 +298,7 @@ struct PostGameTV: View {
     /// Golf Scorebook: place, player, to par, strokes.
     private func golfResults(_ board: PostGameBoard) -> some View {
         let widths: [CGFloat] = [10, 31, 12, 12]
-        return sheetScreen(title: "Round complete", width: 68) {
+        return sheetScreen(title: "Round complete", width: 68, note: Leaderboards.shared.postGameNote) {
             VStack(spacing: 0) {
                 tableRow(["Place", "Player", "To par", "Strokes"], widths: widths, header: true)
                 ForEach(board.players.indices, id: \.self) { i in
@@ -340,7 +340,7 @@ struct PostGameTV: View {
     /// Bowling Box Score: every frame's marks over its running total, then the score.
     private func bowlingResults(_ board: PostGameBoard) -> some View {
         let place: CGFloat = 6.5, name: CGFloat = 12, frame: CGFloat = 5.45, total: CGFloat = 7.5
-        return sheetScreen(title: "Game complete", width: 84) {
+        return sheetScreen(title: "Game complete", width: 84, note: Leaderboards.shared.postGameNote) {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     headerCell("Place", place, .center); headerCell("Player", name, .leading)
@@ -377,58 +377,58 @@ struct PostGameTV: View {
 
     // MARK: XP and Play again
 
-    /// XP: the award, where it came from, and the level bar.
+    /// XP (work/Progression Designs 16-tv-post-match): the Royal Blue season progress card with the level-up transaction
+    /// (badge, level, +XP in gold, the 10-segment rail), where the XP came from with its total, and the friend-record / rival rows.
     private var xp: some View {
         let summary = TennisMenu.shared.postMatch
-        let total = summary?.total ?? 0, level = summary?.endLevel ?? 1, into = summary?.endXP ?? 0, need = LevelCurve.needed(level)
+        let total = summary?.total ?? 0
         let lines = summary?.lines ?? []
-        return sheetScreen(title: "XP earned", trailing: me, width: 82) {
-            VStack(alignment: .leading, spacing: 1.4 * cq) {
-                HStack(alignment: .top, spacing: 2 * cq) {
-                    VStack(alignment: .leading, spacing: 0.3 * cq) {
-                        Text(me).font(MotionBrand.font(.extraBold, 1.4 * cq)).padding(.horizontal, 0.8 * cq).padding(.vertical, 0.3 * cq)
-                            .background(palette.accent, in: RoundedRectangle(cornerRadius: 0.4 * cq)).foregroundStyle(palette.accentInk)
-                        HStack(alignment: .firstTextBaseline, spacing: 0.6 * cq) {
-                            Text("+\(total)").font(MotionBrand.font(.extraBold, 5.4 * cq))
-                            Text("XP").font(MotionBrand.font(.extraBold, 2.6 * cq))
-                        }
-                        if !(summary?.levelsGained.isEmpty ?? true) { Text("Level up").font(MotionBrand.font(.medium, 1.6 * cq)).foregroundStyle(palette.muted) }
-                    }
-                    .frame(width: 20 * cq, alignment: .leading)
-                    Rectangle().fill(palette.rule).frame(width: 1)
-                    let pairs = stride(from: 0, to: lines.count, by: 2).map { Array(lines[$0..<min($0 + 2, lines.count)]) }
-                    VStack(spacing: 0.6 * cq) {
-                        ForEach(pairs.indices, id: \.self) { r in
-                            HStack(spacing: 1.2 * cq) {
-                                ForEach(pairs[r]) { line in
-                                    HStack {
-                                        Text(line.title).font(MotionBrand.font(.medium, 1.6 * cq)).lineLimit(1).minimumScaleFactor(0.7)
-                                        Spacer(minLength: 0.5 * cq)
-                                        Text("+\(line.xp)").font(MotionBrand.font(.extraBold, 1.6 * cq))
-                                    }
-                                    .padding(.horizontal, 0.8 * cq).padding(.vertical, 0.5 * cq).frame(width: 25 * cq)
-                                    .background(palette.row, in: RoundedRectangle(cornerRadius: 0.3 * cq))
-                                }
-                                Spacer(minLength: 0)
-                            }
-                        }
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                VStack(spacing: 0.6 * cq) {
-                    HStack {
-                        Text("Level \(level)").font(MotionBrand.font(.extraBold, 1.8 * cq))
+        let levelUp = !(summary?.levelsGained.isEmpty ?? true)
+        return sheetScreen(title: "XP earned", trailing: me, width: 82, note: Leaderboards.shared.postGameNote) {
+            VStack(alignment: .leading, spacing: 1.2 * cq) {
+                VStack(alignment: .leading, spacing: 0.9 * cq) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(levelUp ? "LEVEL UP" : "SEASON PROGRESS")
+                            .font(MotionBrand.font(.extraBold, 1.3 * cq)).tracking(0.25 * cq).foregroundStyle(Color(hex: "78BEFF"))
+                        Text("MOTION SPORTS \u{00B7} \(ProfileStore.shared.season.name.uppercased())")
+                            .font(MotionBrand.font(.semiBold, 1.2 * cq)).foregroundStyle(.white.opacity(0.6))
                         Spacer()
-                        Text("\(into) / \(need) XP").font(MotionBrand.font(.medium, 1.5 * cq)).foregroundStyle(palette.muted)
+                        Text("+\(total.formatted()) XP").font(MotionBrand.font(.extraBoldItalic, 3.4 * cq)).foregroundStyle(Color(hex: "F5C542"))
                     }
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(palette.meterTrack)
-                            Capsule().fill(palette.meterFill).frame(width: g.size.width * min(1, Double(into) / Double(max(1, need))))
-                        }
-                    }.frame(height: 0.7 * cq)
+                    AnimatedXPAward(startLevel: summary?.startLevel ?? 1, startXP: summary?.startXP ?? 0,
+                                    endLevel: summary?.endLevel ?? 1, endXP: summary?.endXP ?? 0,
+                                    badgeSize: 7.2 * cq, railHeight: 1.25 * cq)
                 }
-                .padding(1.2 * cq).background(palette.inset, in: RoundedRectangle(cornerRadius: 0.5 * cq))
+                .foregroundStyle(.white)
+                .padding(1.5 * cq)
+                .background(Color(hex: "061A4B"), in: RoundedRectangle(cornerRadius: 0.9 * cq, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 0.9 * cq, style: .continuous).strokeBorder(Color(hex: "78BEFF").opacity(0.3), lineWidth: 0.12 * cq))
+
+                let pairs = stride(from: 0, to: lines.count, by: 2).map { Array(lines[$0..<min($0 + 2, lines.count)]) }
+                VStack(spacing: 0.5 * cq) {
+                    ForEach(pairs.indices, id: \.self) { r in
+                        HStack(spacing: 1.2 * cq) {
+                            ForEach(pairs[r]) { line in
+                                HStack {
+                                    Text(line.title).font(MotionBrand.font(.medium, 1.55 * cq)).lineLimit(1).minimumScaleFactor(0.7)
+                                    Spacer(minLength: 0.5 * cq)
+                                    Text("+\(line.xp.formatted())").font(MotionBrand.font(.extraBold, 1.55 * cq)).monospacedDigit()
+                                }
+                                .padding(.horizontal, 0.8 * cq).padding(.vertical, 0.45 * cq)
+                                .frame(maxWidth: .infinity)
+                                .background(palette.row, in: RoundedRectangle(cornerRadius: 0.3 * cq))
+                            }
+                            if pairs[r].count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                        }
+                    }
+                    HStack {
+                        Text("Total").font(MotionBrand.font(.extraBold, 1.7 * cq))
+                        Spacer()
+                        Text("+\(total.formatted()) XP").font(MotionBrand.font(.extraBoldItalic, 1.9 * cq)).monospacedDigit()
+                    }
+                    .padding(.horizontal, 0.8 * cq).padding(.top, 0.4 * cq)
+                }
+                .padding(1.0 * cq).background(palette.inset, in: RoundedRectangle(cornerRadius: 0.65 * cq))
             }
             .foregroundStyle(palette.panelInk).padding(1.4 * cq)
         } actions: { TVAction(title: "Continue", cq: cq, palette: palette) }
@@ -471,13 +471,17 @@ struct PostGameTV: View {
     // MARK: Pieces
 
     /// The map's sign at the top, a sheet in the middle, the actions under it at the right.
-    private func sheetScreen<Content: View, Actions: View>(title: String, trailing: String? = nil, width: CGFloat,
+    private func sheetScreen<Content: View, Actions: View>(title: String, trailing: String? = nil, width: CGFloat, note: String? = nil,
                                                            @ViewBuilder content: @escaping () -> Content,
                                                            @ViewBuilder actions: () -> Actions) -> some View {
         ZStack {
             MapTitleArt(skin: skin, height: titleHeight(width: 16, height: 8)).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.top, 3 * cq)
             VStack(alignment: .trailing, spacing: 2.2 * cq) {
                 TVSheet(title: title, trailing: trailing ?? winnerNote, cq: cq, palette: palette, width: width, content: content)
+                // SEASONS 12-05: sleek gold-rail H2H & New Friend Record callout card (Leaderboards.postGameNote)
+                if let note, !note.isEmpty {
+                    PostGameFlairCallout(text: note, cq: cq)
+                }
                 actions()
             }
             .frame(width: width * cq).offset(y: 4 * cq)

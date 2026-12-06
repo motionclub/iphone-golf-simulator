@@ -41,7 +41,7 @@ namespace GolfArcade.Tennis
         string shownNotice;
         int shownServer = -1, shownStreak = -1;
         float introAt;
-        readonly Image[] pips = new Image[TennisRules.SuperchargeStreak];
+        readonly Image[] pips = new Image[TennisRules.SuperchargeStreak], pipOutlines = new Image[TennisRules.SuperchargeStreak];
 
         // Grade badge.
         Text badgeCaption;
@@ -254,7 +254,7 @@ namespace GolfArcade.Tennis
             // Supercharge pips beside the contact racket.
             for (int i = 0; i < pips.Length; i++)
             {
-                Box("Pip outline", group, new Vector2(1, 0), new Vector2(26, 26), new Vector2(-176, 44 + i * 30), Navy, disc, false);
+                pipOutlines[i] = Box("Pip outline", group, new Vector2(1, 0), new Vector2(26, 26), new Vector2(-176, 44 + i * 30), Navy, disc, false);
                 pips[i] = Box("Supercharge pip", group, new Vector2(1, 0), new Vector2(20, 20), new Vector2(-176, 44 + i * 30), Color.white, disc, false);
             }
 
@@ -359,7 +359,7 @@ namespace GolfArcade.Tennis
 
         static string Call(int p) => p switch { 0 => "0", 1 => "15", 2 => "30", _ => "40" };
 
-        static void Points(TennisMatch m, out string mine, out string theirs)
+        internal static void Points(TennisMatch m, out string mine, out string theirs)
         {
             if (m.Tiebreak) { mine = Digits(m.PlayerPoints); theirs = Digits(m.OpponentPoints); return; }
             if (m.PlayerPoints >= 3 && m.OpponentPoints >= 3)
@@ -398,6 +398,57 @@ namespace GolfArcade.Tennis
         Vector2 Centre(RectTransform rt) => root.InverseTransformPoint(rt.TransformPoint(rt.rect.center));
 
         public void Refresh(TennisGame game) => RefreshAs(game.Match, game.SecondServe, game.Streak, game.ScoreOnlyText, game.Flow == TennisGame.Phase.Rally ? game.RallyShots : 0);
+
+        // ---------------------------------------------------------------- split screen (12-05, PLAN_SplitScreen_Tennis_1205.md step 2)
+
+        /// The HUD both halves share on one TV (one score bug on the seam, banners across both halves). While this HUD keeps to a
+        /// half (SplitSide), its notices go there instead of into its own half.
+        public TennisSplitHud Shared;
+        int splitSide = -1;
+        Vector2 meterAnchor, meterPos, feedbackAnchor, feedbackPos; bool splitHomeSaved;
+        /// Which half of a shared TV this HUD is (0 left, 1 right), or -1 for a whole screen. In a half, the score is the shared
+        /// bug's: this HUD hides its scoreboard and keeps what is its player's own (serve meter, swing cue, shot grade, live cues,
+        /// supercharge), with the serve meter and the shot grade at the half's outer edge, away from the seam.
+        public void SplitSide(int side)
+        {
+            if (side == splitSide || !plaque) return;
+            if (!splitHomeSaved)
+            {
+                splitHomeSaved = true;
+                meterAnchor = meter.anchorMin; meterPos = meter.anchoredPosition;
+                feedbackAnchor = feedbackPanel.anchorMin; feedbackPos = feedbackPanel.anchoredPosition;
+            }
+            splitSide = side;
+            bool split = side >= 0;
+            plaque.gameObject.SetActive(!split);
+            // the rally count and EARLY / LATE: under the shared HUD's name tag, in the half's top outer corner
+            cueRow.SetParent(split ? MatchLayer : plaque, false);
+            cueRow.anchorMin = cueRow.anchorMax = split ? new Vector2(side == 0 ? 0 : 1, 1) : new Vector2(.5f, .5f);
+            cueRow.anchoredPosition = split ? new Vector2(side == 0 ? 196 : -196, -76) : new Vector2(0, -82);
+            // the serve meter on the outer edge: the left half's moves from its right edge (the seam) to its left
+            bool flipMeter = side == 0;
+            meter.anchorMin = meter.anchorMax = flipMeter ? new Vector2(1 - meterAnchor.x, meterAnchor.y) : meterAnchor;
+            meter.anchoredPosition = flipMeter ? new Vector2(-meterPos.x, meterPos.y) : meterPos;
+            // the right half's shot grade to its right edge (the left half's is already at its outer edge)
+            bool flipLower = side == 1;
+            feedbackPanel.anchorMin = feedbackPanel.anchorMax = flipLower ? new Vector2(1 - feedbackAnchor.x, feedbackAnchor.y) : feedbackAnchor;
+            feedbackPanel.anchoredPosition = flipLower ? new Vector2(-feedbackPos.x, feedbackPos.y) : feedbackPos;
+            // the supercharge pips in a row beside the half's name tag (TennisSplitHud), in its top outer corner: at the bottom of a
+            // half they sat on the swing cue
+            for (int i = 0; i < pips.Length; i++)
+                foreach (var img in new[] { pips[i], pipOutlines[i] })
+                {
+                    if (!img) continue;
+                    var rt = img.rectTransform;
+                    rt.anchorMin = rt.anchorMax = !split ? new Vector2(1, 0) : new Vector2(side == 0 ? 0 : 1, 1);
+                    rt.anchoredPosition = !split ? new Vector2(-176, 44 + i * 30) : new Vector2((side == 0 ? 1 : -1) * (252 + i * 30), -32);
+                }
+            if (split && callPanel) { calls.Clear(); callPanel.gameObject.SetActive(false); }
+        }
+        bool SharesBanners => Shared && splitSide >= 0;
+        /// Tests: this HUD's own scoreboard is on screen; where its serve meter is anchored.
+        public bool ScoreboardShown => plaque && plaque.gameObject.activeSelf;
+        public Vector2 ServeMeterAnchor => meter ? meter.anchorMin : default;
 
         /// One TV shared by two players (versus split screen): this HUD keeps to one half, as single player's does to the whole screen.
         public void ConfineTo(float xMin, float xMax)
@@ -475,6 +526,7 @@ namespace GolfArcade.Tennis
             // umpire's PLAY still shows here
             if (key != "PLAY") { calls.Clear(); return; }
             if (scoreOnly) { calls.Clear(); return; }
+            if (SharesBanners) { calls.Clear(); Shared.Banner(key, sub); return; }
             if (calls.Count >= 3) calls.Dequeue();
             calls.Enqueue((key, sub, good));
             if (HudClock.Now - callAt > callDuration) NextCall();
@@ -497,6 +549,7 @@ namespace GolfArcade.Tennis
         /// A match notice that shows on the uncluttered HUD too (versus: the rival left and the CPU plays for them, or is back).
         public void ShowNotice(string title, string detail) {
             calls.Clear();
+            if (SharesBanners) { Shared.Banner(title, detail); return; }
             HidePointBanner();
             callFallback.text = title.ToUpperInvariant();
             callFallback.resizeTextForBestFit = true; callFallback.resizeTextMinSize = Clear ? 60 : 28; callFallback.resizeTextMaxSize = Clear ? 124 : 60;
@@ -843,7 +896,8 @@ namespace GolfArcade.Tennis
             float since = Age(now,badgeAt);
             if (since < 1.8f)
             {
-                feedbackPanel.anchoredPosition = new Vector2(137+left,88+bottom-6*Mathf.Exp(-since*15));
+                // (the right half of a shared TV has it at its right edge: SplitSide)
+                feedbackPanel.anchoredPosition = new Vector2(splitSide == 1 ? -(137+left) : 137+left,88+bottom-6*Mathf.Exp(-since*15));
                 SetGroupAlpha(feedbackPanel,(scoreOnly ? MatchGradeAlpha : 1)*Mathf.Min(Mathf.Clamp01(since/.08f),Mathf.Clamp01((1.8f-since)/.25f)));
             }
             else feedbackPanel.gameObject.SetActive(false);

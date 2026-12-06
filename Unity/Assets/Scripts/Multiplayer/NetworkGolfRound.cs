@@ -132,6 +132,9 @@ namespace GolfArcade.Multiplayer {
         /// Two playoff shots this close (yards) are level.
         public const double PlayoffLevel=.005;
         readonly bool intros; readonly Course.Course course;readonly Random random;readonly long[] lastEvent=new long[NetworkLimits.MaxPlayers];
+        /// The line as it turns may now drop one or come out of order (12-04, sent without the wait for certain): an older one never
+        /// overwrites a newer (by the phone's own count of what it sent).
+        readonly long[] lastAimEvent=new long[NetworkLimits.MaxPlayers];
         /// The round's events (twists, weather, gusts): what the host deals, every phone plays.
         readonly RoundEvents events; Wind holeWind; int swingsOnHole, weatherTurns;
         /// Each phone builds every hole after the first behind its loading screen; the hole waits ("loading") until every golfer's phone
@@ -190,7 +193,7 @@ namespace GolfArcade.Multiplayer {
             var hole=course.Holes[index];var wind=Wind.Random(random);
             // the hole's weather, the rules it and the twists make, and its wind as the weather has it (the events' own draws: the round's stays as it was)
             var weather=events.WeatherFor(index);State.weather=(int)weather;hole.Rules=events.RulesFor(weather, Weathers.SkyOf(hole));
-            hole.Movers=events.MoversFor(index,hole,weather,hole.Ground);
+            hole.Movers=events.MoversFor(index,hole,weather,hole.Ground);searches.Clear();
             wind=events.WindFor(index,wind,weather);holeWind=wind;swingsOnHole=0;weatherTurns=0;
             State.windSpeed=wind.SpeedMPH;State.windDirection=wind.DirectionDegrees;
             foreach(var p in State.golfers) {p.x=hole.Tee.X;p.d=hole.Tee.D;p.strokes=0;p.swings=0;p.holed=p.cut>=0;p.teePin=-1;LineUp(p,hole);}
@@ -260,7 +263,9 @@ namespace GolfArcade.Multiplayer {
             if(State.together ? State.phase!="play"||p.play!="aim" : p.holed || State.turn!=seat || State.phase!="aim")return false;
             switch(input.action) {
                 case "aim":p.heading+=NetworkMath.Clamp(input.value,-1,1)*1.5;State.revision++;return true;
-                case "golfAimHeading":p.heading=(input.value%360+360)%360;State.aimRate=NetworkMath.Clamp(input.value2,-120,120);State.revision++;return true;
+                case "golfAimHeading":
+                    if(input.eventID!=0){if(input.eventID<lastAimEvent[seat])return false;lastAimEvent[seat]=input.eventID;}
+                    p.heading=(input.value%360+360)%360;State.aimRate=NetworkMath.Clamp(input.value2,-120,120);State.revision++;return true;
                 case "golfClub":
                     if(Array.IndexOf(GolfClubs.All,(GolfClub)(int)input.value)<0||input.value!=Math.Floor(input.value))return false;
                     p.club=(int)input.value;State.revision++;return true;
@@ -335,6 +340,7 @@ namespace GolfArcade.Multiplayer {
                 NextTurn();
             } else if(State.phase=="aim"&&bots.ContainsKey(State.turn)) {
                 if(State.time-State.turnAt>=BotThinkSeconds) BotSwing(State.golfers.First(g=>g.seat==State.turn));
+                else foreach(var g in State.golfers) if(g.seat==State.turn) { PrepareSwing(g,TrialsPerStep);break; }   // (its trial shots, a few a Step, while it stands over the ball)
             } else if(State.phase=="aim"&&!sharedPhone&&(State.time-State.turnAt>=TurnLimitSeconds||(away.Contains(State.turn)&&State.time-State.turnAt>=AwayTurnPassSeconds))) {
                 var p=State.golfers.First(g=>g.seat==State.turn);p.strokes++;
                 if(State.playoff){p.pd=1e6;p.holed=true;}   // (a playoff shot never taken forfeits it)
@@ -349,15 +355,10 @@ namespace GolfArcade.Multiplayer {
         void AutoSwing(NetworkGolfer p,double skill,bool lineUp) {
             var hole=course.Holes[State.hole];if(lineUp)LineUp(p,hole);
             var at=new CoursePoint(p.x,p.d);bool putting=hole.LieAt(at).IsPuttingSurface();
-            var target=State.playoff||putting?hole.Pin:hole.RecommendedTarget(at);
-            var club=(GolfClub)p.club;var wind=new Wind(State.windSpeed,State.windDirection);
-            double Miss(double power) {
-                var shot=new CourseShot(club,new NetworkImpact {power=power}.ToImpact(),p.heading,at,hole,1,wind);
-                return shot.IsHoled?0:shot.Rest.DistanceTo(target)+(shot.PenaltyStrokes>0?1000:0);
-            }
-            double best=1,bestMiss=double.MaxValue;
-            for(int i=0;i<=12;i++){double power=.04+.96*i/12;double m=Miss(power);if(m<bestMiss){bestMiss=m;best=power;}}
-            for(int i=-4;i<=4;i++){double power=Math.Max(.02,Math.Min(1,best+i*.02));double m=Miss(power);if(m<bestMiss){bestMiss=m;best=power;}}
+            // (the trials: those tried ahead while the golfer stood over the ball, PrepareSwing, and now whatever is left of them)
+            var search=PrepareSwings?SearchFor(p,hole):NewSearch(p,hole);
+            LastSwingTrials=Try(p,hole,search,SearchTrials);searches.Remove(p.seat);
+            double best=search.best;
             double error=1-skill;
             double Gauss(){double u=1-random.NextDouble(),v=random.NextDouble();return Math.Sqrt(-2*Math.Log(u))*Math.Cos(2*Math.PI*v);}
             var impact=new NetworkImpact {
@@ -366,6 +367,74 @@ namespace GolfArcade.Multiplayer {
                 curve=putting?0:Gauss()*4*error};
             Play(p,impact.Clamped());
         }
+        // ----- A swing's trial shots, off its own frame (12-04) -----
+
+        /// A bot's swing (and a shot played for a golfer whose clock ran out) tries 22 shots on the real shot engine to find its power:
+        /// 13 across the range, then 9 round the best so far. They all ran in the frame of the swing. Now they are tried a few a Step
+        /// (TrialsPerStep, the round's whole budget) while the golfer stands over the ball, the same trials in the same order, so the
+        /// swing picks the same power at the same moment with the same draws; any not tried by then, or tried for a spot, line, club,
+        /// wind, rules or movers' clock that has since changed, are tried in the swing's frame as before.
+        public const int TrialsPerStep=3;
+        const int SearchTrials=22;
+        /// Off (tests): every trial in the swing's own frame, as it was.
+        public static bool PrepareSwings=true;
+        /// A person's shot is only tried ahead in the last of their shot clock (they may still turn their line or change club).
+        public const double ClockPrepareSeconds=1.5;
+        /// Trial shots the last swing still had to run in its own frame (0: all tried ahead), and all the trials run (tests).
+        public int LastSwingTrials {get;private set;}
+        public int TrialsRun {get;private set;}
+        sealed class PowerSearch {
+            public double x,d,heading,windSpeed,windDirection,phase;public int club,hole;public bool playoff;public object rules,movers;
+            public int done;public double best=1,bestMiss=double.MaxValue;
+        }
+        readonly Dictionary<int,PowerSearch> searches=new();
+        PowerSearch NewSearch(NetworkGolfer p,Hole hole)=>new() {x=p.x,d=p.d,heading=p.heading,club=p.club,hole=State.hole,playoff=State.playoff,
+            windSpeed=State.windSpeed,windDirection=State.windDirection,phase=hole.Movers!=null?hole.Movers.PhaseAtLaunch:0,rules=hole.Rules,movers=hole.Movers};
+        bool Matches(PowerSearch s,NetworkGolfer p,Hole hole)=>s.x==p.x&&s.d==p.d&&s.heading==p.heading&&s.club==p.club&&s.hole==State.hole&&s.playoff==State.playoff
+            &&s.windSpeed==State.windSpeed&&s.windDirection==State.windDirection&&s.phase==(hole.Movers!=null?hole.Movers.PhaseAtLaunch:0)
+            &&ReferenceEquals(s.rules,hole.Rules)&&ReferenceEquals(s.movers,hole.Movers);
+        /// The search for this golfer's shot as it stands now (begun again when anything it was tried for has changed).
+        PowerSearch SearchFor(NetworkGolfer p,Hole hole) {
+            if(searches.TryGetValue(p.seat,out var s)&&Matches(s,p,hole))return s;
+            return searches[p.seat]=NewSearch(p,hole);
+        }
+        /// Up to `budget` more of a search's trials, in the swing's own order. Returns how many it ran.
+        int Try(NetworkGolfer p,Hole hole,PowerSearch s,int budget) {
+            if(s.done>=SearchTrials||budget<=0)return 0;
+            var at=new CoursePoint(p.x,p.d);bool putting=hole.LieAt(at).IsPuttingSurface();
+            var target=State.playoff||putting?hole.Pin:hole.RecommendedTarget(at);
+            var club=(GolfClub)p.club;var wind=new Wind(State.windSpeed,State.windDirection);int ran=0;
+            while(s.done<SearchTrials&&ran<budget) {
+                int i=s.done;double power=i<=12?.04+.96*i/12:Math.Max(.02,Math.Min(1,s.best+(i-17)*.02));
+                var shot=new CourseShot(club,new NetworkImpact {power=power}.ToImpact(),p.heading,at,hole,1,wind);
+                double m=shot.IsHoled?0:shot.Rest.DistanceTo(target)+(shot.PenaltyStrokes>0?1000:0);
+                if(m<s.bestMiss){s.bestMiss=m;s.best=power;}
+                s.done++;ran++;TrialsRun++;
+            }
+            return ran;
+        }
+        /// A few of a coming swing's trials now. Returns how many it ran.
+        int PrepareSwing(NetworkGolfer p,int budget) {
+            if(!PrepareSwings||budget<=0)return 0;
+            var hole=course.Holes[State.hole];return Try(p,hole,SearchFor(p,hole),budget);
+        }
+        /// Playing together: the swings coming up (bots at their pace, a person's as their clock runs out), the soonest due first.
+        void PrepareTogether(Hole hole) {
+            for(int budget=TrialsPerStep;PrepareSwings&&budget>0;) {
+                NetworkGolfer next=null;double soonest=double.MaxValue;
+                foreach(var g in State.golfers) {
+                    if(g.Out||g.play!="aim")continue;
+                    bool bot=bots.ContainsKey(g.seat);
+                    double due=g.aimAt+(bot?(botPace.TryGetValue(g.seat,out var pace)?pace:BotThinkSeconds):ShotClockSeconds);
+                    if(due>=soonest||(!bot&&due-State.time>ClockPrepareSeconds))continue;
+                    if(searches.TryGetValue(g.seat,out var s)&&s.done>=SearchTrials&&Matches(s,g,hole))continue;
+                    next=g;soonest=due;
+                }
+                if(next==null)break;
+                int ran=PrepareSwing(next,budget);if(ran<=0)break;budget-=ran;
+            }
+        }
+
         // ----- Playing together (12-02) -----
 
         void StartClock(NetworkGolfer g) {
@@ -397,6 +466,7 @@ namespace GolfArcade.Multiplayer {
                     else if(State.time-g.aimAt>=ShotClockSeconds) AutoSwing(g,TimedOutSkill,lineUp:false);
                 }
             }
+            PrepareTogether(hole);
             if(State.golfers.All(g=>g.Out||g.play=="done")) {
                 State.shot=null;State.revision++;
                 if(State.playoff){ResolvePlayoff();return;}

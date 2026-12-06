@@ -4,7 +4,7 @@ import XCTest
 
 /// 12-04 PLAY flow (Adnan 12-02): PLAY → how you play (phone only / phone to phone / phone to screen) → sport → modes (Exhibition,
 /// Quick Play Online, Play vs Friends + the party modes), with the party's locks. Logic tests, then the proof snapshots
-/// (written to $PF_SNAP_DIR, default work/play-flow-1204/proof).
+/// (written to $PF_SNAP_DIR, default work/play-menu-redesign/proof).
 @MainActor
 final class PlayFlowTests: XCTestCase {
     private var flow: PlayFlow { .shared }
@@ -14,7 +14,7 @@ final class PlayFlowTests: XCTestCase {
 
     override func setUp() async throws {
         flow.debugReset()
-        performed = []; unity = []; ctx = PlayContext(displayConnected: true)
+        performed = []; unity = []; ctx = PlayContext(displayConnected: true, pairedScreen: "Court iPad")
         flow.context = { [unowned self] in self.ctx }
         flow.perform = { [unowned self] in self.performed.append($0) }
         PlayFlow.debugUnity = { [unowned self] a, m in self.unity.append(a + ":" + m) }
@@ -29,7 +29,7 @@ final class PlayFlowTests: XCTestCase {
     func testPlayGoesHowYouPlayThenSportThenModes() {
         flow.menuScreenChanged("sport", onboardingDone: true, matchActive: false)
         XCTAssertTrue(flow.open); XCTAssertEqual(flow.step, .device)
-        XCTAssertEqual(flow.title, "How are you playing?")
+        XCTAssertEqual(flow.title, "Choose your screen")
         XCTAssertEqual(ids(flow.options), ["device-phoneOnly", "device-phoneToPhone", "device-phoneToScreen"])
         XCTAssertEqual(unity, ["menuGo:home"], "the menu goes back to Home under the flow")
         flow.choose("device-phoneOnly")
@@ -44,27 +44,76 @@ final class PlayFlowTests: XCTestCase {
         XCTAssertEqual(unity.last, "menuGo:home")
     }
 
-    func testArrowsWrapAndSelectPressesTheLitEntry() {
-        flow.debugShow(.device, device: .phoneToScreen)
-        XCTAssertEqual(flow.lit?.id, "device-phoneToScreen", "the last way you played is lit")
-        flow.move("down"); XCTAssertEqual(flow.lit?.id, "device-phoneOnly")
-        flow.move("up"); flow.move("up"); XCTAssertEqual(flow.lit?.id, "device-phoneToPhone")
-        flow.select(); XCTAssertEqual(flow.step, .sport); XCTAssertEqual(flow.device, .phoneToPhone)
-        XCTAssertEqual(flow.lit?.enabled, true, "the lit sport is never a locked one")
+    func testBothCastPathsNeedTheirOwnConnectionAndRecoverToTheRightStep() {
+        ctx = PlayContext()
+        flow.debugShow(.device, device: .phoneOnly)
+        flow.choose("device-phoneToScreen")
+        XCTAssertEqual(flow.step, .connection)
+        flow.continueAfterConnection()
+        XCTAssertEqual(flow.step, .connection)
+        ctx.pairedScreen = "Court iPad"
+        XCTAssertFalse(flow.screenReady, "a paired iPad can't satisfy the TV path")
+        ctx.displayConnected = true
+        flow.continueAfterConnection()
+        XCTAssertEqual(flow.step, .sport)
+        flow.choose("sport-tennis")
+        XCTAssertEqual(flow.step, .mode)
+        ctx.displayConnected = false
+        flow.screenConnectionChanged()
+        XCTAssertEqual(flow.step, .connection)
+        flow.choose("mode-exhibition")
+        XCTAssertTrue(performed.isEmpty)
+        ctx.displayConnected = true
+        flow.continueAfterConnection()
+        XCTAssertEqual(flow.step, .mode)
+        XCTAssertEqual(flow.sport, .tennis)
+
+        flow.debugShow(.device)
+        ctx.pairedScreen = nil
+        flow.choose("device-phoneToPhone")
+        XCTAssertEqual(flow.step, .connection)
+        XCTAssertFalse(flow.screenReady, "a connected TV can't satisfy the nearby device path")
+        flow.continueAfterConnection()
+        XCTAssertEqual(flow.step, .connection)
+        ctx.pairedScreen = "Court iPad"
+        flow.continueAfterConnection()
+        flow.choose("sport-tennis")
+        XCTAssertEqual(flow.step, .mode)
+        XCTAssertEqual(flow.sport, .tennis)
+        ctx.pairedScreen = nil
+        flow.choose("mode-exhibition")
+        XCTAssertEqual(flow.step, .connection, "recheck at the action boundary too")
+        XCTAssertTrue(performed.isEmpty)
+        flow.back()
+        XCTAssertEqual(flow.step, .device)
     }
 
-    func testTennisIsGreyedWithoutABigScreen() {
-        for device in [PlayDevice.phoneOnly, .phoneToPhone] {
-            let tennis = PlayFlow.sports(device, ctx).first { $0.id == "sport-tennis" }
-            XCTAssertEqual(tennis?.lock, PlayFlow.tennisLock, device.rawValue)
+    func testMatchSetupCannotStartAfterThePairedScreenDisconnects() {
+        flow.debugShow(.device)
+        flow.choose("device-phoneToPhone")
+        flow.continueAfterConnection()
+        flow.choose("sport-tennis")
+        flow.choose("mode-exhibition")
+        XCTAssertFalse(flow.open)
+        ctx.pairedScreen = nil
+        XCTAssertFalse(flow.ensureSelectedScreenForLaunch())
+        XCTAssertTrue(flow.open)
+        XCTAssertEqual(flow.step, .connection)
+        XCTAssertEqual(flow.sport, .tennis)
+        XCTAssertEqual(unity.last, "menuGo:home")
+    }
+
+    func testTennisIsLockedOnlyForPhoneOnly() {
+        let tennis: (PlayDevice) -> PlayOption? = { device in
+            PlayFlow.sports(device, self.ctx).first { $0.id == "sport-tennis" }
         }
-        XCTAssertNil(PlayFlow.sports(.phoneToScreen, ctx).first { $0.id == "sport-tennis" }?.lock)
+        XCTAssertEqual(tennis(.phoneOnly)?.lock, PlayFlow.tennisLock)
+        XCTAssertNil(tennis(.phoneToPhone)?.lock)
+        XCTAssertNil(tennis(.phoneToScreen)?.lock)
         flow.debugShow(.sport, device: .phoneOnly)
         flow.choose("sport-tennis")
-        XCTAssertEqual(flow.step, .sport, "refused"); XCTAssertEqual(flow.notice, PlayFlow.tennisLock); XCTAssertEqual(flow.refusals, 1)
-        // a screen picked but not connected yet: tennis modes wait for it
-        ctx.displayConnected = false
-        XCTAssertTrue(PlayFlow.modes(.phoneToScreen, .tennis, ctx).allSatisfy { $0.lock == "Connect your TV or laptop first" })
+        XCTAssertEqual(flow.step, .sport)
+        XCTAssertEqual(flow.notice, PlayFlow.tennisLock)
     }
 
     func testModesFitTheWayYouPlay() {
@@ -73,12 +122,12 @@ final class PlayFlowTests: XCTestCase {
         XCTAssertEqual(golfOnly.first { $0.id == "mode-quick" }?.action, .station("bay-golf-online"))
         XCTAssertEqual(golfOnly.first { $0.id == "mode-friends" }?.action, .local(.golf, everyonesPhone: false), "phone only: pass this phone")
         let golfPhones = PlayFlow.modes(.phoneToPhone, .bowling, ctx)
-        XCTAssertEqual(ids(golfPhones), ["mode-exhibition", "mode-quick", "mode-friends", "mode-cast", "mode-elimination"])
+        XCTAssertEqual(ids(golfPhones), ["mode-exhibition", "mode-quick", "mode-friends", "mode-elimination"])
         XCTAssertEqual(golfPhones.first { $0.id == "mode-friends" }?.action, .local(.bowling, everyonesPhone: true))
-        XCTAssertEqual(golfPhones.first { $0.id == "mode-cast" }?.action, .station("bay-bowling-cast"))
         XCTAssertEqual(PlayFlow.modes(.phoneToScreen, .bowling, ctx).first { $0.id == "mode-exhibition" }?.action, .setup("bay-bowling-exhibition"))
         let tennis = PlayFlow.modes(.phoneToScreen, .tennis, ctx)
-        XCTAssertEqual(ids(tennis), ["mode-exhibition", "mode-quick", "mode-friends", "mode-tournament"])
+        XCTAssertEqual(ids(tennis), ["mode-exhibition", "mode-quick", "mode-quick-doubles", "mode-friends", "mode-tournament", "mode-tournament-2"])
+        XCTAssertEqual(tennis.first { $0.id == "mode-quick-doubles" }?.action, .quickDoubles, "alone: the doubles search")
         XCTAssertEqual(tennis.first { $0.id == "mode-friends" }?.action, .station(HubSession.nearbyBay))
         // every sport offers the three asked-for modes
         for (d, s) in [(PlayDevice.phoneOnly, Sport.golf), (.phoneToPhone, .bowling), (.phoneToScreen, .tennis), (.phoneToScreen, .golf)] {
@@ -112,6 +161,56 @@ final class PlayFlowTests: XCTestCase {
         XCTAssertNil(PlayFlowModes.tournamentLine)
     }
 
+    // MARK: 12-04 final checks: tournament for 2, the bracket, party quick play
+
+    func testTournamentForTwoDrawAndWhoWonOnTwoPhones() throws {
+        let play = TennisTournamentPlay.shared, saved = play.current
+        defer { if let saved { play.begin(saved) } else { play.abandon() } }
+        play.abandon()
+        try PlayFlowModes.ensureDraw(pair: true)
+        let draw = try XCTUnwrap(play.current)
+        XCTAssertEqual(Set(draw.entrants.filter { !$0.cpu }.map(\.id)), ["me", "p2"], "you and your friend are both in the draw")
+        XCTAssertEqual(draw.size, 8); XCTAssertNotNil(draw.nextMatch, "a new draw has a match to show on the bracket")
+        // the solo entry starts a draw of its own (one person), and the pair entry starts over from a solo draw
+        try PlayFlowModes.ensureDraw(pair: false)
+        XCTAssertEqual(play.current?.entrants.filter { !$0.cpu }.count, 1)
+        // two phones, one TV: the winner is read by this phone's seat, whichever side of the bracket its player is on
+        XCTAssertEqual(TennisTournamentPlay.pairWinner(winnerSeat: 0, localSeat: 0, mine: "me", friend: "p2"), "me")
+        XCTAssertEqual(TennisTournamentPlay.pairWinner(winnerSeat: 1, localSeat: 0, mine: "me", friend: "p2"), "p2")
+        XCTAssertEqual(TennisTournamentPlay.pairWinner(winnerSeat: 1, localSeat: 1, mine: "me", friend: "p2"), "me", "this phone joined instead of hosting")
+        // the two people meeting: either winning moves the bracket on
+        for winner in ["me", "p2"] {
+            var t = try TennisTournament.create(size: 4, entrants: [.init(id: "me", name: "A"), .init(id: "p2", name: "B")], venue: .local, fillCPU: false, seed: 3)
+            let m = try XCTUnwrap(t.nextMatch)
+            XCTAssertEqual(t.nextLaunch, .localPair(a: m.a!, b: m.b!))
+            t.report(matchID: m.id, winnerID: winner, score: "3–1")
+            XCTAssertEqual(t.champion?.id, winner)
+        }
+    }
+
+    func testBracketFitsTheTVAndStaysReadableOnThePhone() throws {
+        let t = try TennisTournament.create(size: 8, entrants: [.init(id: "me", name: "Adnan")], venue: .local, seed: 7)
+        let natural = TennisBracketScreen.natural(t)
+        let tv = TennisBracketScreen.scale(natural, in: CGSize(width: 1800, height: 800), tv: true)
+        XCTAssertGreaterThan(tv, 1.5, "the TV's bracket is large")
+        XCTAssertLessThanOrEqual(natural.width * tv, 1800); XCTAssertLessThanOrEqual(natural.height * tv, 800)
+        XCTAssertGreaterThanOrEqual(TennisBracketScreen.scale(natural, in: CGSize(width: 390, height: 500), tv: false), 0.85, "a phone scrolls rather than shrink the names")
+    }
+
+    func testTennisPartyQuickPlaySaysItIsOneVOne() {
+        ctx.partyFriends = 1; ctx.partyQuickMatch = true; ctx.displayConnected = true
+        XCTAssertEqual(PlayFlow.modes(.phoneToScreen, .tennis, ctx).first { $0.id == "mode-quick" }?.lock, PlayFlow.tennisPartyQuickLock)
+        // 12-05: the party queues together for doubles instead (its people on one side)
+        let doubles = PlayFlow.modes(.phoneToScreen, .tennis, ctx).first { $0.id == "mode-quick-doubles" }
+        XCTAssertNil(doubles?.lock); XCTAssertEqual(doubles?.action, .partyQuick(.tennis))
+        ctx.partyFriends = 2
+        XCTAssertNil(PlayFlow.modes(.phoneToScreen, .tennis, ctx).first { $0.id == "mode-quick-doubles" }?.lock, "a party of three: two against one found")
+        ctx.partyFriends = 3
+        XCTAssertEqual(PlayFlow.modes(.phoneToScreen, .tennis, ctx).first { $0.id == "mode-quick-doubles" }?.lock, PlayFlow.tennisPartyFullLock, "four fill both teams")
+        XCTAssertNil(PlayFlow.modes(.phoneToScreen, .golf, ctx).first { $0.id == "mode-quick" }?.lock, "golf and bowling take the party online")
+        XCTAssertNil(PlayFlow.modes(.phoneToScreen, .bowling, ctx).first { $0.id == "mode-quick" }?.lock)
+    }
+
     // MARK: the party's locks
 
     func testFriendsInYourPartyLockSoloButKeepOnlineAndEachOther() {
@@ -128,7 +227,6 @@ final class PlayFlowTests: XCTestCase {
             XCTAssertNil(modes.first { $0.id == "mode-friends" }?.lock, "\(device): playing each other stays")
             XCTAssertEqual(modes.first { $0.id == "mode-friends" }?.action, .station("bay-golf-online"), "the party's own game")
         }
-        XCTAssertEqual(PlayFlow.modes(.phoneToPhone, .golf, ctx).first { $0.id == "mode-cast" }?.lock, PlayFlow.partyLock)
         let tennis = PlayFlow.modes(.phoneToScreen, .tennis, ctx)
         XCTAssertEqual(tennis.first { $0.id == "mode-friends" }?.action, .station("bay-tennis-online"))
         XCTAssertEqual(tennis.first { $0.id == "mode-exhibition" }?.lock, PlayFlow.partyLock)
@@ -162,8 +260,8 @@ final class PlayFlowTests: XCTestCase {
         flow.choose("mode-exhibition")
         XCTAssertFalse(flow.open); XCTAssertEqual(performed, [.setup("bay-golf-round")])
         flow.debugShow(.mode, device: .phoneToPhone, sport: .golf)
-        flow.choose("mode-cast")
-        XCTAssertEqual(performed.last, .station("bay-golf-cast"))
+        flow.choose("mode-quick")
+        XCTAssertEqual(performed.last, .station("bay-golf-online"))
         // the station's panel closed with no game: back on the modes
         flow.stationClosed(matchActive: false)
         XCTAssertTrue(flow.open); XCTAssertEqual(flow.step, .mode); XCTAssertEqual(flow.sport, .golf)
@@ -240,11 +338,25 @@ final class PlayFlowTests: XCTestCase {
         defer { if let saved { play.begin(saved) } else { play.abandon() } }
         play.abandon()
         // step 1
+        ctx.displayConnected = false; ctx.pairedScreen = nil
         flow.debugShow(.device, device: .phoneToScreen)
-        try await save(PlayFlowScreen(), "01-step1-how-phone-upright", phone)
+        try await save(PlayFlowScreen(), "01-step1-compact-phone", CGSize(width: 320, height: 568))
         try await save(PlayFlowScreen(), "01-step1-how-phone-sideways", side)
+        try await save(PlayFlowScreen(), "01-step1-how-phone-upright", phone)
         try await save(PlayFlowScreen(tv: true), "01-step1-how-tv", tv)
         try await save(PlayFlowRemote(), "01-step1-how-remote", phone, backdrop: false)
+        ctx.displayConnected = false
+        flow.debugShow(.connection, device: .phoneToScreen)
+        try await save(PlayFlowScreen(), "01-connect-tv-waiting-upright", phone)
+        try await save(PlayFlowScreen(), "01-connect-tv-waiting-landscape", side)
+        ctx.displayConnected = true
+        try await save(PlayFlowScreen(), "01-connect-tv-detected-upright", phone)
+        ctx.pairedScreen = nil
+        flow.debugShow(.connection, device: .phoneToPhone)
+        try await save(PlayFlowScreen(), "01-connect-nearby-waiting-upright", phone)
+        ctx.pairedScreen = "Court iPad"
+        try await save(PlayFlowScreen(), "01-connect-nearby-detected-upright", phone)
+        try await save(NearbyReceiverView(), "01-cast-receiver-waiting", side, backdrop: false)
         // step 2: phone only, tennis greyed
         flow.debugShow(.sport, device: .phoneOnly)
         try await save(PlayFlowScreen(), "02-step2-sport-phoneonly-upright", phone)
@@ -263,11 +375,13 @@ final class PlayFlowTests: XCTestCase {
         flow.debugShow(.mode, device: .phoneToScreen, sport: .tennis)
         try await save(PlayFlowScreen(tv: true), "03-step3-tennis-screen-tv", tv)
         try await save(PlayFlowRemote(), "03-step3-tennis-screen-remote", phone, backdrop: false)
+        flow.debugShow(.mode, device: .phoneToPhone, sport: .tennis)
+        try await save(PlayFlowScreen(), "03-tennis-paired-phone-upright", phone)
         // the party's locks (two friends in your party)
         ctx.partyFriends = 2; ctx.partyQuickMatch = true; ctx.elimination = true
         flow.debugShow(.sport, device: .phoneToScreen, sport: .golf)
         try await save(PlayFlowScreen(tv: true), "04-party-step2-sport-tv", tv)
-        flow.debugShow(.mode, device: .phoneToScreen, sport: .golf, focus: 0)
+        flow.debugShow(.mode, device: .phoneToScreen, sport: .golf)
         try await save(PlayFlowScreen(tv: true), "04-party-step3-golf-tv-solo-locked", tv)
         try await save(PlayFlowRemote(), "04-party-step3-golf-remote-solo-locked", phone, backdrop: false)
         flow.debugShow(.mode, device: .phoneToPhone, sport: .golf)
@@ -278,7 +392,7 @@ final class PlayFlowTests: XCTestCase {
 
     private func save<V: View>(_ view: V, _ name: String, _ size: CGSize, backdrop: Bool = true) async throws {
         let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PF_SNAP_DIR"]
-                         ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("work/play-flow-1204/proof").path,
+                         ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("work/play-menu-redesign/proof").path,
                          isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let plaza = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("GolfArcade/Unity/MenuArt/onboarding-plaza.jpg").path
@@ -293,10 +407,18 @@ final class PlayFlowTests: XCTestCase {
         let host = UIHostingController(rootView: root)
         host.safeAreaRegions = []
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(origin: .zero, size: size); window.rootViewController = host; window.isHidden = false
-        host.view.frame = window.bounds; host.view.layoutIfNeeded()
+        window.frame = CGRect(origin: .zero, size: size)
+        window.rootViewController = host
+        window.windowLevel = .alert + 1
+        UIView.performWithoutAnimation {
+            window.isHidden = false
+            host.view.frame = window.bounds
+            host.view.layoutIfNeeded()
+        }
         try await Task.sleep(for: .seconds(0.6))
-        let image = UIGraphicsImageRenderer(size: size).image { _ in host.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in host.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
         try XCTUnwrap(image.pngData()).write(to: folder.appendingPathComponent("\(name).png"))
         window.isHidden = true
     }

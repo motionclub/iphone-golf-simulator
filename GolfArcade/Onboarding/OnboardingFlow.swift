@@ -34,7 +34,7 @@ final class OnboardingFlow {
         ClubHub.shared.joining != nil || ClubHub.shared.cloud.knocking != nil || (MultiplayerService.shared.lobby != nil && MultiplayerService.shared.isParty)
     }
     /// Is a TV (AirPlay or a cable) connected right now.
-    @ObservationIgnored var tvConnected: @MainActor () -> Bool = { SportsSession.shared.displayConnected }
+    @ObservationIgnored var tvConnected: @MainActor () -> Bool = { SportsSession.shared.hasPlayScreen }
     @ObservationIgnored var askNotifications: @MainActor () -> Void = {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { ClubPush.requestPermission() }
     }

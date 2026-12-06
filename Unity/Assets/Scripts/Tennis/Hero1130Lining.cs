@@ -22,16 +22,29 @@ namespace GolfArcade.Tennis
         /// Also line the TUCK band (skin drawn under the cloth at its openings, pulled in by the outfit's tuck): where that skin would push out
         /// through the cloth in a pose, the lining over it (at its rest place, out of the tuck) shows cloth. HERO_1130_LINING_TUCK=0 = hidden skin only.
         public static bool Tuck = Environment.GetEnvironmentVariable("HERO_1130_LINING_TUCK") != "0";
+        /// WOMEN'S DRESS 12-04b (work/final-1204/women-cloth): on her tennis dress the lining itself was what showed in the strokes. It sat 1 mm
+        /// OUTSIDE the skin under a close-fitting dress, so in a forehand / backhand it came out through the cloth (lighter patches on the back
+        /// and at the armholes), and its tuck-band part lay on skin the dress slides off in a swing (cloth-coloured flaps on the upper arms,
+        /// the neck and in the long hair). For the women's Top only: the lining sits INSIDE the rest skin (DressInset; over the tuck band 1 mm
+        /// above the tucked skin, never above the rest surface), and takes no tuck-band triangle on the head / neck (hair) or mostly on the
+        /// arms (DressArm = arm weight above which a tuck-band vertex is left unlined). The dress, the body, the hidden list and the tuck are untouched; the men's and every other piece's lining is as before.
+        /// HERO_1130_LINING_DRESS=0 = the old lining; HERO_1130_LINING_DRESS_MM (inset, default 3).
+        public static bool Dress = Environment.GetEnvironmentVariable("HERO_1130_LINING_DRESS") != "0";
+        /// MEN'S TOPS 12-04c: the same patches showed on his polo in the golf drive (lighter pieces of lining through the cloth on the chest,
+        /// the shoulders and the back), so his Top's lining takes the same inside placement. HERO_1130_LINING_MEN=0 = his old lining.
+        public static bool Men = Environment.GetEnvironmentVariable("HERO_1130_LINING_MEN") != "0";
+        public static float DressInset = Env("HERO_1130_LINING_DRESS_MM", 3f) / 1000f;
+        public static float DressArm = Env("HERO_1130_LINING_DRESS_ARM", .6f);
         public const string Prefix = "Hero1130_Lining_";
         static readonly Dictionary<(Mesh, string, bool), List<(string part, Mesh mesh)>> cache = new();
 
         static float Env(string k, float d) => float.TryParse(Environment.GetEnvironmentVariable(k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : d;
 
         /// Adds the lining pieces under `body` next to its garments (and to `garments`, as the covering part). `full` = the body mesh before the cut.
-        public static void Add(SkinnedMeshRenderer body, Mesh full, string sport, int[] hidden, List<(string part, SkinnedMeshRenderer r)> garments, int[] tuckIdx = null)
+        public static void Add(SkinnedMeshRenderer body, Mesh full, string sport, int[] hidden, List<(string part, SkinnedMeshRenderer r)> garments, int[] tuckIdx = null, float[] tuck = null, bool female = false)
         {
             if (!On || !body || !full || hidden == null || hidden.Length == 0 || garments == null || garments.Count == 0) return;
-            var pieces = Build(full, sport, hidden, Tuck ? tuckIdx : null, garments);
+            var pieces = Build(full, sport, hidden, Tuck ? tuckIdx : null, garments, Tuck ? tuck : null, (female ? Dress : Men) ? body.bones : null);
             if (pieces == null) return;
             foreach (var (part, mesh) in pieces)
             {
@@ -48,7 +61,7 @@ namespace GolfArcade.Tennis
             }
         }
 
-        static List<(string, Mesh)> Build(Mesh full, string sport, int[] hidden, int[] tuckIdx, List<(string part, SkinnedMeshRenderer r)> garments)
+        static List<(string, Mesh)> Build(Mesh full, string sport, int[] hidden, int[] tuckIdx, List<(string part, SkinnedMeshRenderer r)> garments, float[] tuck = null, Transform[] dressBones = null)
         {
             if (cache.TryGetValue((full, sport, tuckIdx != null), out var hit)) { bool ok = true; foreach (var p in hit) ok &= p.mesh; if (ok) return hit; }
             int nv = full.vertexCount; var v = full.vertices; var nrm = full.normals;
@@ -80,6 +93,22 @@ namespace GolfArcade.Tennis
                 }
             }
             float D(int i) => dist.TryGetValue(weld[i], out var x) ? x : float.MaxValue;
+            var bpv = full.GetBonesPerVertex(); var all = full.GetAllBoneWeights(); var start = new int[nv + 1];
+            for (int i = 0; i < nv; i++) start[i + 1] = start[i] + bpv[i];
+            // WOMEN'S DRESS 12-04b: per skin vertex, its weight on the head / neck (hair) and on the arms, and its tuck depth
+            bool dress = dressBones != null; float[] headW = null, armW = null, tuckOf = null; int skipped = 0;
+            if (dress)
+            {
+                headW = new float[nv]; armW = new float[nv]; tuckOf = new float[nv];
+                if (tuckIdx != null && tuck != null && tuck.Length == tuckIdx.Length) for (int k = 0; k < tuckIdx.Length; k++) if (tuckIdx[k] >= 0 && tuckIdx[k] < nv) tuckOf[tuckIdx[k]] = tuck[k];
+                for (int i = 0; i < nv; i++)
+                    for (int w = start[i]; w < start[i + 1]; w++)
+                    {
+                        int b = all[w].boneIndex; string bn = b >= 0 && b < dressBones.Length && dressBones[b] ? dressBones[b].name : "";
+                        if (bn == "Head" || bn == "Neck") headW[i] += all[w].weight; else if (bn.Contains("Arm") || bn.Contains("Hand")) armW[i] += all[w].weight;
+                    }
+            }
+            bool Limb(int i) => !hid[i] && (headW[i] > .5f || armW[i] > DressArm);   // tuck band only: the hidden skin is always lined
             // covering garment per triangle: the nearest garment vertex (garment meshes share the body's mesh space: same node transform)
             const float cell = .04f; var grid = new Dictionary<Vector3Int, List<(Vector3 p, int part)>>(); var parts = new List<string>();
             Vector3Int C(Vector3 p) => new Vector3Int(Mathf.FloorToInt(p.x / cell), Mathf.FloorToInt(p.y / cell), Mathf.FloorToInt(p.z / cell));
@@ -101,15 +130,15 @@ namespace GolfArcade.Tennis
                     for (int x = -rr; x <= rr; x++) for (int y = -rr; y <= rr; y++) for (int z = -rr; z <= rr; z++)
                         if (grid.TryGetValue(new Vector3Int(cc.x + x, cc.y + y, cc.z + z), out var l)) foreach (var g in l) { float dd = (g.p - m).sqrMagnitude; if (dd < bd) { bd = dd; best = g.part; } }
                 if (best < 0) continue;
+                if (dress && parts[best] == "Top" && (Limb(a) || Limb(b) || Limb(c))) { skipped++; continue; }   // never on her hair, neck or arms
                 byPart[best].Add(a); byPart[best].Add(b); byPart[best].Add(c);
             }
-            var bpv = full.GetBonesPerVertex(); var all = full.GetAllBoneWeights(); var start = new int[nv + 1];
-            for (int i = 0; i < nv; i++) start[i + 1] = start[i] + bpv[i];
             var uv = full.uv; bool hasUv = uv != null && uv.Length == nv;
             var result = new List<(string, Mesh)>(); int total = 0;
             for (int pi = 0; pi < parts.Count; pi++)
             {
                 var t = byPart[pi]; if (t.Count == 0) continue;
+                bool inside = dress && parts[pi] == "Top";
                 var map = new Dictionary<int, int>(); var pv = new List<Vector3>(); var pn = new List<Vector3>(); var pu = new List<Vector2>();
                 var counts = new List<byte>(); var weights = new List<BoneWeight1>(); var idx = new int[t.Count];
                 for (int k = 0; k < t.Count; k++)
@@ -117,7 +146,7 @@ namespace GolfArcade.Tennis
                     int s = t[k];
                     if (!map.TryGetValue(s, out var o))
                     {
-                        o = map[s] = pv.Count; pv.Add(v[s] + nrm[s] * Offset); pn.Add(nrm[s]); if (hasUv) pu.Add(uv[s]);
+                        o = map[s] = pv.Count; pv.Add(inside ? v[s] - nrm[s] * Mathf.Max(DressInset, tuckOf[s] - .001f) : v[s] + nrm[s] * Offset); pn.Add(nrm[s]); if (hasUv) pu.Add(uv[s]);
                         counts.Add(bpv[s]); for (int w = start[s]; w < start[s + 1]; w++) weights.Add(all[w]);
                     }
                     idx[k] = o;
@@ -134,7 +163,7 @@ namespace GolfArcade.Tennis
                 result.Add((parts[pi], HeroMeshCache.Track(mesh, full))); total += t.Count / 3;
             }
             cache[(full, sport, tuckIdx != null)] = result;
-            Debug.Log($"[Hero1130Lining] {full.name} {sport}{(tuckIdx != null ? " +tuck band" : "")}: {total} lining triangles within {Reach * 100:0} cm of an opening ({string.Join(", ", result.ConvertAll(p => p.Item1 + " " + p.Item2.triangles.Length / 3))}), {Offset * 1000:0.#} mm out");
+            Debug.Log($"[Hero1130Lining] {full.name} {sport}{(tuckIdx != null ? " +tuck band" : "")}: {total} lining triangles within {Reach * 100:0} cm of an opening ({string.Join(", ", result.ConvertAll(p => p.Item1 + " " + p.Item2.triangles.Length / 3))}), {Offset * 1000:0.#} mm out{(dress ? $"; women's Top {DressInset * 1000:0.#} mm inside the skin, {skipped} hair / neck / arm triangles left out" : "")}");
             return result;
         }
     }

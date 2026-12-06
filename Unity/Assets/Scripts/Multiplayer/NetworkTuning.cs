@@ -9,6 +9,10 @@ namespace GolfArcade.Multiplayer {
         /// no picture (the screen does), so they need the round's state, not its motion: a sixth of the usual 30, plus one at once whenever
         /// the phase, the turn or the shot changes. Measured (MultiplayerRulesTests.GolfSnapshotDataPerMinuteIsMeasured): about a fifth of the data.
         public const double CastSnapshotHz = 6;
+        /// Golf between phones that each draw the round (12-04): updates a second from the host, plus one at once whenever the round
+        /// moves on (SportsMultiplayer.GolfMark). Every phone flies each shot itself and runs the other golfer's line on between updates,
+        /// so the picture does not need the 30 a second it used to get. Well inside QuietSeconds (four updates would have to be lost).
+        public const double GolfSnapshotHz = 10;
         /// Most seconds the host rewinds to judge a swing. Covers network + sensor + screen delay.
         public const double MaxSwingRewind = .40;
         /// Same limit for the serve-toss press. Unchanged from before the screen-delay credit existed.

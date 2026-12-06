@@ -10,6 +10,9 @@ namespace GolfArcade.Bowling
     public sealed partial class BowlingGame
     {
         FrostbiteFx frost; float frostHold, frostPrevT; bool frostHeld, frostStruck;
+        /// How long the first pin hit holds the pin action (played at 6 % speed meanwhile). 12-04: .32 s was a third of a second of
+        /// near-frozen pins on every candy cane ball, with the crash already sounding: it read as lag. .10 s (six frames) is a hit-stop.
+        public static float FrostHitStop = .10f;
         readonly bool[] frostOn = new bool[10], frostDown = new bool[10];
         bool FrostBall => Current >= 0 && Current < PlayerBall.Count && PlayerBall[Current] == FrostbiteFx.BowlingBall;
 
@@ -29,6 +32,9 @@ namespace GolfArcade.Bowling
         void FrostbiteWearCane()
         {
             if (!ballView) return;
+            // (12-04 lag fix) anyone bowling the candy cane ball: its effects are built and drawn once now, as the match loads, not
+            // on the frame of the first roll (1.7 s in the editor) or of the first pin hit (a 631 ms and a 228 ms frame)
+            if (PlayerBall.Contains(FrostbiteFx.BowlingBall)) { if (!frost) frost = FrostbiteFx.In(transform); frost.Prewarm(); }
             if (FrostBall && !cane) cane = CandyCaneBall.Make(transform, ballView, () => Bowler);
             if (cane) cane.Wear(FrostBall);
         }
@@ -49,7 +55,7 @@ namespace GolfArcade.Bowling
                 if (!frostOn[n]) { frostOn[n] = true; frost.FrostPin(pinViews[n], PinMiddle(n)); }
                 if (imp.Kind == ImpactKind.BallPin && !frostHeld)
                 {
-                    frostHeld = true; frostHold = .32f;
+                    frostHeld = true; frostHold = FrostHitStop;
                     frost.BallHit(ballView.activeSelf ? ballView.transform.position : PinMiddle(n), BowlingLane.PinSpot(1).y);   // PEPPERMINT PARTY: flash, shockwave, kick, candy
                 }
             }

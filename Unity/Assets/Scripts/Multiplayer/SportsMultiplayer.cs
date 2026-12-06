@@ -47,7 +47,7 @@ namespace GolfArcade.Multiplayer {
             }
         }
         NetworkTennisMatch tennis;NetworkGolfRound golf;
-        string sentPhase; int sentTurn=-1,sentHole=-1; long sentShot=-1;
+        long sentMark;
         TennisGame tennisView;GolfGame golfView;GolfArcade.Bowling.BowlingGame bowlingView;
         string pendingResult; double resultDue;
         double scheduledStart = double.PositiveInfinity; bool startScheduled;
@@ -117,6 +117,8 @@ namespace GolfArcade.Multiplayer {
             if(!Active)return;
             if(pendingResult!=null && SharedClock>=resultDue) { Send("result",pendingResult);pendingResult=null;Running=false; }
             for(int i=0;i<64;i++){int bytes=SportsNetworkPoll(inputBuffer,inputBuffer.Length);if(bytes<=0)break;if(bytes<=60000)Receive(Encoding.UTF8.GetString(inputBuffer,0,bytes));if(!Active)break;}
+            // (12-04: one long frame here is not the other phone gone quiet: what it sent meanwhile is only now being read)
+            if(Time.unscaledDeltaTime>.5f){double late=Time.unscaledDeltaTime;lastPeer=Math.Min(Clock,lastPeer+late);lastSnapshot=Math.Min(Clock,lastSnapshot+late);}
             if(startScheduled && !Running && SharedClock>=scheduledStart) {
                 startScheduled=false; Running=true; Time.timeScale=1; lastSnapshot=Clock; maxSnapshotGap=0;   // the loading wait is not a gap in the host's updates
                 if(versusMatch) tennisView?.BeginVersusIntro();
@@ -133,10 +135,15 @@ namespace GolfArcade.Multiplayer {
                 // (11-28: a Local Play game someone paused holds the round, turns and all, until they are back)
                 if(golf!=null){golf.State.paused=NativeSportsSession.PartyHold;golf.SetAway(NativeSportsSession.PartyHold?(System.Collections.Generic.IEnumerable<int>)Array.Empty<int>():suspended.SelectMany(Configuration.SeatsOn));golf.Step(Time.unscaledDeltaTime);GolfState=golf.State;}
                 // (phone casting: the players' phones draw nothing, so golf goes slower to them, and at once when the round moves on)
+                // (12-04: all golf now goes the same way, NetworkTuning.GolfSnapshotHz a second and at once when the round moves on
+                // (GolfMark); it was the whole state 30 times a second, 9.5–11.6 KB with eight golfers. 30 only while a backswing is shown
+                // by turns. The timed updates leave the golfers' shots out (GolfJson). Tennis stays at 30.)
                 bool castGolf=golf!=null&&Configuration.HasCastScreen;
-                bool moved=castGolf&&(golf.State.phase!=sentPhase||golf.State.turn!=sentTurn||golf.State.shotID!=sentShot||golf.State.hole!=sentHole);
-                if(Clock>=nextSnapshot||moved){nextSnapshot=Clock+1.0/(castGolf?NetworkTuning.CastSnapshotHz:30);SendSnapshot(false);
-                    if(castGolf){sentPhase=golf.State.phase;sentTurn=golf.State.turn;sentShot=golf.State.shotID;sentHole=golf.State.hole;}}
+                long mark=golf!=null?GolfMark(golf.State):0;
+                bool moved=golf!=null&&mark!=sentMark;
+                if(Clock>=nextSnapshot||moved){
+                    nextSnapshot=Clock+1.0/(golf==null?30:castGolf?NetworkTuning.CastSnapshotHz:!golf.State.together&&golf.State.load>.01f?30:NetworkTuning.GolfSnapshotHz);
+                    SendSnapshot(false,slim:golf!=null&&(!moved||!golf.State.together));sentMark=mark;}
             }
         }
         public void Receive(string json) {
@@ -171,6 +178,8 @@ namespace GolfArcade.Multiplayer {
                         var s=NetworkTennisWire.Read(p.payload);if(s==null||s.tick<lastTick)return;lastTick=s.tick;TennisState=s;if(s.complete)Running=false;
                     } else {
                         var s=JsonUtility.FromJson<NetworkGolfState>(p.payload);if(s==null||s.revision<lastRevision)return;lastRevision=s.revision;
+                        // (the timed updates come without the golfers' shots: each golfer's latest as this phone already has it)
+                        if(s.golfers!=null&&(s.shots==null||s.shots.Length!=s.golfers.Length))FillShots(s,GolfState,GolfShots);
                         if(s.shot?.path!=null&&s.shot.path.Length>1)KeepShot(s.shot);GolfState=s;if(s.complete)Running=false;
                     }
                     lastSnapshot=Clock;packetAt=p.sentAt;break;
@@ -254,7 +263,10 @@ namespace GolfArcade.Multiplayer {
         /// Seconds this player's TV shows the game late (measured, then refined by play). Swings are credited
         /// with it so the host judges them as the player SAW them, as solo play already does. Golf has none.
         double ScreenDelay=>tennisView?tennisView.Lag:0;
-        public double RenderAdvance=>IsHost?0:Math.Min(.1,Math.Max(0,Clock+clockOffset-packetAt));
+        /// (golf's updates are NetworkTuning.GolfSnapshotHz a second, so a ball on the host's path runs on for longer between them)
+        public double RenderAdvance=>IsHost?0:Math.Min(Configuration?.sport=="golf"?.25:.1,Math.Max(0,Clock+clockOffset-packetAt));
+        /// Seconds since this phone last had the host's update (0 on the host): the other golfer's line runs on by it (GolfGame.FollowNetworkAim).
+        public double SnapshotAge=>IsHost?0:Math.Max(0,Clock-lastSnapshot);
         public bool Stale=>versusMatch?Running&&PeerSilence>2:Running&&!IsHost&&Clock-lastSnapshot>2;
         public bool Quiet=>versusMatch?Running&&PeerSilence>NetworkTuning.QuietSeconds:Running&&!IsHost&&Clock-lastSnapshot>NetworkTuning.QuietSeconds;
         /// A line of local statistics for tuning (nothing is uploaded): Swift writes it to SportsDiagnostics.log.
@@ -265,20 +277,54 @@ namespace GolfArcade.Multiplayer {
         }
         // The 30 Hz update goes in the compact form (checkpoints in the full one) when this build's JSON passed the self-test at match start.
         bool compactSnapshots;
-        void SendSnapshot(bool full) {
+        void SendSnapshot(bool full,bool slim=false) {
             if(!IsHost)return;
             if(tennis!=null)Send("snapshot",full||!compactSnapshots?JsonUtility.ToJson(tennis.State):JsonUtility.ToJson(NetworkTennisWire.From(tennis.State)),full);
-            if(golf!=null) {
-                var path=golf.State.shot?.path;
-                if(!full&&golf.State.shot!=null)golf.State.shot.path=null;
-                // (playing together: up to eight shots at once; their paths come in their own golfShot packets, never in the update)
-                var paths=golf.State.shots?.Select(x=>x?.path).ToArray();
-                if(golf.State.shots!=null)foreach(var x in golf.State.shots)if(x!=null&&x!=golf.State.shot)x.path=null;
-                var json=JsonUtility.ToJson(golf.State);
-                if(golf.State.shot!=null)golf.State.shot.path=path;
-                if(paths!=null)for(int i=0;i<paths.Length;i++)if(golf.State.shots[i]!=null&&golf.State.shots[i]!=golf.State.shot)golf.State.shots[i].path=paths[i];
-                Send("snapshot",json,full);
+            if(golf!=null)Send("snapshot",GolfJson(golf.State,full,slim&&!full),full);
+        }
+        static readonly NetworkGolfShot[] NoShots=new NetworkGolfShot[0];
+        /// The golf round as an update carries it. The shot's path only in a checkpoint (`full`; it comes in its own golfShot packet).
+        /// `slim` (the timed updates, 12-04): without the golfers' shots, 5–8 KB of the 9–12 with eight golfers — by turns they are
+        /// empty, playing together each comes in its own golfShot packet and in the update sent at once when it is struck; the phone
+        /// that reads it keeps the ones it has (FillShots).
+        public static string GolfJson(NetworkGolfState state,bool full,bool slim) {
+            var path=state.shot?.path;
+            if(!full&&state.shot!=null)state.shot.path=null;
+            // (playing together: up to eight shots at once; their paths come in their own golfShot packets, never in the update)
+            var shots=state.shots;var paths=slim?null:shots?.Select(x=>x?.path).ToArray();
+            if(slim)state.shots=NoShots;
+            else if(shots!=null)foreach(var x in shots)if(x!=null&&x!=state.shot)x.path=null;
+            var json=JsonUtility.ToJson(state);
+            state.shots=shots;
+            if(state.shot!=null)state.shot.path=path;
+            if(paths!=null)for(int i=0;i<paths.Length;i++)if(shots[i]!=null&&shots[i]!=state.shot)shots[i].path=paths[i];
+            return json;
+        }
+        /// An update that came without the golfers' shots: each golfer's latest as this phone has it, from the last state and the
+        /// golfShot packets (`kept`, by seat), in the order of the golfers.
+        public static void FillShots(NetworkGolfState s,NetworkGolfState old,System.Collections.Generic.Dictionary<int,NetworkGolfShot> kept) {
+            var shots=new NetworkGolfShot[s.golfers.Length];
+            for(int i=0;i<shots.Length;i++) {
+                int seat=s.golfers[i].seat;NetworkGolfShot best=null;
+                if(old?.shots!=null)foreach(var x in old.shots)if(x!=null&&x.seat==seat&&(best==null||x.id>best.id))best=x;
+                if(kept!=null&&kept.TryGetValue(seat,out var k)&&(best==null||k.id>=best.id))best=k;
+                shots[i]=best??new NetworkGolfShot {id=-1,seat=seat};
             }
+            s.shots=shots;
+        }
+        /// What a golf update must not wait for: a number that changes when the round moves on — its phase, turn, shot or hole, a pause,
+        /// the wind, a golfer's own play, strokes, club, emote or vote, the line coming to rest, a backswing begun or let go. Not the
+        /// line as it turns, the view, or the clock: those go NetworkTuning.GolfSnapshotHz times a second.
+        public static long GolfMark(NetworkGolfState s) {
+            long h=17;
+            void Add(long v){h=unchecked(h*31+v);}
+            Add(s.phase?.GetHashCode()??0);Add(s.turn);Add(s.shotID);Add(s.hole);Add(s.paused?1:0);Add(s.complete?1:0);Add(s.playoff?1:0);Add(s.playoffRound);
+            Add(s.introSkip);Add(s.introSlot);Add(s.winner);Add(s.weather);Add(s.windSpeed.GetHashCode());Add(s.windDirection.GetHashCode());
+            Add(s.aimRate==0?0:1);Add(s.load>.01f?1:0);Add(s.cutSeats?.Length??0);
+            if(s.golfers!=null)foreach(var g in s.golfers) {
+                Add(g.play?.GetHashCode()??0);Add(g.strokes);Add(g.club);Add(g.holed?1:0);Add(g.dnf?1:0);Add(g.cut);Add(g.emoteID);Add(g.ready);Add(g.skipVote);Add(g.shot);
+            }
+            return h;
         }
         /// To the other phone (versus): any seated phone sends, every other seated phone receives.
         public void SendPeer(string payload,bool reliable){ if(Running||startScheduled||Configuration!=null) Send("peer",payload,reliable); }

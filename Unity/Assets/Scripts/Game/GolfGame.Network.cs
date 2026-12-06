@@ -372,7 +372,8 @@ namespace GolfArcade.Game {
             if(clubChanged){club=theirs;Swing.SetClub(club);golfer.SetClub(club,ballAt.DistanceTo(hole.Pin)<40);hud.SetClubSelection(club,announce:!force);}
             // The line glides to where their phone has it (run on at their turning rate for the update that is on its way), as their own
             // phone draws it: never a jump each update.
-            float wanted=(float)active.heading+Mathf.Clamp(state.aimRate,-120,120)*.05f;
+            // (12-04: the host's updates come NetworkTuning.GolfSnapshotHz a second, not 30: the line runs on by the age of the one in hand)
+            float wanted=(float)active.heading+Mathf.Clamp(state.aimRate,-120,120)*(.05f+Mathf.Min(.15f,(float)SportsMultiplayer.Instance.SnapshotAge));
             float gap=Mathf.DeltaAngle((float)heading,wanted);
             bool turned=Math.Abs(gap)>.01f;
             if(turned)heading=force||Math.Abs(gap)>25?wanted:heading+gap*(1-Mathf.Exp(-Time.unscaledDeltaTime/.045f));
@@ -401,7 +402,9 @@ namespace GolfArcade.Game {
             if((double.IsNaN(sentHeading)||Math.Abs(Mathf.DeltaAngle((float)sentHeading,(float)heading))>.02f)&&now>=nextHeadingSend) {
                 float rate=now>lastHeadingSendAt&&!double.IsNaN(sentHeading)?Mathf.DeltaAngle((float)sentHeading,(float)heading)/Mathf.Max(.02f,now-lastHeadingSendAt):0;
                 nextHeadingSend=now+1f/30;sentHeading=heading;lastHeadingSendAt=now;
-                net.Submit(new NetworkInput {action="golfAimHeading",value=(float)((heading%360+360)%360),value2=Mathf.Clamp(rate,-120,120),actorSeat=seat});
+                // (12-04: as it turns it may drop one (it was sent to arrive for certain, 30 a second: one lost held the line up on the
+                // TV); where it comes to rest is sent for certain, below, and the swing names its line itself)
+                net.Submit(new NetworkInput {action="golfAimHeading",value=(float)((heading%360+360)%360),value2=Mathf.Clamp(rate,-120,120),actorSeat=seat},false);
                 headingMoving=true;
             }
             else if(headingMoving&&now>=nextHeadingSend+1f/30) {
@@ -443,11 +446,23 @@ namespace GolfArcade.Game {
                 carry=shot?.carry??0,roll=shot?.roll??0,apex=shot?.apex??0,total=(shot?.carry??0)+(shot?.roll??0),
                 putt=shot?.club==(int)GolfClub.Putter,
                 outcome=shot==null?"":shot.holed?"IN THE HOLE!":shot.penalty>0?"PENALTY +"+shot.penalty:shot.lie.ToUpperInvariant(),
-                players=state.golfers.Where(p=>!p.Out).Select(p=>new PartyControllerPlayer {
-                    seat=p.seat,name=NetworkName(p.seat),controlled=net.Configuration.Controls(net.Configuration.localID,p.seat),canEmote=CanNetworkEmote(p.seat),
-                    emotes=TennisEmotes.Normalize(net.Configuration.participants.First(n=>n.seat==p.seat).loadout?.emotes)
-                }).ToArray()
+                players=PartyPlayers(net,state)
             };
+        }
+        /// The controller's list of players, kept until who is in the round changes (12-04: it was built anew, names, seats and emotes
+        /// searched for, with every reading); only whether each may emote now is read each time.
+        PartyControllerPlayer[] partyPlayers; NetworkConfiguration partyPlayersOf; int partyPlayersIn=-1;
+        PartyControllerPlayer[] PartyPlayers(SportsMultiplayer net,NetworkGolfState state) {
+            int playing=0;foreach(var p in state.golfers)if(!p.Out)playing|=1<<p.seat;
+            if(partyPlayers==null||partyPlayersOf!=net.Configuration||partyPlayersIn!=playing) {
+                partyPlayersOf=net.Configuration;partyPlayersIn=playing;
+                partyPlayers=state.golfers.Where(p=>!p.Out).Select(p=>new PartyControllerPlayer {
+                    seat=p.seat,name=NetworkName(p.seat),controlled=net.Configuration.Controls(net.Configuration.localID,p.seat),
+                    emotes=TennisEmotes.Normalize(net.Configuration.participants.First(n=>n.seat==p.seat).loadout?.emotes)
+                }).ToArray();
+            }
+            foreach(var p in partyPlayers)p.canEmote=p.controlled&&CanNetworkEmote(p.seat);
+            return partyPlayers;
         }
         /// The phone that swung says its result is over (its countdown ran out, an emote played out, or the player tapped on): the host
         /// passes the turn, as single player moves on to the next shot. Once a shot.

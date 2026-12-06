@@ -980,7 +980,8 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
         let timer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
             // (no inbox reads while a solo match is on: an invite cannot be joined mid-match, and each read is several Game Center
             // round trips; turn events and coming back to the app still read it)
-            Task { @MainActor [weak self] in self?.linkTick(); if !SportsSession.shared.soloMatchActive { await self?.refreshInvitations() } }
+            // (12-04: nor in a match with other phones while everyone in it is there, SportsSession.matchQuiet)
+            Task { @MainActor [weak self] in self?.linkTick(); if !SportsSession.shared.matchQuiet { await self?.refreshInvitations() } }
         }
         RunLoop.main.add(timer, forMode: .common); inboxTimer = timer
     }
@@ -996,17 +997,19 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     // Quick match remains separate from friends' sport-neutral parties.
     /// `flexible`: golf and bowling take anyone found (2 up to `count`), and after that many seconds with nobody at all the search gives up
     /// with `MultiplayerError.nobodyFound` (the caller plays with bots). Nil: exactly `count` (tennis, 1v1).
-    func quickMatch(sport: MultiplayerSport, count: Int = 2, flexible: Double? = nil) async throws {
+    /// `doubles` (12-05, tennis): the 2 v 2 queue, up to four, anyone found from two up (`flexible` set: the caller fills with CPUs).
+    func quickMatch(sport: MultiplayerSport, count: Int = 2, flexible: Double? = nil, doubles: Bool = false) async throws {
+        let doubles = doubles && sport == .tennis
         // (a party remembered from before a relaunch, not back yet, gives way to the quick match)
         if party != nil, partyInLobby?() != true, match == nil { disconnect(because: "a quick match instead of the party from before") }
         guard match == nil, party == nil else { throw MultiplayerError.invalidOperation("Already connected to a lobby.") }
         guard !joining else { throw MultiplayerError.invalidOperation("Finish joining your friend first.") }
-        let request = try request(sport: sport, count: sport == .tennis ? 2 : count)
+        let request = try request(sport: sport, count: doubles ? 4 : sport == .tennis ? 2 : count)
         // Programmatic matchmaking works on iOS 17 too. Tennis asks for its exact size; golf and bowling start with whoever is found
         // (bots take the seats left) and, when nobody is, give up after `flexible` seconds.
         request.minPlayers = flexible == nil ? request.maxPlayers : 2
         // 12-02: players in this phone's time zone band of its country first, then anyone in the country; never abroad (QuickRegion)
-        let plan = QuickSearchPlan.make(sport, region: QuickRegion.current, flexible: flexible)
+        let plan = QuickSearchPlan.make(sport, region: QuickRegion.current, flexible: flexible, doubles: doubles)
         tickets += 1; let token = tickets; quickToken = token
         // (the link waits while a quick match searches: its own search, looking for invited friends, stops first)
         if linkSearch != 0 { stopLinkSearch(); try await Task.sleep(for: .milliseconds(300)) }
@@ -1035,9 +1038,11 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
         quickToken = 0
         attach(GameKitMatchLink(found))
     }
-    func findMore(sport: MultiplayerSport) async throws {
-        guard let match = (match as? GameKitMatchLink)?.gk, party == nil || quickLinked, peers.count + 1 < capacity else { throw MultiplayerError.full }
-        let request = try request(sport: sport, count: capacity)
+    /// `limit` (12-05): the table's own size when it is smaller than Game Center's (tennis doubles: four).
+    func findMore(sport: MultiplayerSport, limit: Int? = nil) async throws {
+        let size = min(capacity, limit ?? capacity)
+        guard let match = (match as? GameKitMatchLink)?.gk, party == nil || quickLinked, peers.count + 1 < size, size >= 2 else { throw MultiplayerError.full }
+        let request = try request(sport: sport, count: size)
         // more players from the group this match was found in (12-02: this phone's region), never from elsewhere
         request.playerGroup = Int(quickGroup ?? QuickRegion.current.group(sport, near: false))
         tickets += 1; let token = tickets; quickToken = token
@@ -1051,15 +1056,17 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     // ones still connecting) the leader's admission filter lets strangers in; they then count as members of this party's match.
     private var partySearch = 0
     private var partyAdmitting: Bool { partySearch != 0 }
-    func partyFindMore(sport: MultiplayerSport) async throws {
+    /// `doubles` (12-05, tennis): the party takes players from the 2 v 2 queue, up to four in all.
+    func partyFindMore(sport: MultiplayerSport, doubles: Bool = false) async throws {
         guard let match = (match as? GameKitMatchLink)?.gk, party != nil, leading else {
             throw MultiplayerError.invalidOperation("Only your party's leader can search for players.")
         }
-        let count = sport == .tennis ? 2 : capacity
+        let doubles = doubles && sport == .tennis
+        let count = doubles ? min(4, capacity) : sport == .tennis ? 2 : capacity
         guard peers.count + 1 < count else { throw MultiplayerError.full }
         let request = try request(sport: sport, count: count)
         request.minPlayers = min(count, peers.count + 2)   // (the party plus at least one more)
-        request.playerGroup = Int(QuickRegion.current.group(sport, near: false))   // (the queue solo quick play ends up searching)
+        request.playerGroup = Int(QuickRegion.current.group(sport, near: false, doubles: doubles))   // (the queue solo quick play ends up searching)
         tickets += 1; let token = tickets; quickToken = token; partySearch = token
         defer {
             if quickToken == token { quickToken = 0 }

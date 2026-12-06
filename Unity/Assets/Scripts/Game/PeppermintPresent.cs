@@ -42,11 +42,20 @@ namespace GolfArcade.Game
             return g.transform;
         }
 
+        /// The present's paper, lid and bow (two 256 px drawn textures, three meshes, three materials) made now, at match load, so
+        /// the frame a strike spawns it on only puts seven renderers together (12-04 lag fix).
+        public static void Preload()
+        {
+            if (!side) side = CandyFxKit.Candy("Present paper side", CandyFxKit.PaperSide(), .7f, .1f);
+            if (!top) top = CandyFxKit.Candy("Present paper lid", CandyFxKit.PaperLid(), .7f, .1f);
+            if (!ribbon) ribbon = CandyFxKit.Candy("Present ribbon", null, .9f, .15f);
+            CandyFxKit.Panel(); CandyFxKit.Lid(); CandyFxKit.Bow();
+        }
+        public static Material SideMaterial { get { Preload(); return side; } }
+
         void Build()
         {
-            side ??= CandyFxKit.Candy("Present paper side", CandyFxKit.PaperSide(), .7f, .1f);
-            top ??= CandyFxKit.Candy("Present paper lid", CandyFxKit.PaperLid(), .7f, .1f);
-            ribbon ??= CandyFxKit.Candy("Present ribbon", null, .9f, .15f);
+            Preload();
             body = new GameObject("Body").transform; body.SetParent(transform, false); body.localScale = Vector3.one * size;
             var floor = Piece("Floor", CandyFxKit.Panel(), side, body); floor.localPosition = new Vector3(0, .03f, 0); floor.localRotation = Quaternion.Euler(90, 0, 0);
             parts[0] = floor;

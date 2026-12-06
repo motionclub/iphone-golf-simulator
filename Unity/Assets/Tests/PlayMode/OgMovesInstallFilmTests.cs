@@ -23,6 +23,8 @@ namespace GolfArcade.PlayTests
     {
         static string Dir => System.Environment.GetEnvironmentVariable("HERO_FILM_DIR") is { Length: > 0 } d ? d : "Library/Captures/ogmoves_install";
         static bool Female => System.Environment.GetEnvironmentVariable("OG_FILM_SEX") == "female";
+        /// 60FPS 12-05: OG_FILM_FPS=60 captures 60 frames a game second (default 30, as before).
+        static int Fps => int.TryParse(System.Environment.GetEnvironmentVariable("OG_FILM_FPS"), out var f) && f > 0 ? f : 30;
         static string Parts => System.Environment.GetEnvironmentVariable("OG_FILM_PARTS") ?? "bowling,menu,golf";
 
         Camera cam; int frame; string part; StreamWriter csv; string segment = "";
@@ -109,7 +111,7 @@ namespace GolfArcade.PlayTests
         public IEnumerator OgMovesInGame()
         {
             LogAssert.ignoreFailingMessages = true;
-            Time.captureFramerate = 30;
+            Time.captureFramerate = Fps;
             Directory.CreateDirectory(Dir);
             bool female = Female;
             File.WriteAllText(Path.Combine(Dir, "run.txt"), $"sex={(female ? "female" : "male")} OG_MOVES={OgMoves.On} hero1130={Hero1130Body.On}\n");
@@ -127,13 +129,13 @@ namespace GolfArcade.PlayTests
                 IEnumerator Shot(float seconds, string seg)
                 {
                     segment = seg;
-                    for (int i = 0; i < Mathf.RoundToInt(seconds * 30); i++)
+                    for (int i = 0; i < Mathf.RoundToInt(seconds * Fps); i++)
                     {
                         var p = h.transform.position;
                         yield return Frame(p + new Vector3(2.8f, 1.5f, -3.6f), p + Vector3.up * .9f);
                     }
                 }
-                IEnumerator Until(System.Func<bool> done, float max, string seg) { segment = seg; float t = 0; while (!done() && t < max) { t += 1 / 30f; var p = h.transform.position; yield return Frame(p + new Vector3(2.8f, 1.5f, -3.6f), p + Vector3.up * .9f); } }
+                IEnumerator Until(System.Func<bool> done, float max, string seg) { segment = seg; float t = 0; while (!done() && t < max) { t += 1f / Fps; var p = h.transform.position; yield return Frame(p + new Vector3(2.8f, 1.5f, -3.6f), p + Vector3.up * .9f); } }
                 yield return Shot(2f, "idle");
                 h.WalkTo(new Vector3(0, 0, 7), 0); yield return Until(() => h.Arrived, 8, "jog_start_stop"); yield return Shot(1.2f, "idle_after_stop");
                 h.WalkTo(new Vector3(0, 0, 7), 135); yield return Shot(2.5f, "turn_right_135");
@@ -155,7 +157,7 @@ namespace GolfArcade.PlayTests
                 yield return null;
                 look = p.look; anim = p.hero; spot = p.transform; anim.GameTime = true;
                 var at = Vector3.zero; var camAt = new Vector3(1.2f, 1.45f, -3.6f);
-                IEnumerator Shot(float seconds, string seg) { segment = seg; for (int i = 0; i < Mathf.RoundToInt(seconds * 30); i++) yield return Frame(camAt, at + Vector3.up * .95f); }
+                IEnumerator Shot(float seconds, string seg) { segment = seg; for (int i = 0; i < Mathf.RoundToInt(seconds * Fps); i++) yield return Frame(camAt, at + Vector3.up * .95f); }
                 yield return Shot(3f, "idle");
                 anim.SetStance(3); yield return Shot(2.5f, "heroic_stance");
                 anim.SetStance(-1); yield return Shot(2f, "idle");
@@ -178,7 +180,7 @@ namespace GolfArcade.PlayTests
                 var l = look.Bone(HumanBodyBones.LeftUpperLeg).position; var r = look.Bone(HumanBodyBones.RightUpperLeg).position;
                 var fwd = Vector3.Cross(r - l, Vector3.up).normalized; var right = Vector3.Cross(Vector3.up, fwd);
                 var camAt = g.transform.position + fwd * 4.2f + right * 1.6f + Vector3.up * 1.5f;
-                IEnumerator Shot(float seconds, string seg) { segment = seg; for (int i = 0; i < Mathf.RoundToInt(seconds * 30); i++) yield return Frame(camAt, g.transform.position + Vector3.up * 1f); }
+                IEnumerator Shot(float seconds, string seg) { segment = seg; for (int i = 0; i < Mathf.RoundToInt(seconds * Fps); i++) yield return Frame(camAt, g.transform.position + Vector3.up * 1f); }
                 yield return Shot(3f, "idle");
                 // the post-hole tiers exactly as GolfGame.HoleOutReaction picks them (strokes, to par)
                 foreach (var (strokes, toPar, tier) in new[] { (1, -2, "ace"), (3, -2, "eagle"), (3, -1, "birdie"), (4, 0, "par"), (5, 1, "bogey"), (6, 2, "double_bogey") })

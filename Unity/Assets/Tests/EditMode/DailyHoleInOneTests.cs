@@ -54,7 +54,12 @@ namespace GolfArcade.Tests
         public void EachDayIsNew()
         {
             var lineups = Days.Select(d => string.Join(",", DailyHoleInOne.CourseFor(d).Holes.Select(h => h.Number))).ToArray();
-            Assert.Greater(lineups.Distinct().Count(), Days.Length * 3 / 4, "the holes change from day to day");
+            // 12-04: the pool is the 8 holes whose every dealt shot sees the flag (DailyHoleInOne.NoView), and two of those suit only some
+            // distances, so at most 6 x 7 x 8 line-ups exist; the bar was 3/4 of the days when 12 holes were dealt. The day as a whole
+            // (holes + where each cup is cut) must still be new nearly every day.
+            Assert.Greater(lineups.Distinct().Count(), Days.Length * 2 / 5, "the holes change from day to day");
+            var days = Days.Select(d => string.Join(";", DailyHoleInOne.CourseFor(d).Holes.Select(h => $"{h.Number}:{h.CupOffset.X:F2},{h.CupOffset.D:F2}"))).ToArray();
+            Assert.Greater(days.Distinct().Count(), Days.Length * 19 / 20, "holes and cups together: nearly every day is its own");
             // the same hole on two days gets its cup cut in different places
             var cups = Days.SelectMany(d => DailyHoleInOne.CourseFor(d).Holes).GroupBy(h => h.Number)
                 .Where(g => g.Count() > 1).Select(g => g.Select(h => $"{h.CupOffset.X:F2},{h.CupOffset.D:F2}").Distinct().Count());

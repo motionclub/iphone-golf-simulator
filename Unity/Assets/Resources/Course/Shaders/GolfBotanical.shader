@@ -28,6 +28,10 @@ float _FoliageDusk; float4 _FoliageDuskTint;
   half4 _GolfAerial; half _GolfAerialMax;   // map-polish meadow 11-24: aerial perspective (rgb haze, w half distance; 0 = off)
   half3 GolfAerial(half3 c,float3 w){ if(_GolfAerial.w<=0) return c; float d=distance(w,_WorldSpaceCameraPos); return lerp(c,_GolfAerial.rgb,_GolfAerialMax*(1-exp2(-d/_GolfAerial.w))); }
   half _GolfLeafCore;   // map-polish 11-24: 1 = photo leaf cards wrap the crowns, the blob is their shaded core
+  // 12-04: foliage right at the lens is cut away (dithered from y yards in to x), so a camera that ends up inside a shrub
+  // (Magma hole 21's tee island) sees out. Same global as GolfLeafCards.shader, set by GolfLeafCards.Build; y 0 = off.
+  float4 _GolfLeafNear;
+  void NearCut(float3 w,float4 pixel){ if(_GolfLeafNear.y>0){ float n=frac(52.9829189*frac(dot(pixel.xy,float2(.06711056,.00583715)))); clip((distance(w,_WorldSpaceCameraPos)-_GolfLeafNear.x)/(_GolfLeafNear.y-_GolfLeafNear.x)-n); } }
   struct A {float4 p:POSITION;float3 n:NORMAL;half4 c:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
   struct V {float4 p:SV_POSITION;float3 w:TEXCOORD0;half3 n:TEXCOORD1;half weight:TEXCOORD2;half3 color:COLOR;};
   // map-polish 11-24: analytic world-space value noise (no texture, so no mip averages it flat at distance)
@@ -55,6 +59,7 @@ float _FoliageDusk; float4 _FoliageDuskTint;
    half4 frag(V i,FRONT_FACE_TYPE front:FRONT_FACE_SEMANTIC):SV_Target {
     half3 n=normalize(i.n)*IS_FRONT_VFACE(front,1,-1);
     half3 albedo=_BaseColor.rgb*i.color;
+    if(albedo.g>max(albedo.r,albedo.b)) NearCut(i.w,i.p);   // leaves only (green dominant): a trunk at the lens stays solid
     if(_RealLeaf>.001h){
      // canopies only (green dominant): a world-mapped leaf scan breaks the flat facets into lit and shaded leaf clusters
      half leafy=saturate((albedo.g-max(albedo.r,albedo.b))*8.0h)*_RealLeaf;

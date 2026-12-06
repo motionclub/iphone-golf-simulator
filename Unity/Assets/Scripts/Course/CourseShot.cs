@@ -672,6 +672,31 @@ namespace GolfArcade.Course
             return struck;
         }
 
+        /// When a rolling ball is at rest (12-04, Adnan: "slopes that move balls extremely extremely slow so it looks like the
+        /// game froze but it still considers the ball moving"). The roll used to end only under 0.02 yd/s on a slope pulling
+        /// less than nine tenths of the grass's hold; on anything a little steeper (a tilted green, a bunker's face, a bank in
+        /// the rough) each step's pull put back the pace the grass had just taken off, so the ball crept a fifth of an inch a
+        /// second, half a yard in all, until the shot's 30 s ran out. Now:
+        /// - a ball the grass stops within one step stays stopped, unless the slope pulls harder than the grass holds by
+        ///   `RestartPull` (yards/s²): then it rolls off, and is past `SlowSpeed` in about a second;
+        /// - on ground that cannot carry it like that, a ball under `SlowSpeed` is held a little harder each moment it stays
+        ///   slow (`SlowGrip`, yards/s² more for every second), so a ball trickling down a slope that all but balances the
+        ///   grass (Slab's tilted green, hole 21, ran putts on at a quarter of a yard a second for ten seconds) dies in a
+        ///   second or two instead; a putt dying on a fair green is under that pace for a fifth of a second and is not changed;
+        /// - a ball that stays under `CreepSpeed` for `CreepSeconds` (caught in a crease between two banks) lies where it is,
+        ///   and so does one that has not left a circle of `StuckRadius` yards in `StuckSeconds` (pinned at the foot of a face
+        ///   it keeps being put back from: Witch's Lair, hole 14, held one there for 14 s);
+        /// - after `LongRollSeconds` on the ground the grass's hold grows by `LongRollGrip` of itself a second, so the longest
+        ///   run down a slope settles instead of being cut off at the cap.
+        /// A ball moving faster than `SlowSpeed` is not touched: putts break and run out as they did.
+        public const double RestSpeed = 0.02, RestartPull = 0.25, SlowSpeed = 0.3, SlowGrip = 0.25, CreepSpeed = 0.12, CreepSeconds = 1.0,
+            LongRollSeconds = 15, LongRollGrip = 0.5, StuckRadius = 0.05, StuckSeconds = 1.0;
+
+        /// Whether a ball moving at `speed` (yards/s) on ground pulling it downhill at `downhill` (yards/s²) against grass that
+        /// slows it at `decel` has come to rest: the grass stops it within this step (`dt`), and the slope cannot set it off again.
+        public static bool AtRest(double speed, double downhill, double decel, double dt) =>
+            speed <= Math.Max(RestSpeed, decel * dt) && downhill < decel + RestartPull;
+
         /// Under today's rules: wet turf holds the ball, a turbo green lets it run.
         public static double RollingDeceleration(CourseLie lie, PlayRules rules) => RollingDeceleration(lie) * (rules ?? PlayRules.Standard).DragOn(lie);
 
@@ -1075,7 +1100,7 @@ namespace GolfArcade.Course
             double? holed = null;
             bool wet = false, lippedEver = false, overCup = false;
             double lastBump = -1;
-            double elapsed = time;
+            double elapsed = time, slowFor = 0, creepFor = 0, stuckFor = 0, stuckX = x, stuckD = d;
             while (elapsed < 30)
             {
                 double speed = Math.Sqrt(vx * vx + vd * vd);
@@ -1099,8 +1124,24 @@ namespace GolfArcade.Course
                     path.Add((x, -DropDepth, d));
                     break;
                 }
-                // Stopped, unless the face it sits on is steep enough to start it rolling again.
-                if (speed < 0.02 && downhill < decel * 0.9 && edge <= 0) break;
+                // Stopped, unless the face it sits on is steep enough to start it rolling again (AtRest: 12-04, a ball on a
+                // slope used to creep a fifth of an inch a second until the 30 s cap, which looked like the game had frozen).
+                // (a roll that has gone on and on: the grass takes hold, so it settles on the slope instead of being cut off)
+                double rolled = elapsed - time;
+                if (rolled > LongRollSeconds) decel *= 1 + (rolled - LongRollSeconds) * LongRollGrip;
+                if (edge <= 0)
+                {
+                    // dying on ground that cannot carry it: the grass takes hold of a slow ball, a little more each moment
+                    slowFor = speed < SlowSpeed ? slowFor + dt : 0;
+                    if (downhill < decel + RestartPull) decel += SlowGrip * slowFor;
+                    if (AtRest(speed, downhill, decel, dt)) break;
+                    creepFor = speed < CreepSpeed ? creepFor + dt : 0;
+                    if (creepFor >= CreepSeconds) break;   // it has not got going in a second: it lies where it is
+                    // pinned at the foot of a face or against a rock, bouncing on the spot: it lies there too
+                    if ((x - stuckX) * (x - stuckX) + (d - stuckD) * (d - stuckD) > StuckRadius * StuckRadius) { stuckX = x; stuckD = d; stuckFor = 0; }
+                    else if ((stuckFor += dt) >= StuckSeconds) break;
+                }
+                else { slowFor = creepFor = stuckFor = 0; stuckX = x; stuckD = d; }
 
                 // At the cup: decided once, as the ball's centre crosses onto the hole (see
                 // CrossTheCup) — it drops, catches the far lip and spins out, or skims over.

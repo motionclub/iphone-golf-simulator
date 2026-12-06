@@ -113,7 +113,7 @@ struct ConnectTVSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text(request.title).font(MotionBrand.font(.extraBoldItalic, 34)).lineLimit(2).minimumScaleFactor(0.6)
                 Text("Your phone stays the controller.").font(MotionBrand.font(.medium, 17)).foregroundStyle(MotionBrand.n300)
-                MirrorDemo().scaleEffect(0.82).frame(maxWidth: .infinity).frame(height: 246)
+                ScreenMirroringDemo().scaleEffect(0.82).frame(maxWidth: .infinity).frame(height: 246)
                 VStack(alignment: .leading, spacing: 12) {
                     // (11-26, casual-player run: a phone with a Home button opens Control Center from the bottom)
                     step(1, Self.hasHomeButton ? "Swipe up from the bottom of the screen" : "Swipe down from the top-right corner")
@@ -181,7 +181,7 @@ struct ConnectTVSheet: View {
 
 /// A drawn iPhone doing the two taps, on a loop: a finger pulls Control Center down from the top-right corner, taps the Screen
 /// Mirroring tile, then picks the TV from the list.
-private struct MirrorDemo: View {
+struct ScreenMirroringDemo: View {
     static let loop = 5.0
     var body: some View {
         TimelineView(.animation) { tl in

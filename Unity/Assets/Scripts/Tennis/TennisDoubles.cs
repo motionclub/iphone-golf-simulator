@@ -211,5 +211,95 @@ namespace GolfArcade.Tennis
             }
             there = p; return -1;
         }
+
+        // ------------------------------------------------------------------ 12-04: either partner may hit
+        //
+        // Adnan: "both characters should go after the ball if possible and be able to swing at it, if its directed towards one character
+        // and the other goes for it the one in the back can't swing". Who the ball is going to (NetPlayerTakes) no longer decides who
+        // may hit it, only who is best placed. A swing counts for whichever partner's racket can reach the ball when it is swung, by
+        // the single player's own reach and timing rule; the first to the ball has it; one ball is hit once.
+
+        /// A ball this far behind a player (metres) is past them: their swing no longer reaches it (TennisRules.AssistedContact's line).
+        public const float PastPlayer = .5f;
+        /// Two partners who would both meet the ball within this of each other (game seconds) are a tie: the ball is the person's own
+        /// hero's, not their partner's.
+        public const float TieWindow = .1f;
+        /// A partner going for a ball stops short of where the other one is heading by this much (metres): they never run into each other.
+        public const float KeepApart = 1.8f;
+        /// A ball this high as the swing starts is swung at overhead (TennisRules.StrokeFor), which reaches higher.
+        public const float OverheadFrom = 1.75f;
+
+        /// Would a swing started now by a player at `player` meet this ball (the team's frame, the ball coming toward -z)? The single
+        /// player's own rule, TennisRules.AssistedContact (the same reach around the hitting point, the same height band, the ball not
+        /// yet past them), tried over the time a swing started now can strike: from TennisRules.ContactStart to the end of its timing
+        /// window. The player's feet go on toward `goal` at `speed` meanwhile (0: it stands). `bounces`: how often the ball has
+        /// bounced already (a second bounce ends it). `when`: game seconds until they meet.
+        public static bool SwingReaches(Vector3 ball, Vector3 velocity, float spin, float restitution, int bounces, Vector3 player,
+            Vector2 goal, float speed, out float when)
+        {
+            when = -1;
+            const float dt = 1f / 120;
+            float last = TennisRules.SweetTime + TennisRules.ContactTimingWindow;
+            bool overhead = ball.y > OverheadFrom;
+            Vector3 p = ball, v = velocity; float s = spin;
+            Vector2 feet = new Vector2(player.x, player.z);
+            for (float t = 0; t < last; t += dt)
+            {
+                Vector3 before = p;
+                TennisBall.Integrate(ref p, ref v, s, dt, 0);
+                if (p.y < TennisRules.BallRadius && v.y < 0)
+                {
+                    if (++bounces > 1) return false;
+                    p.y = TennisRules.BallRadius; TennisBall.Bounce(ref v, ref s, restitution);
+                }
+                feet = Vector2.MoveTowards(feet, goal, speed * dt);
+                if (t + dt < TennisRules.ContactStart) continue;
+                if (TennisRules.AssistedContact(before, p, new Vector3(feet.x, player.y, feet.y), TennisRules.SweetTime, overhead, out _))
+                { when = t + dt; return true; }
+            }
+            return false;
+        }
+
+        /// One swing, two partners it could be for: the one the ball is going to (the live one) and their partner. True when it is
+        /// the partner's: only they can reach the ball, or they meet it first. Neither in reach: it stays the live one's (a miss).
+        /// Both at the same moment (TieWindow): the person's own hero has it (`partnerIsOwnHero`), never their partner over them.
+        public static bool PartnerTakes(bool liveReaches, float liveWhen, bool partnerReaches, float partnerWhen, bool partnerIsOwnHero)
+        {
+            if (!partnerReaches) return false;
+            if (!liveReaches) return true;
+            if (Mathf.Abs(liveWhen - partnerWhen) <= TieWindow) return partnerIsOwnHero;
+            return partnerWhen < liveWhen;
+        }
+
+        /// The ball has got past the one it was going to (`liveZ`) and their partner (`partnerZ`) is still ahead of it: the ball is
+        /// the partner's to play now (the team's frame).
+        public static bool PassedTo(float ballZ, float liveZ, float partnerZ) =>
+            ballZ < liveZ - PastPlayer && ballZ >= partnerZ - PastPlayer;
+
+        /// Where the partner who is not live goes while the ball comes (the team's frame; `partner`: its x and z, `half`: its half):
+        /// beside the point where the ball passes its hitting line, when that is at a height it can play, on its own half or the
+        /// middle, near enough to get to at `runSpeed`, and clear (KeepApart) of where the live one is heading (`liveGoal`). False:
+        /// it keeps its place in the formation.
+        public static bool CoverSpot(Vector3 ball, Vector3 velocity, float spin, Vector2 partner, int half, Vector2 liveGoal, float runSpeed, out Vector2 spot)
+        {
+            spot = partner;
+            if (velocity.z > -.5f || ball.z < partner.y) return false;
+            float until = TimeToDepth(ball, velocity, spin, partner.y + .65f, out Vector3 there, out _);
+            if (until < 0 || there.y < TennisRules.ReachLow || there.y > TennisRules.ReachHigh) return false;
+            if (!OnHalf(half, there.x)) return false;
+            float run = TennisRules.Coverable(Mathf.Max(0, until - TennisRules.ReactionTime), runSpeed);
+            if (Mathf.Abs(there.x - partner.x) > TennisRules.ContactReach + run) return false;
+            // beside the ball on the side it is already on (as the live player stands), inside its own half
+            float side = there.x < partner.x ? -1 : 1;
+            float x = InHalf(half, there.x - side * .65f);
+            if (Vector2.Distance(new Vector2(x, partner.y), liveGoal) < KeepApart) return false;
+            spot = new Vector2(x, partner.y);
+            return true;
+        }
+
+        /// Two partners on two phones each struck the same ball before hearing of the other's shot: one stands, the same one on every
+        /// phone. The one that left the strings first; at the same instant, the lower seat's.
+        public static bool HitStands(double t, int seat, double otherT, int otherSeat) =>
+            t < otherT - 1e-4 || (t <= otherT + 1e-4 && seat < otherSeat);
     }
 }

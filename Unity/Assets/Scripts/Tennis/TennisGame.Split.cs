@@ -9,6 +9,153 @@ namespace GolfArcade.Tennis {
     public sealed partial class TennisGame {
         /// False falls back to one camera for both players.
         public static bool SplitScreen = true;
+        /// 12-05 (PLAN_SplitScreen_Tennis_1205.md, step 1): in a split, each half shows the whole court from high behind that player's
+        /// baseline (TennisSplitCamera), locked for the rally and the two halves exact mirrors, as the motion tennis games do. Before,
+        /// each half ran single player's chase camera (made for a whole 16:9 screen): ~45 % sky, a sideline and the partner cut off,
+        /// the halves moving on their own. The Chase / Elevated setting still applies to a full screen. Off: SPLIT_COURT=0.
+        public static bool SplitCourtCamera = System.Environment.GetEnvironmentVariable("SPLIT_COURT") != "0";
+        /// 12-05 (step 2): one HUD shared by both halves (TennisSplitHud: one score bug on the seam, banners across both halves, each
+        /// half's name tag and colour); each half's own HUD keeps only that player's serve meter, swing cue and shot grade. Before,
+        /// each half had a whole single-player HUD: two scoreboards, two of every banner. Off: SPLIT_HUD=0.
+        public static bool SplitSharedHud = System.Environment.GetEnvironmentVariable("SPLIT_HUD") != "0";
+        /// 12-05 (step 3): game, set and match go full screen on one camera on the winners, then the split comes back; an ace or
+        /// winner cuts in on the scorer's half only; every layout change happens behind shutters (SplitLayoutSwitch, 0.25 s).
+        /// Off: SPLIT_SET_PIECES=0 (the intro still goes full screen, with a straight cut as before).
+        public static bool SplitSetPieces = System.Environment.GetEnvironmentVariable("SPLIT_SET_PIECES") != "0";
+        /// 12-05 (step 3): a dark navy seam with a tab of each player's colour; before, a bright 5 px white line. Off: SPLIT_SEAM=0.
+        public static bool SplitNavySeam = System.Environment.GetEnvironmentVariable("SPLIT_SEAM") != "0";
+        readonly SplitLayoutSwitch splitLayout = new();
+        TennisSplitWipe splitWipe; bool splitBegun;
+        /// 12-05 (step 4): the navy bars above and below the halves on a display narrower than 4:3.
+        RectTransform[] splitBars;
+        /// A full-screen moment starts this long after the point is called, so the last ball is seen landing in the halves.
+        const float MomentDelay = .3f;
+        /// An ace / winner cut-in: from this long after the call, for at most this long (and never into the next serve).
+        const float CutInDelay = .2f, CutInLength = 1.15f;
+        int cutInSide = -1; string cutInCall, cutInWho; float cutInFrom = -1;
+        /// Tests: the layout on screen (true = the halves) and how closed the shutters are.
+        public bool SplitLayoutShown => splitLayout.Split;
+        public float SplitWipeCover => splitLayout.Cover;
+        public int SplitCutInSide => cutInSide >= 0 && CutInLive ? cutInSide : -1;
+
+        /// True while the match wants one camera on the whole TV: the intro, a replay, and (step 3) game, set and match.
+        bool SplitWantsFullScreen
+        {
+            get
+            {
+                if (IntroPlaying || (presentation && presentation.Playing) || ReplayPlaying) return true;
+                return SplitSetPieces && FullScreenMoment;
+            }
+        }
+        bool FullScreenMoment => (Flow == Phase.PointOver || Flow == Phase.MatchOver) && pointBeatElapsed >= MomentDelay
+            && (pointBeatName == "MatchEnd" || ((pointBeatName == "Game" || pointBeatName == "Set") && pointBeatElapsed < pointBeatDuration));
+        bool CutInLive => cutInSide >= 0 && Flow == Phase.PointOver && pointBeatElapsed >= cutInFrom && pointBeatElapsed < cutInFrom + CutInLength;
+
+        /// The layout this frame, through the shutters (and the shutters drawn).
+        bool StepSplitLayout()
+        {
+            bool want = !SplitWantsFullScreen;
+            if (!SplitSetPieces) { splitLayout.Reset(want); if (splitWipe) splitWipe.Show(0); return want; }
+            // (until the intro has started, or play has, the layout follows at once: a match does not open on a wipe into its intro)
+            splitBegun |= IntroPlaying || Flow == Phase.Rally || (Versus && versusStarted);   // (not any full screen: a loading flyover before the lobby's start is not the intro)
+            if (!splitBegun) { splitLayout.Reset(want); if (splitWipe) splitWipe.Show(0); return want; }
+            bool split = splitLayout.Step(want, Time.unscaledDeltaTime);
+            if (!splitWipe) splitWipe = TennisSplitWipe.Create(rightCamera ? rightCamera.targetDisplay : splitCamera ? splitCamera.targetDisplay : 0);
+            splitWipe.Show(splitLayout.Cover);
+            return split;
+        }
+
+        /// A point was called (AwardPoint): an ace or a winner cuts in on the scorer's half. Not when the point also wins a game, set
+        /// or the match (the whole screen goes to the winners then).
+        void SplitPointMoment(bool toPlayer, bool winner, string call)
+        {
+            cutInSide = -1;
+            if (!SplitSetPieces || !(VersusSplit) || pointBeatName != "Point") return;
+            bool ace = call != null && call.StartsWith("ACE");
+            // (our player beaten: the other player's winner, an ace when the serve never came back: VersusPointCalled's rule)
+            bool theirs = !toPlayer && call != null && (call.StartsWith("DOUBLE BOUNCE") || call.StartsWith("MISSED") || call.StartsWith("WHIFF"));
+            if (!(toPlayer && (winner || ace)) && !theirs) return;
+            cutInSide = toPlayer ? 0 : 1;
+            cutInCall = (toPlayer ? ace : RallyShots <= 1) ? "ACE!" : "WINNER!";
+            cutInWho = toPlayer ? (hud ? hud.ShownPlayerName : "") : (rightHud ? rightHud.ShownPlayerName : "");
+            cutInFrom = CutInDelay;
+        }
+
+        /// The camera for a set piece or a cut-in on half `side` (0 the TV phone's team at the near end, 1 the other), if one is on.
+        bool SplitMomentShot(int side, float aspect, out TennisSplitCamera.Placement shot)
+        {
+            shot = default;
+            if (!SplitSetPieces || !VersusSplit || !Player || !Opponent) return false;
+            bool full = !splitLayout.Split && FullScreenMoment && !IntroPlaying;
+            bool cut = splitLayout.Split && CutInLive && cutInSide == side;
+            if (!(full && side == 0) && !cut) return false;
+            // full screen: the point's winners; a cut-in: the scorer's team, in their own half
+            bool nearWon = full ? playerWonPoint : side == 0;
+            TennisActor a = nearWon ? Player : Opponent, b = Doubles ? (nearWon ? (nearTeam[0] == Player ? nearTeam[1] : nearTeam[0]) : (farTeam[0] == Opponent ? farTeam[1] : farTeam[0])) : null;
+            float push = full ? Mathf.Clamp01((pointBeatElapsed - MomentDelay) / 2f) : Mathf.Clamp01((pointBeatElapsed - cutInFrom) / CutInLength);
+            shot = TennisSplitShots.Winners(a.transform.position, b ? b.transform.position : (Vector3?)null, nearWon, aspect, cut, push);
+            return true;
+        }
+        TennisSplitHud splitHud;
+        /// The shared HUD on one TV (tests).
+        public TennisSplitHud SharedSplitHud => splitHud;
+        void BuildSplitHud(int display, string left, string right)
+        {
+            if (!SplitSharedHud || splitHud || !rightHud) return;
+            splitHud = TennisSplitHud.Create(display, left, right);
+            if (hud) hud.Shared = splitHud;
+            rightHud.Shared = splitHud;
+        }
+        /// Each frame: the shared HUD while both halves are on screen, each half's HUD keeping to its own items; the whole-screen
+        /// HUD while one camera fills the screen (the intro).
+        void SyncSplitHud(bool split)
+        {
+            if (!splitHud) return;
+            if (!split) splitHud.CutIn(-1, null, null);
+            if (hud) hud.SplitSide(split ? 0 : -1);
+            if (rightHud) rightHud.SplitSide(split ? 1 : -1);
+            splitHud.Visible = split;
+            if (!split) return;
+            splitHud.SetNames(hud ? hud.ShownPlayerName : "", rightHud ? rightHud.ShownPlayerName : "");
+            splitHud.Refresh(match, SecondServe);
+            bool cut = SplitSetPieces && CutInLive;
+            splitHud.CutIn(cut ? cutInSide : -1, cut ? cutInCall : null, cut ? cutInWho : null);
+        }
+        /// The left half (this phone's player) is drawn by the court camera this frame.
+        bool SplitCourtView => SplitCourtCamera && VersusSplit && rightCamera.enabled && !ReplayPlaying;
+        /// Each half's sideways drift towards its own player (TennisSplitCamera.DriftFor), eased so the court never jumps.
+        float splitDriftNear, splitDriftFar; bool splitDriftSet;
+        /// Where the half's own player stands across the court, in that half's frame. Doubles: the team member nearest its own
+        /// baseline (the one the near end of the picture must hold; the net player is further up, where the picture is wider).
+        float SplitTrackX(bool far)
+        {
+            TennisActor pick = null;
+            if (Doubles) foreach (var a in far ? farTeam : nearTeam)
+                if (a && (!pick || (far ? a.transform.position.z > pick.transform.position.z : a.transform.position.z < pick.transform.position.z))) pick = a;
+            if (!pick) pick = far ? FarCameraActor : CameraActor;
+            if (!pick) return 0;
+            return far ? -pick.transform.position.x : pick.transform.position.x;
+        }
+        /// Both halves' drift this frame (once, before either camera is placed).
+        void StepSplitDrift()
+        {
+            float near = TennisSplitCamera.DriftFor(SplitTrackX(false)), far = TennisSplitCamera.DriftFor(SplitTrackX(true));
+            float rate = splitDriftSet ? 1 - Mathf.Exp(-Time.deltaTime * 2.5f) : 1;
+            splitDriftNear = Mathf.Lerp(splitDriftNear, near, rate); splitDriftFar = Mathf.Lerp(splitDriftFar, far, rate); splitDriftSet = true;
+        }
+        /// 12-05 Wii camera (TennisWiiCamera): where each end's followed player is, eased, in that end's own frame. Doubles: the
+        /// team member further back (CameraActor / FarCameraActor), as Wii Sports follows its baseline player.
+        Vector2 wiiNear, wiiFar; bool wiiSet;
+        void StepWii(bool snap = false)
+        {
+            var near = CameraActor; var far = FarCameraActor;
+            Vector2 n = near ? TennisWiiCamera.OwnFrame(near.transform.position, false) : new Vector2(0, TennisWiiCamera.PlayerZ);
+            Vector2 f = far ? TennisWiiCamera.OwnFrame(far.transform.position, true) : new Vector2(0, TennisWiiCamera.PlayerZ);
+            bool now = snap || !wiiSet;
+            wiiNear = TennisWiiCamera.Ease(wiiNear, n, Time.deltaTime, now);
+            wiiFar = TennisWiiCamera.Ease(wiiFar, f, Time.deltaTime, now);
+            wiiSet = true;
+        }
         Camera splitCamera; GameObject splitMarks; Canvas splitCanvas; Text[] splitNames;
         float splitDisplayAspect = 16f / 9;
         Vector3 splitLook; bool splitFramed;
@@ -50,6 +197,8 @@ namespace GolfArcade.Tennis {
             divider.color = new Color(1, 1, 1, .85f); divider.raycastTarget = false;
             var line = divider.rectTransform; line.anchorMin = new Vector2(.5f, 0); line.anchorMax = new Vector2(.5f, 1); line.pivot = new Vector2(.5f, .5f);
             line.sizeDelta = new Vector2(5, 0); line.anchoredPosition = Vector2.zero;
+            if (SplitNavySeam) TennisSplitHud.StyleSeam(divider);
+            splitBars = TennisSplitHud.Letterbox(canvas.transform);
             var font = Resources.Load<Font>("Tennis/UI/Fonts/Rubik-Bold") ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             splitNames = new Text[2];
             for (int i = 0; i < 2; i++) {
@@ -71,6 +220,9 @@ namespace GolfArcade.Tennis {
             rightHud = rightCanvas.gameObject.AddComponent<TennisHud>(); rightHud.Build(rightCanvas);
             rightHud.PlayerName = nameRight?.ToUpperInvariant() ?? ""; rightHud.OpponentName = nameLeft?.ToUpperInvariant() ?? "";
             rightHud.MatchVisible = false;
+            BuildSplitHud(main.targetDisplay, nameLeft ?? "", nameRight ?? "");
+            // (the shared HUD's name tags replace the names at the bottom of each half)
+            if (splitHud) foreach (var t in splitNames) t.gameObject.SetActive(false);
         }
 
         /// The right half's HUD on a shared TV: hidden while one full-screen camera plays an intro, else the score from seat 1's side.
@@ -80,6 +232,7 @@ namespace GolfArcade.Tennis {
             rightHud.ConfineTo(.5f, 1);
             rightHud.MatchVisible = split;
             if (split) rightHud.RefreshAs(match.Mirrored(), SecondServe, 0, ScoreOnlyText, Flow == Phase.Rally ? RallyShots : 0);
+            SyncSplitHud(split);
         }
 
         // ---------------------------------------------------------------- VERSUS on one TV
@@ -117,7 +270,12 @@ namespace GolfArcade.Tennis {
             var line = new GameObject("Divider").AddComponent<Image>(); line.transform.SetParent(marks.transform, false);
             line.color = new Color(1, 1, 1, .85f); line.raycastTarget = false;
             var rt = line.rectTransform; rt.anchorMin = new Vector2(.5f, 0); rt.anchorMax = new Vector2(.5f, 1); rt.sizeDelta = new Vector2(5, 0); rt.anchoredPosition = Vector2.zero;
+            if (SplitNavySeam) TennisSplitHud.StyleSeam(line);
+            splitBars = TennisSplitHud.Letterbox(marks.transform);
             versusDivider.SetActive(false);
+            BuildSplitHud(main.targetDisplay, hud ? hud.ShownPlayerName : "", rightHud.ShownPlayerName);
+            // the court cameras' placement is solved once per shape of half: do it while the match loads, not in its first frame
+            if (SplitCourtCamera) TennisSplitCamera.Near(TennisSplitCamera.HalfAspect(Mathf.Max(.5f, rightCamera.targetDisplay == 0 && Screen.height > 0 ? (float)Screen.width / Screen.height : splitDisplayAspect)));
         }
 
         /// Before the camera is placed this frame: the halves (or the whole screen while the intro plays).
@@ -125,29 +283,44 @@ namespace GolfArcade.Tennis {
         {
             var main = GameplayCamera; if (!main || !rightCamera) return;
             if (rightCamera.targetDisplay == 0 && Screen.height > 0) splitDisplayAspect = Mathf.Max(.5f, (float)Screen.width / Screen.height);
-            bool split = !IntroPlaying;
+            bool split = SplitSetPieces ? StepSplitLayout() : !IntroPlaying;
             if (rightCamera.enabled != split) { rightCamera.enabled = split; versusDivider.SetActive(split); rightFramed = false; }
-            main.rect = split ? new Rect(0, 0, .5f, 1) : new Rect(0, 0, 1, 1);
-            main.aspect = split ? splitDisplayAspect * .5f : splitDisplayAspect;
+            // 12-05 step 4: the halves' rectangles and shape from TennisSplitCamera (side by side; bars on a display narrower than 4:3)
+            main.rect = split ? TennisSplitCamera.HalfRect(0, splitDisplayAspect) : new Rect(0, 0, 1, 1);
+            main.aspect = split ? TennisSplitCamera.HalfAspect(splitDisplayAspect) : splitDisplayAspect;
+            TennisSplitHud.SetLetterbox(splitBars, split ? TennisSplitCamera.BarFraction(splitDisplayAspect) : 0);
             hud.ConfineTo(0, split ? .5f : 1);
+            // (the other player's HUD only with their half: a full-screen moment showed it over the whole picture's right side)
+            if (!split && rightHud) { rightHud.MatchVisible = false; rightHud.SwingCue(false, 1); rightHud.ShowServeMeter(false); }
+            SyncSplitHud(split);
         }
 
         /// After: the other player's camera, single player's rule from their end of the court.
         void UpdateVersusSplit()
         {
             if (!rightCamera || !rightCamera.enabled) return;
-            float half = splitDisplayAspect * .5f;
-            rightCamera.rect = new Rect(.5f, 0, .5f, 1); rightCamera.aspect = half;
+            float half = TennisSplitCamera.HalfAspect(splitDisplayAspect);
+            rightCamera.rect = TennisSplitCamera.HalfRect(1, splitDisplayAspect); rightCamera.aspect = half;
+            rightHud.MatchVisible = true;
+            rightHud.RefreshAs(match.Mirrored(), SecondServe, 0, ScoreOnlyText, Flow == Phase.Rally ? RallyShots : 0);
+            // 12-05: the whole court from behind the other player's baseline, the left half's camera turned half way round
+            if (SplitMomentShot(1, half, out var cutIn)) { Place(rightCamera, cutIn); rightFramed = false; return; }
+            // 12-05: the other end's Wii camera (TennisWiiCamera; its player was followed this frame in UpdateCamera's StepWii)
+            if (TennisWiiCamera.On && !ReplayPlaying) { Place(rightCamera, TennisWiiCamera.For(1, wiiFar, half)); rightFramed = false; return; }
+            if (SplitCourtCamera && !ReplayPlaying) { Place(rightCamera, TennisSplitCamera.For(1, half, splitDriftFar)); rightFramed = false; return; }
             var framed = FarCameraActor;   // (doubles: behind the far team, as the left half is behind ours)
-            TennisShoulderCamera.Frame(Mirror(framed.transform.position), framed.LeftHanded, Mirror(BallPosition), false, half,
-                out Vector3 target, out Vector3 look, out float fov, ElevatedCamera);
+            Vector3 target, look; float fov;
+            // 12-04 doubles: the other team's court view, from their end (the left half's mirrored)
+            bool courtView = DoublesCourtCamera && Doubles && farTeam[0] && farTeam[1];
+            if (courtView) TennisDoublesCamera.Frame(Mirror(farTeam[0].transform.position), Mirror(farTeam[1].transform.position), Mirror(BallPosition), half, out target, out look, out fov);
+            else TennisShoulderCamera.Frame(Mirror(framed.transform.position), framed.LeftHanded, Mirror(BallPosition), false, half,
+                out target, out look, out fov, ElevatedCamera);
             target = Mirror(target); look = Mirror(look);
-            float rate = 1 - Mathf.Exp(-Time.deltaTime * 9);
+            float rate = 1 - Mathf.Exp(-Time.deltaTime * (courtView ? DoublesCameraRate : 9));
+            if (courtView) fov = doublesRightFov = rightFramed ? Mathf.Lerp(doublesRightFov, fov, rate) : fov;
             rightCamera.transform.position = rightFramed ? Vector3.Lerp(rightCamera.transform.position, target, rate) : target;
             rightLook = rightFramed ? Vector3.Lerp(rightLook, look, rate) : look;
             rightCamera.fieldOfView = fov; rightCamera.transform.LookAt(rightLook); rightFramed = true;
-            rightHud.MatchVisible = true;
-            rightHud.RefreshAs(match.Mirrored(), SecondServe, 0, ScoreOnlyText, Flow == Phase.Rally ? RallyShots : 0);
         }
 
         // 12-03 (Adnan: on one TV "the person joining can't see their serve meter or their hit timing meter"): the right half is the
@@ -191,8 +364,10 @@ namespace GolfArcade.Tennis {
             if (splitCamera) splitCamera.targetDisplay = display;
             // The marks canvas is inactive until the first split frame, so the loop that moves every canvas to the display does not find it.
             if (splitCanvas) splitCanvas.targetDisplay = display;
+            if (splitHud) splitHud.GetComponent<Canvas>().targetDisplay = display;
+            if (splitWipe) splitWipe.GetComponent<Canvas>().targetDisplay = display;
             // Finding the camera placements takes a few tens of milliseconds: do it now, while loading, not in the first frame of the match.
-            if (SplitScreen && networkView == NetworkConfiguration.ViewSplit) TennisSplitCamera.Near(splitDisplayAspect * .5f);
+            if (SplitScreen && networkView == NetworkConfiguration.ViewSplit) TennisSplitCamera.Near(TennisSplitCamera.HalfAspect(splitDisplayAspect));
         }
 
         // Each frame: the split layout, or one full-screen camera while an introduction is playing.
@@ -202,7 +377,8 @@ namespace GolfArcade.Tennis {
             // On the phone's own screen (the editor, a phone preview) the shape follows the window, which can still be turning after the
             // scene loads; on a TV it is the display's and was set once.
             if (splitCamera.targetDisplay == 0 && Screen.height > 0) splitDisplayAspect = Mathf.Max(.5f, (float)Screen.width / Screen.height);
-            if (presentation && presentation.Playing) {
+            bool whole = SplitSetPieces ? !StepSplitLayout() : presentation && presentation.Playing;
+            if (whole) {
                 if (splitCamera.enabled) splitCamera.enabled = false;
                 if (splitMarks.activeSelf) splitMarks.SetActive(false);
                 main.rect = new Rect(0, 0, 1, 1); main.aspect = splitDisplayAspect;
@@ -210,12 +386,16 @@ namespace GolfArcade.Tennis {
                 UpdateCamera(false);
                 return;
             }
-            float half = splitDisplayAspect * .5f;
+            float half = TennisSplitCamera.HalfAspect(splitDisplayAspect);
             if (!splitCamera.enabled) { splitCamera.enabled = true; splitMarks.SetActive(true); splitFramed = false; cameraFramed = false; }
-            main.rect = new Rect(0, 0, .5f, 1); main.aspect = half;
-            splitCamera.rect = new Rect(.5f, 0, .5f, 1); splitCamera.aspect = half;
+            main.rect = TennisSplitCamera.HalfRect(0, splitDisplayAspect); main.aspect = half;
+            splitCamera.rect = TennisSplitCamera.HalfRect(1, splitDisplayAspect); splitCamera.aspect = half;
+            TennisSplitHud.SetLetterbox(splitBars, TennisSplitCamera.BarFraction(splitDisplayAspect));
             ShowSplitHud(true);
-            if (ElevatedCamera) {
+            if (TennisWiiCamera.On && !ReplayPlaying) {   // 12-05: both halves on the Wii camera
+                StepWii();
+                Place(main, TennisWiiCamera.For(0, wiiNear, half)); Place(splitCamera, TennisWiiCamera.For(1, wiiFar, half));
+            } else if (ElevatedCamera || SplitCourtCamera) {
                 Place(main, TennisSplitCamera.For(0, half)); Place(splitCamera, TennisSplitCamera.For(1, half));
             } else {
                 UpdateCamera(false);

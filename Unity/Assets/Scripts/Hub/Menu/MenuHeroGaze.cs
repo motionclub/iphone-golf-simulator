@@ -35,6 +35,8 @@ namespace GolfArcade.Hub
             if (!head) head = look.Bone(HumanBodyBones.Head);
             if (!head) return;
             weight = Mathf.MoveTowards(weight, 1, Time.unscaledDeltaTime * 1.5f);
+            // ACTION LOOK 12-05: an action pose's eyes go where the shot goes (the serve's toss, the lane), not to the lens
+            if (Fix && Face != null && pose && pose.enabled && pose.ActionLook(look, out var shot)) { Face.Aim(shot, null, weight, Time.unscaledTime, GolfArcade.Hub.Menu.MenuSportPose.ActionLookMax, bias: false); return; }
             if (Fix && Face != null) { Face.Aim(cam.transform.position, cam.transform, weight, Time.unscaledTime, pose && pose.enabled && pose.variant == 'X' ? GolfArcade.Hub.Menu.MenuSportPose.ActionGazeMax : -1); return; }
             var toCam = cam.transform.position - head.position; var flat = toCam; flat.y = 0; if (flat.sqrMagnitude < 1e-6f) return; flat.Normalize();
             if (axis < 0)
@@ -116,10 +118,10 @@ namespace GolfArcade.Hub
         }
 
         /// Face to the lens: the neck takes `NeckShare` of the turn, the head the rest (clamped), the roll levelled; a slow drift of about a degree.
-        public void Aim(Vector3 lens, Transform camT, float weight, float time, float maxDeg = -1)
+        public void Aim(Vector3 lens, Transform camT, float weight, float time, float maxDeg = -1, bool bias = true)
         {
             if (!head) return; if (maxDeg < 0) maxDeg = MaxDeg;
-            if (PitchBias != 0) { var dl = lens - head.position; var ax = Vector3.Cross(Vector3.up, dl); if (ax.sqrMagnitude > 1e-8f) lens = head.position + Quaternion.AngleAxis(PitchBias, ax.normalized) * dl; }
+            if (bias && PitchBias != 0) { var dl = lens - head.position; var ax = Vector3.Cross(Vector3.up, dl); if (ax.sqrMagnitude > 1e-8f) lens = head.position + Quaternion.AngleAxis(PitchBias, ax.normalized) * dl; }
             if (camT && Drift > 0) lens += camT.right * (Mathf.Sin(time * .37f) * .06f * Drift) + camT.up * (Mathf.Sin(time * .29f + 1.1f) * .035f * Drift);
             void Turn(Transform bone, float share)
             {

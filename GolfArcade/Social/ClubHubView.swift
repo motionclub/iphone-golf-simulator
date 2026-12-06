@@ -5,7 +5,8 @@ import SwiftUI
 struct ClubHubView: View {
     @Bindable var hub = ClubHub.shared
     var dismiss: () -> Void = {}
-    @State private var code = ""
+    @State private var askWho = false
+    @State private var newPlayerText: String?
     @State private var confirmJoin: HubInvite?
     @State private var confirmRemove: MultiplayerParticipant?
     private var calls: CallWatcher { .shared }
@@ -53,7 +54,21 @@ struct ClubHubView: View {
             Button("Leave and join") { if let i = confirmJoin { hub.accept(i) }; confirmJoin = nil }
             Button("Stay", role: .cancel) { confirmJoin = nil }
         }
+        .confirmationDialog("Who are you inviting?", isPresented: $askWho, titleVisibility: .visible) {
+            Button("A current player") { hub.inviteFriends() }
+            Button("A new player (needs the game)") { newPlayerText = Self.newPlayerMessage(from: hub.source.localName.isEmpty ? hub.playerName() : hub.source.localName) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .sheet(isPresented: Binding(get: { newPlayerText != nil }, set: { if !$0 { newPlayerText = nil } })) {
+            NewPlayerInviteSheet(text: Binding(get: { newPlayerText ?? "" }, set: { newPlayerText = $0 }))
+        }
         .accessibilityIdentifier("club-hub")
+    }
+
+    /// Auto-filled text for someone who does not have the game yet: who is asking and the App Store link.
+    static func newPlayerMessage(from name: String) -> String {
+        let who = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(who.isEmpty ? "Your friend" : who) wants to play MotionSports with you! Download the game here: \(DailyShareText.appLink)"
     }
 
     // MARK: sections
@@ -62,7 +77,7 @@ struct ClubHubView: View {
     /// number, through Messages) and Game Center's friend request sheet.
     private var quickActions: some View {
         HStack(spacing: 12) {
-            Button { hub.inviteFriends() } label: { quickButton("Invite friends", "paperplane.fill", filled: true) }
+            Button { askWho = true } label: { quickButton("Invite friends", "paperplane.fill", filled: true) }
                 .accessibilityIdentifier("club-invite-friends")
             Button { hub.addFriend() } label: { quickButton("Add friend", "person.badge.plus", filled: false) }
                 .accessibilityIdentifier("club-add-friend")
@@ -283,15 +298,6 @@ struct ClubHubView: View {
     /// Game Center friend request.
     private var inviteNewSection: some View {
         section("More ways to play") {
-            if hub.cloud.on || hub.link == .online {
-                HStack(spacing: 10) {
-                    TextField("Got a code? Type it here", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                        .font(IslandUI.font(16, bold: true)).padding(12).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                        .submitLabel(.join).onSubmit { hub.resolve(code) }
-                        .accessibilityIdentifier("club-code-field")
-                    Button { hub.resolve(code) } label: { smallButton("Join", filled: true) }.disabled(code.isEmpty).accessibilityIdentifier("club-code-find")
-                }
-            }
             Button { startSharePlay() } label: {
                 rowButton("shareplay", calls.active ? "Invite everyone on your call" : "Invite your FaceTime call",
                           calls.active ? "They tap Join on their phone" : "Start a FaceTime call first, then tap here")
@@ -511,5 +517,31 @@ private struct NoticePill: View {
             .padding(.horizontal, 16).padding(.vertical, 10).background(IslandUI.lime, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .task(id: hub.notice) { try? await Task.sleep(for: .seconds(4)); hub.clearNotice() }
             .accessibilityIdentifier("club-notice")
+    }
+}
+
+
+/// The message for a new player, already written. They can edit it, then send it with any app.
+private struct NewPlayerInviteSheet: View {
+    @Binding var text: String
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Send this to your friend").font(IslandUI.font(20, bold: true))
+                TextEditor(text: $text).scrollContentBackground(.hidden).padding(10).frame(minHeight: 130, maxHeight: 180)
+                    .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityIdentifier("club-new-player-text")
+                ShareLink(item: text) {
+                    Label("Send download link", systemImage: "paperplane.fill").font(IslandUI.font(17, bold: true)).foregroundStyle(IslandUI.navy)
+                        .frame(maxWidth: .infinity, minHeight: 54).background(IslandUI.lime, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }.accessibilityIdentifier("club-new-player-send")
+                Spacer()
+            }
+            .padding(20).background(IslandBrandBackground().ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .preferredColorScheme(.dark).foregroundStyle(.white).presentationDetents([.medium])
     }
 }

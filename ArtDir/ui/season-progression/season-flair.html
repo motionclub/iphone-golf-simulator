@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MotionSports — Season 0 Clubhouse Edition (Complete Redesign)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @font-face { font-family:'Kanit'; font-weight:500; font-style:normal; src:url('../../../Unity/Assets/Resources/Fonts/Kanit/Kanit-Medium.ttf') format('truetype'); }
+  @font-face { font-family:'Kanit'; font-weight:500; font-style:italic; src:url('../../../Unity/Assets/Resources/Fonts/Kanit/Kanit-MediumItalic.ttf') format('truetype'); }
+  @font-face { font-family:'Kanit'; font-weight:600; font-style:normal; src:url('../../../Unity/Assets/Resources/Fonts/Kanit/Kanit-SemiBold.ttf') format('truetype'); }
+  @font-face { font-family:'Kanit'; font-weight:700; font-style:italic; src:url('../../../Unity/Assets/Resources/Fonts/Kanit/Kanit-BoldItalic.ttf') format('truetype'); }
+  @font-face { font-family:'Kanit'; font-weight:800; font-style:normal; src:url('../../../Unity/Assets/Resources/Fonts/Kanit/Kanit-ExtraBold.ttf') format('truetype'); }
+  @font-face { font-family:'Kanit'; font-weight:800; font-style:italic; src:url('../../../Unity/Assets/Resources/Fonts/Kanit/Kanit-ExtraBoldItalic.ttf') format('truetype'); }
+  @font-face { font-family:'Inter'; font-weight:400; src:url('../../../Unity/Assets/Resources/Fonts/Inter/Inter-Regular.ttf') format('truetype'); }
+  @font-face { font-family:'Inter'; font-weight:500; src:url('../../../Unity/Assets/Resources/Fonts/Inter/Inter-Medium.ttf') format('truetype'); }
+  @font-face { font-family:'Inter'; font-weight:600; src:url('../../../Unity/Assets/Resources/Fonts/Inter/Inter-SemiBold.ttf') format('truetype'); }
+  @font-face { font-family:'Inter'; font-weight:700; src:url('../../../Unity/Assets/Resources/Fonts/Inter/Inter-Bold.ttf') format('truetype'); }
+
+  :root {
+    --linen:#F4EFE4;
+    --linen-deep:#EAE2D1;
+    --paper:#FFFDF8;
+    --paper-tint:#FBF7EE;
+    --ink:#0A1C3F;
+    --ink-soft:#4B5B78;
+    --ink-muted:#7E8BA3;
+    --rule:#DDD3BF;
+    --rule-strong:#C8BBA0;
+    --navy:#081B48;
+    --navy-mid:#112C6B;
+    --gold:#F2B705;
+    --gold-bright:#FFD24C;
+    --gold-deep:#A67400;
+    --emerald:#0E825E;
+    --emerald-soft:#E4F6EF;
+    --clay:#D94E34;
+    --clay-soft:#FCECE8;
+    --cobalt:#185ADB;
+    --plum:#6D38C4;
+  }
+
+  * { box-sizing:border-box; }
+  html, body { margin:0; padding:0; background:var(--linen); color:var(--ink); }
+  body {
+    font-family:'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    -webkit-font-smoothing:antialiased;
+    font-feature-settings:"tnum" 1;
+    background-image:
+      radial-gradient(900px 420px at 88% 0%, rgba(242,183,5,.14), transparent 60%),
+      radial-gradient(800px 460px at 8% 12%, rgba(24,90,219,.07), transparent 60%);
+  }
+
+  .wrap { max-width:1360px; margin:0 auto; padding:44px 40px 100px; }
+
+  /* Editorial Masthead */
+  .masthead {
+    display:grid; grid-template-columns:1fr auto; gap:24px; align-items:end;
+    padding-bottom:26px; border-bottom:2px solid var(--ink); margin-bottom:52px;
+  }
+  .mast-kicker {
+    display:inline-flex; align-items:center; gap:10px;
+    font-size:11px; font-weight:700; letter-spacing:.16em; text-transform:uppercase;
+    color:var(--emerald); margin-bottom:10px;
+  }
+  .mast-kicker i { width:24px; height:2px; background:var(--gold); display:inline-block; }
+  .masthead h1 {
+    font-family:'Kanit', sans-serif; font-weight:800; font-style:italic;
+    font-size:52px; line-height:.96; margin:0; letter-spacing:-.5px; color:var(--ink);
+  }
+  .masthead h1 span { color:var(--cobalt); }
+  .masthead p { margin:10px 0 0; font-size:14.5px; color:var(--ink-soft); max-width:680px; line-height:1.5; }
+  .mast-stamp {
+    background:var(--navy); color:var(--paper); padding:16px 20px; border-radius:14px;
+    text-align:right; box-shadow:0 12px 28px rgba(8,27,72,.16);
+  }
+  .mast-stamp .wm { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:22px; line-height:1; }
+  .mast-stamp .wm b { color:var(--gold); }
+  .mast-stamp .meta { font-size:11.5px; color:#B7C5E3; margin-top:6px; font-weight:600; letter-spacing:.04em; }
+
+  /* Section Editorial Header */
+  section { margin-bottom:68px; }
+  .sec-bar {
+    display:flex; align-items:baseline; justify-content:space-between; gap:20px;
+    padding-bottom:12px; border-bottom:1.5px solid var(--rule-strong); margin-bottom:22px;
+  }
+  .sec-l { display:flex; align-items:baseline; gap:14px; }
+  .sec-idx {
+    font-family:'Kanit', sans-serif; font-weight:800; font-style:italic;
+    font-size:15px; color:var(--gold-deep); letter-spacing:.08em;
+  }
+  .sec-bar h2 {
+    font-family:'Kanit', sans-serif; font-weight:800; font-style:italic;
+    font-size:30px; margin:0; color:var(--ink); letter-spacing:-.2px;
+  }
+  .sec-bar p { margin:0; font-size:13px; color:var(--ink-soft); font-weight:500; }
+
+  /* =========================================================
+     BOARD 1 · ENAMEL PINS & CHAMPIONSHIP MEDALS (Velvet Case + Daylight Ruler)
+     ========================================================= */
+  .pin-board { display:grid; grid-template-columns:1.55fr 1fr; gap:20px; }
+  .velvet-case {
+    background:linear-gradient(155deg, #0D2254 0%, #071538 100%);
+    border-radius:22px; padding:26px; color:#fff;
+    box-shadow:0 22px 46px rgba(8,27,72,.22), inset 0 1px 0 rgba(255,255,255,.12);
+    border:1px solid rgba(255,255,255,.08);
+  }
+  .case-head {
+    display:flex; justify-content:space-between; align-items:center;
+    padding-bottom:14px; margin-bottom:18px; border-bottom:1px solid rgba(255,255,255,.12);
+  }
+  .case-head b { font-size:11.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--gold-bright); }
+  .case-head span { font-size:12px; color:#A8B9DC; }
+  .pin-grid { display:grid; grid-template-columns:repeat(5, 1fr); gap:14px; }
+  .pin-slot {
+    background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08);
+    border-radius:16px; padding:14px 8px 12px; text-align:center;
+  }
+  .pin-slot .svgbox { width:92px; height:92px; margin:0 auto 8px; filter:drop-shadow(0 8px 12px rgba(0,6,22,.45)); }
+  .pin-slot strong { display:block; font-size:12.5px; font-weight:700; color:#fff; }
+  .pin-slot span { display:block; font-size:11px; color:#9FB1D4; margin-top:2px; }
+
+  .champ-showcase {
+    background:var(--paper); border:1.5px solid var(--rule-strong); border-radius:22px;
+    padding:24px; display:flex; flex-direction:column; justify-content:space-between;
+    box-shadow:0 16px 36px rgba(10,28,63,.07);
+  }
+  .champ-hero {
+    display:flex; align-items:center; gap:18px;
+    padding:16px; border-radius:16px;
+    background:linear-gradient(135deg, #091D4D 0%, #163880 100%);
+    color:#fff;
+  }
+  .champ-hero .bigpin { width:116px; height:116px; flex-shrink:0; filter:drop-shadow(0 12px 18px rgba(0,6,22,.45)); }
+  .champ-hero .ch-k { font-size:10.5px; font-weight:800; letter-spacing:.14em; text-transform:uppercase; color:var(--gold-bright); }
+  .champ-hero h3 { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:26px; margin:2px 0 4px; line-height:1; }
+  .champ-hero p { margin:0; font-size:12px; color:#C4D2EE; line-height:1.45; }
+
+  .lod-ruler { margin-top:18px; }
+  .lod-ruler h4 { font-size:11px; font-weight:800; letter-spacing:.13em; text-transform:uppercase; color:var(--ink-soft); margin:0 0 12px; }
+  .lod-strip {
+    display:flex; align-items:flex-end; justify-content:space-between; gap:10px;
+    background:var(--linen); border:1px solid var(--rule); border-radius:14px; padding:16px 18px;
+  }
+  .lod-pt { text-align:center; }
+  .lod-pt .b { margin:0 auto 7px; display:grid; place-items:center; }
+  .lod-pt b { display:block; font-size:11.5px; color:var(--ink); }
+  .lod-pt small { display:block; font-size:10px; color:var(--ink-muted); }
+  .lod-caption { font-size:12px; color:var(--ink-soft); line-height:1.5; margin-top:12px; }
+
+  /* =========================================================
+     BOARD 2 · CALLING CARDS & MATCHDAY TICKETS (Editorial Spread)
+     ========================================================= */
+  .cc-hero {
+    display:grid; grid-template-columns:1.15fr 1fr; gap:18px; margin-bottom:22px;
+  }
+  .ticket {
+    display:grid; grid-template-columns:196px 1fr;
+    border-radius:16px; overflow:hidden; height:120px;
+    background:var(--paper); border:1.5px solid var(--rule-strong);
+    box-shadow:0 10px 24px rgba(10,28,63,.08);
+    position:relative;
+  }
+  .ticket.dark-stub { background:var(--navy); border-color:rgba(242,183,5,.55); color:#fff; }
+  .ticket .stub {
+    padding:14px 16px; display:flex; flex-direction:column; justify-content:space-between;
+    position:relative; border-right:1.5px dashed var(--rule-strong);
+  }
+  .ticket.dark-stub .stub { border-right-color:rgba(242,183,5,.38); }
+  .ticket .stub::before, .ticket .stub::after {
+    content:''; position:absolute; right:-7px; width:12px; height:12px; border-radius:99px;
+    background:var(--linen); border:1.5px solid var(--rule-strong); z-index:2;
+  }
+  .ticket .stub::before { top:-7px; }
+  .ticket .stub::after { bottom:-7px; }
+  .ticket.dark-stub .stub::before, .ticket.dark-stub .stub::after { border-color:rgba(242,183,5,.55); }
+  .ticket .serial { font-size:10px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--emerald); }
+  .ticket.dark-stub .serial { color:var(--gold-bright); }
+  .ticket .tname { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:20px; line-height:1.05; }
+  .ticket .treq { font-size:11px; font-weight:700; color:var(--ink-soft); }
+  .ticket.dark-stub .treq { color:#C5D2EE; }
+  .ticket .art { position:relative; overflow:hidden; background:#07173D; }
+  .ticket .art img { width:100%; height:100%; object-fit:cover; display:block; }
+  .ticket .art::after {
+    content:''; position:absolute; inset:0;
+    background:linear-gradient(90deg, rgba(10,28,63,.28) 0%, transparent 28%);
+  }
+  .ticket.featured { height:164px; grid-template-columns:236px 1fr; }
+  .ticket.featured .tname { font-size:27px; }
+
+  .ticket-grid { display:grid; grid-template-columns:repeat(2, 1fr); gap:14px; }
+  .sub-kicker {
+    font-size:11px; font-weight:800; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--ink-soft); margin:24px 0 12px; display:flex; align-items:center; gap:12px;
+  }
+  .sub-kicker::after { content:''; flex:1; height:1px; background:var(--rule-strong); }
+
+  /* =========================================================
+     BOARD 3 · CLUB MEMBERSHIP PASS & LIVE PLAZA NAMEPLATES
+     ========================================================= */
+  .pass-spread { display:grid; grid-template-columns:1.1fr 1.1fr .95fr; gap:18px; align-items:stretch; }
+  .club-pass {
+    background:var(--paper); border:1.5px solid var(--rule-strong); border-radius:20px;
+    overflow:hidden; display:flex; flex-direction:column;
+    box-shadow:0 18px 40px rgba(10,28,63,.10);
+  }
+  .club-pass.gold-pass { border-color:var(--gold); box-shadow:0 20px 44px rgba(166,116,0,.18); }
+  .pass-art { position:relative; height:146px; background:#07173D; overflow:hidden; }
+  .pass-art img { width:100%; height:100%; object-fit:cover; display:block; }
+  .pass-art .sc { position:absolute; inset:0; background:linear-gradient(90deg, rgba(7,21,56,.90) 0%, rgba(7,21,56,.44) 52%, rgba(7,21,56,.08) 100%); }
+  .pass-art .overlay {
+    position:absolute; inset:0; padding:16px 18px;
+    display:flex; align-items:center; gap:14px;
+  }
+  .pass-art .pin { width:78px; height:78px; flex-shrink:0; filter:drop-shadow(0 8px 14px rgba(0,6,22,.5)); }
+  .pass-art .id-txt { min-width:0; color:#fff; }
+  .pass-art .id-txt .k { font-size:10px; font-weight:800; letter-spacing:.13em; text-transform:uppercase; color:var(--gold-bright); }
+  .pass-art .id-txt .n { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:30px; line-height:1; }
+  .pass-art .id-txt .t { font-size:11.5px; font-weight:700; color:#DDE6F8; margin-top:4px; }
+  .pass-stamps { position:absolute; right:12px; top:12px; display:flex; gap:6px; }
+  .pstamp {
+    display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:800;
+    background:rgba(7,21,56,.86); color:#fff; border:1px solid rgba(255,255,255,.18);
+    padding:4px 9px; border-radius:7px; backdrop-filter:blur(6px);
+  }
+  .pstamp.gold { color:var(--gold-bright); border-color:rgba(242,183,5,.55); }
+  .pstamp svg { width:13px; height:13px; }
+
+  .pass-body { padding:16px 18px; flex:1; display:flex; flex-direction:column; gap:12px; }
+  .seg-gauge-head { display:flex; justify-content:space-between; font-size:11.5px; font-weight:700; color:var(--ink); }
+  .seg-gauge-head span:last-child { color:var(--ink-soft); }
+  .seg-gauge { display:grid; grid-template-columns:repeat(10, 1fr); gap:4px; margin-top:6px; }
+  .seg-gauge i { height:8px; border-radius:3px; background:var(--linen-deep); display:block; }
+  .seg-gauge i.on { background:var(--emerald); }
+  .seg-gauge i.gold { background:var(--gold); }
+
+  .pass-ledger {
+    display:grid; grid-template-columns:repeat(3, 1fr); gap:8px;
+    padding-top:10px; border-top:1px dashed var(--rule-strong);
+  }
+  .pl-cell span { display:block; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--ink-muted); }
+  .pl-cell strong { font-family:'Kanit', sans-serif; font-weight:800; font-size:18px; color:var(--ink); }
+
+  .plaza-card {
+    background:var(--paper); border:1.5px solid var(--rule-strong); border-radius:20px;
+    overflow:hidden; display:flex; flex-direction:column;
+    box-shadow:0 18px 40px rgba(10,28,63,.09);
+  }
+  .plaza-photo { position:relative; flex:1; min-height:190px; overflow:hidden; }
+  .plaza-photo img { width:100%; height:100%; object-fit:cover; object-position:center 35%; display:block; }
+  .plaza-tag {
+    position:absolute; display:inline-flex; align-items:center; gap:7px;
+    background:var(--paper); color:var(--ink); border:1.5px solid var(--ink);
+    border-radius:10px; padding:3px 10px 3px 4px;
+    font-weight:800; font-size:12.5px; box-shadow:0 8px 18px rgba(8,27,72,.35);
+    white-space:nowrap;
+  }
+  .plaza-tag.champ { background:var(--navy); color:#fff; border-color:var(--gold); }
+  .plaza-tag .tp { width:26px; height:26px; }
+  .plaza-tag .tm { display:inline-flex; align-items:center; gap:3px; font-size:11px; padding-left:5px; border-left:1px solid rgba(10,28,63,.16); }
+  .plaza-tag.champ .tm { border-left-color:rgba(255,255,255,.22); color:var(--gold-bright); }
+  .plaza-tag svg { width:12px; height:12px; }
+  .plaza-foot { padding:12px 16px; border-top:1px solid var(--rule); font-size:12px; color:var(--ink-soft); }
+  .plaza-foot strong { color:var(--ink); display:block; font-size:12.5px; margin-bottom:2px; }
+
+  /* =========================================================
+     BOARD 4 · 16:9 BROADCAST MATCHUP POSTER (ESPN / GRAND SLAM)
+     ========================================================= */
+  .vs-poster {
+    position:relative; aspect-ratio:16/9; border-radius:22px; overflow:hidden;
+    box-shadow:0 28px 60px rgba(8,27,72,.24); border:2px solid var(--ink);
+    background:var(--navy);
+  }
+  .vs-half { position:absolute; top:0; bottom:0; width:54%; overflow:hidden; }
+  .vs-half.left { left:0; clip-path:polygon(0 0, 100% 0, 86% 100%, 0 100%); }
+  .vs-half.right { right:0; clip-path:polygon(14% 0, 100% 0, 100% 100%, 0 100%); }
+  .vs-half img { width:100%; height:100%; object-fit:cover; display:block; }
+  .vs-half.left::after { content:''; position:absolute; inset:0; background:linear-gradient(125deg, rgba(7,28,44,.86) 0%, rgba(7,28,44,.32) 60%, rgba(7,28,44,.65) 100%); }
+  .vs-half.right::after { content:''; position:absolute; inset:0; background:linear-gradient(235deg, rgba(16,22,52,.84) 0%, rgba(16,22,52,.30) 60%, rgba(16,22,52,.72) 100%); }
+
+  .vs-top-strip {
+    position:absolute; top:0; left:0; right:0; z-index:4;
+    display:flex; justify-content:space-between; align-items:center;
+    padding:18px 28px;
+  }
+  .vs-pill {
+    background:var(--paper); color:var(--ink); padding:6px 14px; border-radius:8px;
+    font-size:11.5px; font-weight:800; letter-spacing:.12em; text-transform:uppercase;
+    box-shadow:0 8px 20px rgba(0,8,28,.28);
+  }
+  .vs-fighter {
+    position:absolute; top:50%; transform:translateY(-50%); z-index:3; width:28%; color:#fff;
+  }
+  .vs-fighter.left { left:4%; }
+  .vs-fighter.right { right:4%; text-align:right; }
+  .vs-fighter .fpin { width:106px; height:106px; filter:drop-shadow(0 12px 20px rgba(0,6,22,.55)); }
+  .vs-fighter.right .fpin { margin-left:auto; }
+  .vs-fighter .fname { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:48px; line-height:.95; margin:10px 0 4px; text-shadow:0 4px 18px rgba(0,8,28,.55); }
+  .vs-fighter .ftitle {
+    display:inline-block; background:var(--gold); color:var(--ink);
+    font-size:11.5px; font-weight:800; letter-spacing:.08em; text-transform:uppercase;
+    padding:4px 10px; border-radius:6px;
+  }
+  .vs-fighter .fmeta { margin-top:10px; font-size:13px; font-weight:600; color:#E3ECFA; }
+
+  .tape-card {
+    position:absolute; left:50%; top:52%; transform:translate(-50%,-50%); z-index:5;
+    width:390px; background:var(--paper); color:var(--ink);
+    border-radius:18px; border:2px solid var(--ink);
+    box-shadow:0 26px 56px rgba(0,8,28,.52); overflow:hidden;
+  }
+  .tape-head {
+    background:var(--navy); color:#fff; padding:12px 18px;
+    display:flex; justify-content:space-between; align-items:center;
+  }
+  .tape-head b { font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--gold-bright); }
+  .tape-head .rseal { background:var(--gold); color:var(--ink); font-size:10px; font-weight:800; letter-spacing:.1em; padding:3px 8px; border-radius:5px; }
+  .tape-score {
+    text-align:center; padding:16px 18px 12px; border-bottom:1.5px dashed var(--rule-strong);
+  }
+  .tape-score .big { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:52px; line-height:.95; color:var(--ink); }
+  .tape-score .big em { color:var(--clay); font-style:italic; }
+  .tape-score .sub { font-size:12px; font-weight:700; color:var(--ink-soft); margin-top:4px; letter-spacing:.05em; text-transform:uppercase; }
+  .tape-splits { padding:12px 18px; display:flex; flex-direction:column; gap:8px; }
+  .sp-row { display:grid; grid-template-columns:72px 1fr 48px; align-items:center; gap:10px; font-size:12px; font-weight:700; }
+  .sp-bar { height:8px; border-radius:99px; background:var(--clay-soft); overflow:hidden; display:flex; }
+  .sp-bar .a { background:var(--emerald); height:100%; }
+  .sp-bar .b { background:var(--clay); height:100%; }
+  .tape-foot {
+    background:var(--linen); padding:10px 18px; display:flex; justify-content:space-between; align-items:center;
+    border-top:1px solid var(--rule); font-size:11px; font-weight:700; color:var(--ink-soft);
+  }
+  .pips { display:inline-flex; gap:4px; }
+  .pip { width:22px; height:22px; border-radius:6px; font-size:11px; font-weight:800; display:inline-grid; place-items:center; }
+  .pip.W { background:var(--emerald); color:#fff; }
+  .pip.L { background:var(--clay); color:#fff; }
+
+  /* =========================================================
+     BOARD 5 · 16:9 TV LEADERBOARDS (Floating Sunlit Tournament Slip)
+     ========================================================= */
+  .tv-stage {
+    position:relative; aspect-ratio:16/9; border-radius:22px; overflow:hidden;
+    border:2px solid var(--ink); box-shadow:0 28px 60px rgba(8,27,72,.22);
+    background:var(--navy);
+  }
+  .tv-stage img.bg { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .tv-stage .wash {
+    position:absolute; inset:0;
+    background:
+      linear-gradient(90deg, rgba(8,27,72,.86) 0%, rgba(8,27,72,.45) 30%, rgba(8,27,72,.08) 54%, rgba(8,27,72,.35) 100%),
+      linear-gradient(180deg, rgba(8,27,72,.64) 0%, transparent 18%);
+  }
+  .tv-grid {
+    position:relative; z-index:2; height:100%; padding:2.2% 3% 2.6%;
+    display:flex; flex-direction:column;
+  }
+  .tv-chrome { display:flex; justify-content:space-between; align-items:center; margin-bottom:2%; }
+  .tv-chrome .left { display:flex; align-items:center; gap:30px; }
+  .tv-chrome .wm { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:24px; color:#fff; }
+  .tv-chrome .wm b { color:var(--gold); }
+  .tv-chrome .nav { display:flex; gap:20px; font-family:'Kanit', sans-serif; font-weight:700; font-style:italic; font-size:14px; color:rgba(255,255,255,.65); }
+  .tv-chrome .nav span.on { color:#fff; border-bottom:3px solid var(--gold); padding-bottom:2px; }
+  .tv-chrome .user {
+    display:flex; align-items:center; gap:9px;
+    background:var(--paper); color:var(--ink); padding:4px 12px 4px 6px; border-radius:10px;
+    font-size:12.5px; font-weight:800; box-shadow:0 6px 16px rgba(0,8,28,.28);
+  }
+  .tv-chrome .user .upin { width:24px; height:24px; }
+
+  .tv-main { flex:1; display:grid; grid-template-columns:24% 1fr 52%; gap:2%; min-height:0; }
+  .tv-nav-rail { display:flex; flex-direction:column; color:#fff; }
+  .tv-nav-rail h3 { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:36px; line-height:1; margin:0 0 14px; }
+  .rail-item {
+    padding:8px 13px; border-radius:9px; font-size:14px; font-weight:700;
+    color:rgba(255,255,255,.84); display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:3px;
+  }
+  .rail-item.on { background:var(--paper); color:var(--ink); box-shadow:inset 4px 0 0 var(--gold), 0 8px 18px rgba(0,8,28,.28); }
+  .rail-item small { font-size:10.5px; opacity:.7; }
+  .world-gauge {
+    margin-top:auto; background:rgba(8,27,72,.82); border:1px solid rgba(255,255,255,.16);
+    border-radius:12px; padding:11px 13px; backdrop-filter:blur(8px);
+  }
+  .world-gauge .k { font-size:10px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--gold-bright); }
+  .world-gauge .v { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:22px; line-height:1.1; margin:2px 0; }
+  .world-gauge .s { font-size:11px; color:#C4D2EE; }
+
+  /* Floating Sunlit Ivory Tournament Slip */
+  .slip {
+    background:var(--paper); color:var(--ink); border-radius:18px;
+    border:2px solid var(--ink); overflow:hidden; display:flex; flex-direction:column;
+    box-shadow:0 24px 52px rgba(0,8,28,.45);
+  }
+  .slip-head {
+    background:var(--navy); color:#fff; padding:13px 18px;
+    display:flex; justify-content:space-between; align-items:center; gap:10px;
+  }
+  .slip-head h4 { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:21px; margin:0; line-height:1; }
+  .slip-head p { margin:3px 0 0; font-size:11px; color:var(--gold-bright); font-weight:600; }
+  .scope-switch { display:inline-flex; background:rgba(255,255,255,.10); padding:3px; border-radius:8px; gap:3px; flex-shrink:0; }
+  .scope-switch span { font-size:10.5px; font-weight:700; padding:4px 9px; border-radius:6px; color:#C5D2EE; white-space:nowrap; }
+  .scope-switch span.on { background:var(--paper); color:var(--ink); }
+
+  .podium-trio {
+    display:grid; grid-template-columns:1fr 1.12fr 1fr; gap:8px;
+    padding:12px 14px; background:var(--linen); border-bottom:1.5px solid var(--rule);
+  }
+  .pod {
+    background:var(--paper); border:1.5px solid var(--rule-strong); border-radius:12px;
+    overflow:hidden; text-align:center; position:relative;
+  }
+  .pod.first { border-color:var(--gold); box-shadow:0 8px 20px rgba(242,183,5,.20); }
+  .pod .ptop { height:38px; position:relative; overflow:hidden; background:#07173D; }
+  .pod .ptop img { width:100%; height:100%; object-fit:cover; display:block; }
+  .pod .ppin { width:38px; height:38px; margin:-20px auto 3px; position:relative; z-index:2; filter:drop-shadow(0 4px 8px rgba(0,8,28,.3)); }
+  .pod .pn { font-size:12.5px; font-weight:800; color:var(--ink); line-height:1.1; }
+  .pod .ps { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:17px; color:var(--cobalt); padding-bottom:7px; }
+  .pod.first .ps { color:var(--gold-deep); }
+  .pod .prk {
+    position:absolute; left:6px; top:5px; z-index:2; font-size:10px; font-weight:800;
+    background:var(--paper); color:var(--ink); padding:1px 6px; border-radius:5px;
+  }
+  .pod.first .prk { background:var(--gold); }
+
+  .slip-rows { padding:8px 14px; flex:1; display:flex; flex-direction:column; gap:5px; }
+  .srow {
+    display:grid; grid-template-columns:30px 32px 1fr 78px 74px; align-items:center; gap:10px;
+    padding:6px 10px; border-radius:10px; border:1px solid var(--rule); background:var(--paper);
+  }
+  .srow.me { background:#FFF7DC; border-color:var(--gold); box-shadow:inset 4px 0 0 var(--gold); }
+  .srow .srk { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:14px; color:var(--ink-soft); text-align:center; }
+  .srow .spin { width:30px; height:30px; }
+  .srow .snm { font-size:13px; font-weight:800; color:var(--ink); }
+  .srow .snm small { display:block; font-size:10.5px; font-weight:600; color:var(--ink-muted); }
+  .srow .swatch { height:24px; border-radius:6px; overflow:hidden; border:1px solid var(--rule-strong); }
+  .srow .swatch img { width:100%; height:100%; object-fit:cover; display:block; }
+  .srow .ssc { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:17px; text-align:right; color:var(--ink); }
+  .slip-foot {
+    padding:9px 14px; background:var(--linen); border-top:1px solid var(--rule);
+    display:flex; justify-content:space-between; align-items:center; font-size:11.5px; font-weight:700; color:var(--ink-soft);
+  }
+  .slip-btn { background:var(--gold); color:var(--ink); font-weight:800; font-size:12px; padding:6px 16px; border-radius:8px; box-shadow:0 2px 0 var(--gold-deep); }
+
+  /* =========================================================
+     BOARD 6 · CLUBHOUSE PLAQUE WALL (FRIEND RECORDS) & RIVAL DOSSIERS
+     ========================================================= */
+  .plaque-wall { display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; margin-bottom:26px; }
+  .plaque {
+    background:var(--paper); border:1.5px solid var(--rule-strong); border-radius:16px;
+    overflow:hidden; display:flex; flex-direction:column;
+    box-shadow:0 12px 26px rgba(10,28,63,.07); position:relative;
+  }
+  .plaque.yours { border-color:var(--gold); box-shadow:0 14px 30px rgba(242,183,5,.18); }
+  .plaque-banner { height:52px; position:relative; overflow:hidden; background:#07173D; }
+  .plaque-banner img { width:100%; height:100%; object-fit:cover; display:block; }
+  .plaque-banner::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg, rgba(7,21,56,.82) 0%, rgba(7,21,56,.18) 100%); }
+  .plaque-cat {
+    position:absolute; left:14px; top:50%; transform:translateY(-50%); z-index:2;
+    font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:#fff;
+  }
+  .plaque-seal {
+    position:absolute; right:10px; top:10px; z-index:2;
+    background:var(--gold); color:var(--ink); font-size:9.5px; font-weight:800;
+    letter-spacing:.08em; text-transform:uppercase; padding:3px 7px; border-radius:5px;
+  }
+  .plaque-body { padding:14px 16px; display:flex; align-items:flex-end; justify-content:space-between; gap:10px; }
+  .plaque-val { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:38px; line-height:.92; color:var(--ink); }
+  .plaque.yours .plaque-val { color:var(--emerald); }
+  .plaque-holder { display:flex; align-items:center; gap:8px; text-align:right; }
+  .plaque-holder .hp { width:34px; height:34px; }
+  .plaque-holder b { display:block; font-size:13px; color:var(--ink); }
+  .plaque-holder small { display:block; font-size:10.5px; color:var(--ink-muted); font-weight:600; }
+
+  .record-broken-slip {
+    background:var(--navy); color:#fff; border-radius:14px; padding:14px 20px;
+    display:flex; align-items:center; justify-content:space-between; gap:16px;
+    border-left:5px solid var(--gold); margin-bottom:28px;
+    box-shadow:0 14px 30px rgba(8,27,72,.18);
+  }
+  .record-broken-slip .tag { font-size:11px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--gold-bright); }
+  .record-broken-slip .msg { font-family:'Kanit', sans-serif; font-weight:700; font-style:italic; font-size:20px; margin-top:2px; }
+  .record-broken-slip .delta { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:26px; color:var(--gold); white-space:nowrap; }
+
+  .rival-dossiers { display:grid; grid-template-columns:repeat(2, 1fr); gap:16px; }
+  .dossier {
+    background:var(--paper); border:1.5px solid var(--rule-strong); border-radius:18px;
+    overflow:hidden; box-shadow:0 12px 26px rgba(10,28,63,.07);
+  }
+  .dos-top { position:relative; height:64px; overflow:hidden; background:#07173D; }
+  .dos-top img { width:100%; height:100%; object-fit:cover; display:block; }
+  .dos-top::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg, rgba(7,21,56,.90) 0%, rgba(7,21,56,.40) 58%, rgba(7,21,56,.78) 100%); }
+  .dos-head {
+    position:absolute; inset:0; z-index:2; padding:0 16px;
+    display:flex; align-items:center; gap:12px; color:#fff;
+  }
+  .dos-head .dp { width:42px; height:42px; }
+  .dos-head .dn { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:22px; line-height:1; }
+  .dos-head .dtag {
+    margin-left:8px; font-size:10px; font-weight:800; letter-spacing:.09em; text-transform:uppercase;
+    padding:3px 8px; border-radius:5px; vertical-align:middle;
+  }
+  .dtag.riv { background:var(--gold); color:var(--ink); }
+  .dtag.hot { background:var(--emerald); color:#fff; }
+  .dtag.nem { background:var(--plum); color:#fff; }
+  .dos-head .drec { margin-left:auto; font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:28px; color:var(--gold-bright); }
+  .dos-body { padding:14px 16px; }
+  .tug { height:10px; border-radius:99px; background:var(--clay-soft); overflow:hidden; display:flex; margin-bottom:10px; }
+  .tug .me { background:var(--emerald); }
+  .tug .them { background:var(--clay); }
+  .dos-meta { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:12px; color:var(--ink-soft); font-weight:600; }
+
+  /* =========================================================
+     BOARD 7 · TODAY'S CLUB SHEET (DAILY CHALLENGES) + TOUR MAP + LOCKER/TIER-UP
+     ========================================================= */
+  .club-sheet-grid { display:grid; grid-template-columns:1.38fr 1fr; gap:18px; margin-bottom:24px; }
+  .scorecard {
+    background:var(--paper); border:2px solid var(--ink); border-radius:20px; overflow:hidden;
+    box-shadow:0 18px 40px rgba(10,28,63,.10);
+  }
+  .sc-hero { position:relative; height:142px; overflow:hidden; background:#07173D; }
+  .sc-hero img { width:100%; height:100%; object-fit:cover; display:block; }
+  .sc-hero::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg, rgba(7,21,56,.92) 0%, rgba(7,21,56,.52) 56%, rgba(7,21,56,.18) 100%); }
+  .sc-hero-in {
+    position:absolute; inset:0; z-index:2; padding:18px 22px; color:#fff;
+    display:flex; justify-content:space-between; align-items:center; gap:16px;
+  }
+  .sc-hero-in .k { font-size:10.5px; font-weight:800; letter-spacing:.13em; text-transform:uppercase; color:var(--gold-bright); }
+  .sc-hero-in h3 { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:28px; margin:2px 0 6px; line-height:1; }
+  .shot-chips { display:flex; gap:6px; }
+  .shot-chip { background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.22); padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; }
+  .sc-total { text-align:right; background:var(--paper); color:var(--ink); padding:10px 14px; border-radius:12px; box-shadow:0 10px 22px rgba(0,8,28,.35); }
+  .sc-total b { display:block; font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:26px; line-height:1; color:var(--emerald); }
+  .sc-total small { font-size:10.5px; font-weight:700; color:var(--ink-soft); }
+
+  .quest-tickets { padding:16px 20px; display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; }
+  .qticket {
+    background:var(--paper-tint); border:1.5px solid var(--rule-strong); border-radius:14px;
+    padding:13px; display:flex; flex-direction:column; justify-content:space-between; gap:10px;
+  }
+  .qticket.done { background:var(--emerald-soft); border-color:var(--emerald); }
+  .qt-top { display:flex; justify-content:space-between; align-items:center; }
+  .qt-tier { font-size:9.5px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; color:var(--ink-soft); }
+  .qt-xp { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:16px; color:var(--gold-deep); }
+  .qticket.done .qt-xp { color:var(--emerald); }
+  .qt-title { font-size:13.5px; font-weight:800; color:var(--ink); line-height:1.25; }
+  .qt-bar { height:7px; border-radius:99px; background:var(--linen-deep); overflow:hidden; }
+  .qt-bar i { display:block; height:100%; background:var(--cobalt); border-radius:99px; }
+  .qticket.done .qt-bar i { background:var(--emerald); }
+  .qt-foot { display:flex; justify-content:space-between; align-items:center; font-size:11px; font-weight:700; color:var(--ink-soft); }
+  .swap-pill {
+    background:var(--navy); color:#fff; font-size:10px; font-weight:800; padding:3px 8px; border-radius:6px;
+    letter-spacing:.04em;
+  }
+
+  .sweep-strip {
+    margin:0 20px 16px; padding:12px 16px; border-radius:12px;
+    background:var(--navy); color:#fff;
+    display:flex; justify-content:space-between; align-items:center; gap:12px;
+  }
+  .stamps4 { display:flex; gap:6px; }
+  .st4 {
+    width:30px; height:30px; border-radius:99px; display:grid; place-items:center;
+    font-size:10px; font-weight:800; border:1.5px solid rgba(255,255,255,.25); color:#A8B9DC;
+  }
+  .st4.ok { background:var(--gold); border-color:var(--gold); color:var(--ink); }
+
+  .chalkboard {
+    background:var(--paper); border:1.5px solid var(--rule-strong); border-radius:20px;
+    padding:18px 20px; display:flex; flex-direction:column; justify-content:space-between;
+    box-shadow:0 16px 36px rgba(10,28,63,.07);
+  }
+  .cb-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
+  .cb-head h4 { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:22px; margin:0; }
+  .streak-badge {
+    display:inline-flex; align-items:center; gap:5px; white-space:nowrap; flex-shrink:0;
+    background:var(--clay-soft); color:var(--clay); border:1px solid rgba(217,78,52,.35);
+    padding:5px 11px; border-radius:8px; font-size:11.5px; font-weight:800;
+  }
+  .streak-badge svg { width:14px; height:14px; flex-shrink:0; }
+  .cb-row {
+    display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:10px;
+    border-bottom:1px solid var(--rule);
+  }
+  .cb-row.me { background:#FFF7DC; border:1.5px solid var(--gold); }
+  .cb-row .cp { width:32px; height:32px; }
+  .cb-row .cn { flex:1; }
+  .cb-row .cn b { display:block; font-size:13px; color:var(--ink); }
+  .cb-row .cn small { font-size:11px; color:var(--ink-soft); font-weight:500; }
+  .cb-row .cs { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:18px; color:var(--ink); }
+
+  /* Serpentine Championship Tour Map */
+  .tour-map {
+    background:var(--paper); border:1.5px solid var(--rule-strong); border-radius:20px;
+    padding:20px 24px; box-shadow:0 16px 36px rgba(10,28,63,.07);
+  }
+  .tour-head { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:16px; }
+  .tour-head h4 { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:22px; margin:0; }
+  .tour-steps { display:grid; grid-template-columns:repeat(7, 1fr); gap:10px; position:relative; }
+  .tour-stop {
+    border-radius:14px; border:1.5px solid var(--rule-strong); background:var(--paper-tint);
+    padding:10px; text-align:center; position:relative;
+  }
+  .tour-stop.cleared { background:var(--emerald-soft); border-color:var(--emerald); }
+  .tour-stop.next { background:#FFF7DC; border-color:var(--gold); box-shadow:0 10px 22px rgba(242,183,5,.20); }
+  .tour-stop.apex { background:var(--navy); border-color:var(--gold); color:#fff; }
+  .tour-stop .timg { height:40px; border-radius:7px; overflow:hidden; margin-bottom:7px; }
+  .tour-stop .timg img { width:100%; height:100%; object-fit:cover; display:block; }
+  .tour-stop .tpin { width:44px; height:44px; margin:0 auto 4px; }
+  .tour-stop .tlv { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:14px; }
+  .tour-stop .trw { font-size:10.5px; color:var(--ink-soft); font-weight:600; line-height:1.25; margin-top:2px; }
+  .tour-stop.apex .trw { color:#C8D5EE; }
+
+  /* Locker Studio & Tier-Up Celebration */
+  .final-duo { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .studio-box {
+    background:var(--paper); border:1.5px solid var(--rule-strong); border-radius:20px;
+    padding:20px; box-shadow:0 16px 36px rgba(10,28,63,.08);
+  }
+  .studio-box h4 { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:22px; margin:0 0 12px; }
+  .swatch-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:12px; }
+  .sw-item { position:relative; height:52px; border-radius:10px; overflow:hidden; border:2px solid var(--rule-strong); }
+  .sw-item.on { border-color:var(--gold); box-shadow:0 0 0 2px rgba(242,183,5,.3); }
+  .sw-item img { width:100%; height:100%; object-fit:cover; display:block; }
+  .sw-item span { position:absolute; left:7px; bottom:4px; font-size:10px; font-weight:800; color:#fff; text-shadow:0 1px 4px rgba(0,0,0,.9); }
+
+  .tierup-stage {
+    background:linear-gradient(150deg, #091D4D 0%, #0E2B6E 55%, #071538 100%);
+    color:#fff; border-radius:20px; padding:22px; border:2px solid var(--gold);
+    box-shadow:0 22px 48px rgba(8,27,72,.26);
+    display:flex; flex-direction:column; justify-content:space-between; gap:14px;
+  }
+  .tu-head { display:flex; justify-content:space-between; align-items:center; }
+  .tu-k { font-size:11px; font-weight:800; letter-spacing:.14em; text-transform:uppercase; color:var(--gold-bright); }
+  .tu-morph {
+    display:flex; align-items:center; justify-content:center; gap:20px;
+    background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12);
+    border-radius:16px; padding:16px;
+  }
+  .tu-morph .old { width:68px; height:68px; opacity:.55; }
+  .tu-morph .arr { font-family:'Kanit', sans-serif; font-weight:800; font-style:italic; font-size:28px; color:var(--gold); }
+  .tu-morph .new { width:102px; height:102px; filter:drop-shadow(0 12px 20px rgba(242,183,5,.35)); }
+  .tu-unlock {
+    display:grid; grid-template-columns:1fr 140px; align-items:center; gap:14px;
+    background:var(--paper); color:var(--ink); border-radius:12px; padding:10px 14px;
+  }
+  .tu-unlock img { width:140px; height:50px; object-fit:cover; border-radius:8px; display:block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="masthead">
+    <div>
+      <div class="mast-kicker"><i></i> Complete Ground-Up Redesign · Sunlit Clubhouse Editorial</div>
+      <h1>MotionSports <span>Club Pass</span></h1>
+      <p>Scrapping the dark-mode mobile dashboard template entirely. A sunlit coastal resort progression system built on tactile enamel club pins, matchday calling-card tickets, broadcast Tale-of-the-Tape matchups, a physical brass Friend Records plaque wall, and crisp ivory tournament slips over the live 3D plaza.</p>
+    </div>
+    <div class="mast-stamp">
+      <div class="wm">Motion<b>Sports</b></div>
+      <div class="meta">SEASON 0 · FIRST SERVE · MON DEC 7, 2026<br>10,000 XP / LEVEL · BRAGGING RIGHTS ONLY</div>
+    </div>
+  </header>
+
+  <!-- 1 · ENAMEL PINS & CHAMPIONSHIP MEDALS -->
+  <section id="sec-badges">
+    <div class="sec-bar">
+      <div class="sec-l"><span class="sec-idx">01</span><h2>Enamel Pins &amp; Championship Medals</h2></div>
+      <p>Zero RPG shields or cartoon wings · 11 physical athletic pin geometries with automatic small-size LOD</p>
+    </div>
+    <div class="pin-board">
+      <div class="velvet-case">
+        <div class="case-head"><b>Collector's Pin Case · Tiers 1–10</b><span>Shape &amp; finish evolve every 10 levels</span></div>
+        <div class="pin-grid" id="pinGrid"></div>
+      </div>
+      <div class="champ-showcase" id="champBox"></div>
+    </div>
+  </section>
+
+  <!-- 2 · CALLING CARDS & MATCHDAY TICKETS -->
+  <section id="sec-banners">
+    <div class="sec-bar">
+      <div class="sec-l"><span class="sec-idx">02</span><h2>Calling Cards &amp; Matchday Tickets</h2></div>
+      <p>Perforated credential stub + full-bleed soft-3D coastal diorama · kept forever once earned</p>
+    </div>
+    <div class="cc-hero" id="ccHero"></div>
+    <div class="sub-kicker">Season 0 Track · Levels 1 → 75</div>
+    <div class="ticket-grid" id="seasonTickets"></div>
+    <div class="sub-kicker">Evergreen Feats · Streaks, Records &amp; Rivalries</div>
+    <div class="ticket-grid" id="everTickets"></div>
+  </section>
+
+  <!-- 3 · CLUB MEMBERSHIP PASS & LIVE PLAZA NAMEPLATES -->
+  <section id="sec-pass">
+    <div class="sec-bar">
+      <div class="sec-l"><span class="sec-idx">03</span><h2>Club Membership Pass &amp; Plaza Nameplates</h2></div>
+      <p>Tactile member credential with segmented XP gauge &amp; career ledger · crisp ivory/navy floating hero tags</p>
+    </div>
+    <div class="pass-spread" id="passSpread"></div>
+  </section>
+
+  <!-- 4 · 16:9 BROADCAST MATCHUP POSTER -->
+  <section id="sec-versus">
+    <div class="sec-bar">
+      <div class="sec-l"><span class="sec-idx">04</span><h2>Pre-Match Broadcast Tale-of-the-Tape (16:9)</h2></div>
+      <p>Diagonal split-screen rivalry poster with live series scoreboard, per-sport splits &amp; last 5 stamps</p>
+    </div>
+    <div class="vs-poster" id="vsPoster"></div>
+  </section>
+
+  <!-- 5 · 16:9 TV LEADERBOARDS (FLOATING SUNLIT TOURNAMENT SLIP) -->
+  <section id="sec-tv">
+    <div class="sec-bar">
+      <div class="sec-l"><span class="sec-idx">05</span><h2>TV Leaderboards · Tournament Slip (16:9)</h2></div>
+      <p>Floating warm-ivory scorecard with Top-3 Podium Band, calling-card swatches &amp; world standing gauge</p>
+    </div>
+    <div class="tv-stage" id="tvStage"></div>
+  </section>
+
+  <!-- 6 · CLUBHOUSE PLAQUE WALL & RIVAL DOSSIERS -->
+  <section id="sec-honor">
+    <div class="sec-bar">
+      <div class="sec-l"><span class="sec-idx">06</span><h2>Friend Records Plaque Wall &amp; Rival Dossiers</h2></div>
+      <p>Physical clubhouse record plaques (all-time) + head-to-head tug-of-war dossiers (tennis, golf, bowling, daily)</p>
+    </div>
+    <div class="plaque-wall" id="plaqueWall"></div>
+    <div class="record-broken-slip">
+      <div>
+        <div class="tag">Post-Game Record Alert · Broadcast Toast</div>
+        <div class="msg">NEW FRIEND RECORD — You took Bowling High Game from Sam</div>
+      </div>
+      <div class="delta">224 → 237</div>
+    </div>
+    <div class="rival-dossiers" id="rivalDossiers"></div>
+  </section>
+
+  <!-- 7 · TODAY'S CLUB SHEET, TOUR MAP, LOCKER STUDIO & TIER-UP -->
+  <section id="sec-daily">
+    <div class="sec-bar">
+      <div class="sec-l"><span class="sec-idx">07</span><h2>Today's Club Sheet &amp; Season 0 Tour Map</h2></div>
+      <p>Printed daily scorecard with 3 tear-off quest tickets, Swap action, 4-stamp Sweep &amp; live Friends chalkboard</p>
+    </div>
+    <div class="club-sheet-grid" id="clubSheet"></div>
+    <div class="tour-map" id="tourMap"></div>
+  </section>
+
+  <section id="sec-studio">
+    <div class="sec-bar">
+      <div class="sec-l"><span class="sec-idx">08</span><h2>Locker Calling-Card Studio &amp; Tier-Up Moment</h2></div>
+      <p>Customize banner, title &amp; pin display in Locker · Level 50 Pro milestone pin morph &amp; unlock reveal</p>
+    </div>
+    <div class="final-duo" id="finalDuo"></div>
+  </section>
+</div>
+
+<script>
+const IC = {
+  flame: `<svg viewBox="0 0 20 20" fill="none"><path d="M10.4 2C11 5.2 14.8 7 14.8 11.4A4.8 4.8 0 0 1 5.2 11.4C5.2 9.1 6.4 7.3 7.6 6.1C7.5 7.5 8.2 8.4 9 8.6C8.4 6.5 9.1 3.8 10.4 2Z" fill="#E85A34"/><path d="M10.2 8.2C10.6 10 12.6 10.9 12.6 13A2.6 2.6 0 0 1 7.4 13C7.4 11.4 8.5 9.8 10.2 8.2Z" fill="#FFD24C"/></svg>`,
+  crown: `<svg viewBox="0 0 20 20" fill="none"><path d="M2.5 14.5L3.8 6.5L7.6 10L10 4.5L12.4 10L16.2 6.5L17.5 14.5H2.5Z" fill="#F2B705" stroke="#8C5F00" stroke-width="1.1" stroke-linejoin="round"/><rect x="3" y="15.2" width="14" height="2" rx="1" fill="#F2B705"/></svg>`,
+  snow:  `<svg viewBox="0 0 20 20" fill="none"><path d="M10 2.5V17.5M3.5 6.25L16.5 13.75M16.5 6.25L3.5 13.75" stroke="#185ADB" stroke-width="1.8" stroke-linecap="round"/></svg>`
+};
+
+/* ---------- BRAND-NEW PHYSICAL CLUBHOUSE ENAMEL PINS & MEDALS ---------- */
+const PIN_TIERS = [
+  { lv:1,   name:'Club Guest',   range:'Lv 1–9',   shape:'tag',      a:'#FFFDF8', b:'#EBE3D2', c:'#C9BFA9', rim:'#0A1C3F', ink:'#0A1C3F' },
+  { lv:10,  name:'Member',       range:'Lv 10–19', shape:'coin',     a:'#F5B386', b:'#D6683C', c:'#8D3316', rim:'#FFF3E5', ink:'#FFFFFF' },
+  { lv:20,  name:'Varsity',      range:'Lv 20–29', shape:'diamond',  a:'#FFFFFF', b:'#D4DFEE', c:'#8799B5', rim:'#FFFFFF', ink:'#0A1C3F' },
+  { lv:30,  name:'Contender',    range:'Lv 30–39', shape:'octa',     a:'#FFF1A8', b:'#F2B705', c:'#A66D00', rim:'#FFF8D6', ink:'#331F00' },
+  { lv:40,  name:'Club Pro',     range:'Lv 40–49', shape:'rosette',  a:'#93F2CD', b:'#0E9F6E', c:'#06593E', rim:'#D9FFF0', ink:'#FFFFFF' },
+  { lv:50,  name:'Tour',         range:'Lv 50–59', shape:'arch',     a:'#9BC6FF', b:'#185ADB', c:'#0B2B7A', rim:'#E3F0FF', ink:'#FFFFFF' },
+  { lv:60,  name:'All-Star',     range:'Lv 60–69', shape:'sunburst', a:'#FFAEBA', b:'#DC2F4E', c:'#7E0E24', rim:'#FFE0E5', ink:'#FFFFFF' },
+  { lv:70,  name:'Masters',      range:'Lv 70–79', shape:'signet',   a:'#E1C2FF', b:'#7B3FE4', c:'#3D1486', rim:'#F2E5FF', ink:'#FFFFFF' },
+  { lv:80,  name:'Legend',       range:'Lv 80–89', shape:'ring',     a:'#2D3D66', b:'#101B38', c:'#050A18', rim:'#F2B705', ink:'#FFD24C' },
+  { lv:90,  name:'Hall of Fame', range:'Lv 90–99', shape:'prism',    a:'#FFFFFF', b:'#B9ECFF', c:'#7CB7E8', rim:'#FFFFFF', ink:'#081B48', irid:true },
+  { lv:100, name:'Champion',     range:'Lv 100',   shape:'cupmedal', a:'#FFF5B5', b:'#F2B705', c:'#C96F12', rim:'#FFF7CC', ink:'#081B48', champ:true }
+];
+
+function pinTier(lv) { let r = PIN_TIERS[0]; for (const t of PIN_TIERS) if (lv >= t.lv) r = t; return r; }
+
+let puid = 0;
+function pinSVG(level, opt = {}) {
+  const t = opt.tier || pinTier(level);
+  const compact = !!opt.compact;
+  const stars = opt.stars || 0;
+  const id = 'p' + (puid++);
+
+  function poly(n, r, rot = -Math.PI / 2) {
+    return [...Array(n)].map((_, i) => {
+      const a = rot + (i * 2 * Math.PI) / n;
+      return `${(60 + r * Math.cos(a)).toFixed(1)},${(60 + r * Math.sin(a)).toFixed(1)}`;
+    }).join(' ');
+  }
+  function starPoly(n, rOut, rIn, rot = -Math.PI / 2) {
+    return [...Array(n * 2)].map((_, i) => {
+      const a = rot + (i * Math.PI) / n, r = i % 2 === 0 ? rOut : rIn;
+      return `${(60 + r * Math.cos(a)).toFixed(1)},${(60 + r * Math.sin(a)).toFixed(1)}`;
+    }).join(' ');
+  }
+
+  let base = '', detail = '';
+  switch (t.shape) {
+    case 'tag':
+      base = `<circle cx="60" cy="60" r="39"/>`;
+      if (!compact) detail = `<circle cx="60" cy="60" r="31" fill="none" stroke="#0A1C3F" stroke-width="1.6" stroke-dasharray="4 3" opacity=".35"/>`;
+      break;
+    case 'coin':
+      base = `<circle cx="60" cy="60" r="41"/>`;
+      if (!compact) detail = `<circle cx="60" cy="60" r="33" fill="none" stroke="#FFE3C2" stroke-width="2" stroke-dasharray="3 4" opacity=".8"/>`;
+      break;
+    case 'diamond':
+      base = `<polygon points="60,15 105,60 60,105 15,60" stroke-linejoin="round"/>`;
+      if (!compact) detail = `<polygon points="60,24 96,60 60,96 24,60" fill="none" stroke="#0A1C3F" stroke-width="1.6" opacity=".28"/>`;
+      break;
+    case 'octa':
+      base = `<polygon points="${poly(8, 43, Math.PI / 8)}" stroke-linejoin="round"/>`;
+      if (!compact) detail = `<polygon points="${poly(8, 34, Math.PI / 8)}" fill="none" stroke="#6E4400" stroke-width="1.6" opacity=".45"/>`;
+      break;
+    case 'rosette':
+      base = compact ? `<circle cx="60" cy="60" r="41"/>` : `<polygon points="${starPoly(12, 44, 37)}" stroke-linejoin="round"/>`;
+      if (!compact) detail = `<path d="M44 93 L38 115 L52 108 L60 116 L68 108 L82 115 L76 93 Z" fill="#081B48" stroke="#F2B705" stroke-width="1.6" stroke-linejoin="round"/><circle cx="60" cy="60" r="31" fill="none" stroke="#D9FFF0" stroke-width="1.6" opacity=".65"/>`;
+      break;
+    case 'arch':
+      // Architectural Grand Slam Court Arch
+      base = `<path d="M22 48 A38 38 0 0 1 98 48 V78 C98 95 82 104 60 107 C38 104 22 95 22 78 Z" stroke-linejoin="round"/>`;
+      if (!compact) detail = `<path d="M29 49 A31 31 0 0 1 91 49 V76 C91 89 78 96 60 99 C42 96 29 89 29 76 Z" fill="none" stroke="#FFD24C" stroke-width="2" opacity=".9"/>`;
+      break;
+    case 'sunburst':
+      base = compact ? `<polygon points="${poly(8, 43, Math.PI / 8)}"/>` : `<polygon points="${starPoly(12, 48, 37)}" stroke-linejoin="round"/>`;
+      if (!compact) detail = `<circle cx="60" cy="60" r="31" fill="url(#${id}m)" stroke="#FFD24C" stroke-width="2.4"/>`;
+      break;
+    case 'signet':
+      base = `<polygon points="${poly(6, 44, 0)}" stroke-linejoin="round"/>`;
+      if (!compact) detail = `<polygon points="${poly(6, 35, 0)}" fill="none" stroke="#FFD24C" stroke-width="2"/><circle cx="60" cy="18" r="3.5" fill="#FFD24C"/><circle cx="60" cy="102" r="3.5" fill="#FFD24C"/>`;
+      break;
+    case 'ring':
+      base = `<circle cx="60" cy="60" r="43"/>`;
+      if (!compact) detail = `<circle cx="60" cy="60" r="36" fill="none" stroke="#F2B705" stroke-width="3.2"/><circle cx="60" cy="60" r="29" fill="none" stroke="#FFD24C" stroke-width="1.2" stroke-dasharray="6 4"/>`;
+      break;
+    case 'prism':
+      base = `<polygon points="${starPoly(8, 46, 36, Math.PI / 8)}" stroke-linejoin="round"/>`;
+      if (!compact) detail = `<polygon points="${poly(8, 32, Math.PI / 8)}" fill="none" stroke="#081B48" stroke-width="1.6" opacity=".35"/><path d="M60 14 L65 25 L55 25 Z" fill="#F2B705"/>`;
+      break;
+    case 'cupmedal':
+      base = compact ? `<polygon points="${poly(8, 44, Math.PI / 8)}"/>` : `<polygon points="${starPoly(16, 49, 40)}" stroke-linejoin="round"/>`;
+      if (!compact) detail = `<circle cx="60" cy="60" r="35" fill="url(#${id}m)" stroke="#081B48" stroke-width="3.2"/><circle cx="60" cy="60" r="31" fill="none" stroke="#FFF8D6" stroke-width="1.8"/>`;
+      break;
+  }
+
+  const grad = t.irid
+    ? `<linearGradient id="${id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".35" stop-color="#C8F2FF"/><stop offset=".62" stop-color="#F2DBFF"/><stop offset="1" stop-color="#75BBE8"/></linearGradient>`
+    : t.champ
+    ? `<linearGradient id="${id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF7BA"/><stop offset=".45" stop-color="#F2B705"/><stop offset=".85" stop-color="#E58319"/><stop offset="1" stop-color="#B04D0E"/></linearGradient>`
+    : `<linearGradient id="${id}m" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${t.a}"/><stop offset=".55" stop-color="${t.b}"/><stop offset="1" stop-color="${t.c}"/></linearGradient>`;
+
+  const s0Pill = (!compact && t.champ) ? `<g transform="translate(60 89)"><rect x="-13" y="-7.5" width="26" height="15" rx="7.5" fill="#081B48" stroke="#FFF7CC" stroke-width="1.4"/><text y="3.5" text-anchor="middle" font-family="Kanit,sans-serif" font-weight="800" font-style="italic" font-size="9.5" fill="#FFD24C">S0</text></g>` : '';
+  const crownTop = (t.champ || t.irid) ? `<path d="M46 15 L50 5 L56 11 L60 2 L64 11 L70 5 L74 15 Z" fill="#F2B705" stroke="#7A4C00" stroke-width="1.3" stroke-linejoin="round"/>` : '';
+  const starArc = (!compact && stars) ? `<g>${[...Array(Math.min(stars, 5))].map((_, i) => {
+    const n = Math.min(stars, 5), x = 60 + (i - (n - 1) / 2) * 14, y = 113 - Math.abs(i - (n - 1) / 2) * 1.6;
+    return `<path transform="translate(${x} ${y}) scale(.58)" d="M0 -10 L2.9 -3.2 L10 -3.2 L4.3 1.2 L6.5 8.6 L0 4.2 L-6.5 8.6 L-4.3 1.2 L-10 -3.2 L-2.9 -3.2 Z" fill="#F2B705" stroke="#7A4C00" stroke-width="1.5"/>`;
+  }).join('')}</g>` : '';
+
+  const fs = compact ? (level >= 100 ? 33 : 43) : (level >= 100 ? 29 : 36);
+  const ny = compact ? (level >= 100 ? 71 : 75) : (t.champ ? 68 : 72);
+  const sw = compact ? 4.2 : 2.8;
+
+  return `<svg viewBox="-2 -4 124 126" xmlns="http://www.w3.org/2000/svg">
+    <defs>${grad}
+      <linearGradient id="${id}hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF" stop-opacity=".48"/><stop offset="1" stop-color="#FFF" stop-opacity="0"/></linearGradient>
+      <clipPath id="${id}c">${base}</clipPath>
+    </defs>
+    ${t.shape === 'rosette' && !compact ? detail : ''}
+    <g fill="url(#${id}m)" stroke="${t.rim}" stroke-width="${sw}">${base}</g>
+    <g clip-path="url(#${id}c)"><path d="M12 10 H108 V56 Q60 44 12 56 Z" fill="url(#${id}hi)"/></g>
+    ${t.shape !== 'rosette' ? detail : ''}
+    ${crownTop}
+    <text x="60" y="${ny}" text-anchor="middle" font-size="${fs}" font-weight="800" font-family="Kanit,Inter,sans-serif" fill="${t.ink}" style="letter-spacing:-.5px">${level}</text>
+    ${s0Pill}${starArc}
+  </svg>`;
+}
+
+/* ---------- 1. Render Pin Case & Champion Showcase ---------- */
+document.getElementById('pinGrid').innerHTML = PIN_TIERS.slice(0, 10).map(t => {
+  const lv = t.lv === 1 ? 7 : t.lv + 4;
+  return `<div class="pin-slot"><div class="svgbox">${pinSVG(lv, { tier: t })}</div><strong>${t.name}</strong><span>${t.range}</span></div>`;
+}).join('');
+
+document.getElementById('champBox').innerHTML = `
+  <div class="champ-hero">
+    <div class="bigpin">${pinSVG(100, { stars: 4 })}</div>
+    <div>
+      <span class="ch-k">Apex Tier · Level 100 + Stars</span>
+      <h3>Season 0 Champion ★4</h3>
+      <p>16-point sunburst gold club medal with navy enamel inner rim, S0 hallmark, and orbiting prestige stars every +10,000 XP past 100.</p>
+    </div>
+  </div>
+  <div class="lod-ruler">
+    <h4>True Small-Size LOD Legibility Ruler</h4>
+    <div class="lod-strip">
+      ${[
+        [28, 47, 0, true, '28 px', 'Phone'],
+        [40, 47, 0, true, '40 px', 'Plaza'],
+        [56, 64, 0, false, '56 px', 'Board'],
+        [28, 100, 2, true, '28 px', '100 LOD'],
+        [40, 100, 2, true, '40 px', '100 LOD'],
+        [62, 100, 2, false, '62 px', '100 Full']
+      ].map(([s, l, st, c, a, b]) => `<div class="lod-pt"><div class="b" style="width:${s}px;height:${s}px">${pinSVG(l, { stars: st, compact: c })}</div><b>${a}</b><small>${b}</small></div>`).join('')}
+    </div>
+    <p class="lod-caption">Every pin silhouette is distinct even when stripped to its compact LOD below 44 px — circle, diamond, octagon, arch, and crowned gold medal read cleanly from sofa distance.</p>
+  </div>`;
+
+/* ---------- 2. Calling Cards & Matchday Tickets ---------- */
+const BN = {
+  s0_first:  { img:'assets/s0-first-serve.jpg',  pos:'50% 50%', ser:'S0 · NO. 01', name:'First Serve',     req:'Level 1' },
+  s0_base:   { img:'assets/s0-baseline.jpg',     pos:'50% 58%', ser:'S0 · NO. 02', name:'Baseline',        req:'Level 10' },
+  s0_fair:   { img:'assets/s0-fairway.jpg',      pos:'50% 56%', ser:'S0 · NO. 03', name:'Fairway',         req:'Level 25' },
+  s0_strike: { img:'assets/s0-strike-zone.jpg',  pos:'50% 52%', ser:'S0 · NO. 04', name:'Strike Zone',     req:'Level 50' },
+  s0_night:  { img:'assets/s0-night-match.jpg',  pos:'50% 62%', ser:'S0 · NO. 05', name:'Night Match',     req:'Level 75' },
+  s0_champ:  { img:'assets/s0-champion.jpg',     pos:'50% 28%', ser:'S0 · APEX',   name:'Season Champion', req:'Level 100 · Permanent', dark:true },
+  founder:   { img:'assets/ever-founder.jpg',    pos:'50% 42%', ser:'HERITAGE',    name:'Founding Member', req:'Played before S1', dark:true },
+  streak7:   { img:'assets/ever-streak-7.jpg',   pos:'50% 34%', ser:'STREAK · 07', name:'On Fire',         req:'7-day streak' },
+  streak30:  { img:'assets/ever-streak-30.jpg',  pos:'50% 34%', ser:'STREAK · 30', name:'Inferno',         req:'30-day streak' },
+  streak100: { img:'assets/ever-streak-100.jpg', pos:'50% 34%', ser:'STREAK · 100',name:'Blue Flame',      req:'100-day streak' },
+  hio:       { img:'assets/ever-hio.jpg',        pos:'50% 60%', ser:'GOLF FEAT',   name:'Hole-in-One Club',req:'Ace in Daily HIO' },
+  p300:      { img:'assets/ever-perfect-300.jpg',pos:'50% 58%', ser:'BOWLING FEAT',name:'Perfect 300',     req:'Perfect game' },
+  top1:      { img:'assets/ever-top-1.jpg',      pos:'50% 34%', ser:'WORLD TOP 1%',name:'Daily Top 1%',    req:'World top 1%' },
+  rival:     { img:'assets/ever-rival.jpg',      pos:'50% 54%', ser:'HEAD-TO-HEAD',name:'Rival',           req:'Beat a friend 10×' }
+};
+const ticketHTML = (id, feat = false) => {
+  const b = BN[id];
+  return `<div class="ticket ${b.dark ? 'dark-stub' : ''} ${feat ? 'featured' : ''}">
+    <div class="stub"><span class="serial">${b.ser}</span><span class="tname">${b.name}</span><span class="treq">${b.req}</span></div>
+    <div class="art"><img src="${b.img}" style="object-position:${b.pos}" alt="${b.name}"></div>
+  </div>`;
+};
+document.getElementById('ccHero').innerHTML = ticketHTML('s0_champ', true) + ticketHTML('founder', true);
+document.getElementById('seasonTickets').innerHTML = ['s0_first','s0_base','s0_fair','s0_strike','s0_night'].map(k => ticketHTML(k)).join('') +
+  `<div class="ticket" style="background:var(--linen-deep);border-style:dashed;align-items:center;justify-content:center;display:flex;padding:18px;text-align:center">
+     <div><div class="serial" style="color:var(--ink-soft)">LIMITED EDITION</div><div class="tname" style="margin:4px 0">Never Re-Issued</div><div class="treq">Season 0 cards lock forever when Season 1 begins.</div></div>
+   </div>`;
+document.getElementById('everTickets').innerHTML = ['streak7','streak30','streak100','hio','p300','top1','rival'].map(k => ticketHTML(k)).join('');
+
+/* ---------- 3. Club Membership Pass & Live Plaza Nameplates ---------- */
+function clubPass({ name, lv, st = 0, title, bn, xp, segs, flame, crown, g, w, best, goldPass = false }) {
+  const b = BN[bn];
+  return `<div class="club-pass ${goldPass ? 'gold-pass' : ''}">
+    <div class="pass-art">
+      <img src="${b.img}" style="object-position:${b.pos}" alt="">
+      <div class="sc"></div>
+      <div class="pass-stamps">
+        ${crown ? `<span class="pstamp gold">${IC.crown} Daily Crown</span>` : ''}
+        ${flame ? `<span class="pstamp">${IC.flame} ${flame}d</span>` : ''}
+      </div>
+      <div class="overlay">
+        <div class="pin">${pinSVG(lv, { stars: st })}</div>
+        <div class="id-txt">
+          <div class="k">Season 0 · ${lv >= 100 ? 'Champion ★' + st : 'Level ' + lv}</div>
+          <div class="n">${name}</div>
+          <div class="t">${title}</div>
+        </div>
+      </div>
+    </div>
+    <div class="pass-body">
+      <div>
+        <div class="seg-gauge-head"><span>${lv >= 100 ? 'Next Prestige Star ★' + (st + 1) : 'Level ' + (lv + 1) + ' Progress'}</span><span>${xp.toLocaleString()} / 10,000 XP</span></div>
+        <div class="seg-gauge">${[...Array(10)].map((_, i) => `<i class="${i < segs ? (goldPass ? 'gold' : 'on') : ''}"></i>`).join('')}</div>
+      </div>
+      <div class="pass-ledger">
+        <div class="pl-cell"><span>Matches</span><strong>${g}</strong></div>
+        <div class="pl-cell"><span>Wins</span><strong>${w}</strong></div>
+        <div class="pl-cell"><span>Best Daily</span><strong>${best}</strong></div>
+      </div>
+    </div>
+  </div>`;
+}
+document.getElementById('passSpread').innerHTML =
+  clubPass({ name:'Adnan', lv:47, title:'Turkey Hunter', bn:'s0_fair', xp:6200, segs:6, flame:12, g:412, w:268, best:'2,410' }) +
+  clubPass({ name:'Sam', lv:100, st:4, title:'Season 0 Champion', bn:'s0_champ', xp:3100, segs:3, flame:41, crown:true, g:684, w:491, best:'2,910', goldPass:true }) +
+  `<div class="plaza-card">
+    <div class="plaza-photo">
+      <img src="../../../GolfArcade/Unity/MenuArt/onboarding-plaza.jpg" alt="">
+      <div class="plaza-tag" style="left:62%;top:9%;transform:translateX(-50%)"><div class="tp">${pinSVG(47, { compact: true })}</div>Adnan<span class="tm">${IC.flame}12</span></div>
+      <div class="plaza-tag champ" style="left:85%;top:24%;transform:translateX(-50%)"><div class="tp">${pinSVG(100, { compact: true })}</div>Sam<span class="tm">${IC.crown}</span></div>
+    </div>
+    <div class="plaza-foot"><strong>Floating Club Tags (Live Plaza)</strong>Warm ivory tag for members, navy-and-gold tag for Champions &amp; Daily Crown holders.</div>
+  </div>`;
+
+/* ---------- 4. 16:9 Broadcast Tale-of-the-Tape ---------- */
+document.getElementById('vsPoster').innerHTML = `
+  <div class="vs-half left"><img src="${BN.s0_fair.img}" style="object-position:${BN.s0_fair.pos}" alt=""></div>
+  <div class="vs-half right"><img src="${BN.s0_champ.img}" style="object-position:${BN.s0_champ.pos}" alt=""></div>
+  <div class="vs-top-strip">
+    <span class="vs-pill">MotionSports · Head-to-Head Matchup</span>
+    <span class="vs-pill" style="background:var(--gold)">Bowling · 10 Frames</span>
+  </div>
+  <div class="vs-fighter left">
+    <div class="fpin">${pinSVG(47)}</div>
+    <div class="fname">Adnan</div>
+    <span class="ftitle">Turkey Hunter</span>
+    <div class="fmeta">Club Pro · Lv 47 · 12-day streak</div>
+  </div>
+  <div class="vs-fighter right">
+    <div class="fpin">${pinSVG(100, { stars: 4 })}</div>
+    <div class="fname">Sam</div>
+    <span class="ftitle">Season 0 Champion</span>
+    <div class="fmeta">Champion ★4 · 41-day streak · Daily Crown</div>
+  </div>
+  <div class="tape-card">
+    <div class="tape-head"><b>All-Time Series</b><span class="rseal">RIVAL</span></div>
+    <div class="tape-score">
+      <div class="big">4 – <em>7</em></div>
+      <div class="sub">Sam leads head-to-head</div>
+    </div>
+    <div class="tape-splits">
+      <div class="sp-row"><span>Bowling</span><div class="sp-bar"><span class="a" style="width:40%"></span><span class="b" style="width:60%"></span></div><span style="text-align:right">2–3</span></div>
+      <div class="sp-row"><span>Golf</span><div class="sp-bar"><span class="a" style="width:50%"></span><span class="b" style="width:50%"></span></div><span style="text-align:right">2–2</span></div>
+      <div class="sp-row"><span>Tennis</span><div class="sp-bar"><span class="a" style="width:0%"></span><span class="b" style="width:100%"></span></div><span style="text-align:right">0–2</span></div>
+      <div class="sp-row"><span>Daily HIO</span><div class="sp-bar"><span class="a" style="width:63%"></span><span class="b" style="width:37%"></span></div><span style="text-align:right">12–7</span></div>
+    </div>
+    <div class="tape-foot"><span>LAST 5 MATCHES</span><span class="pips"><span class="pip W">W</span><span class="pip L">L</span><span class="pip L">L</span><span class="pip W">W</span><span class="pip W">W</span></span></div>
+  </div>`;
+
+/* ---------- 5. 16:9 TV Leaderboards (Floating Sunlit Tournament Slip) ---------- */
+document.getElementById('tvStage').innerHTML = `
+  <img class="bg" src="../../../GolfArcade/Unity/MenuArt/onboarding-plaza.jpg" alt="">
+  <div class="wash"></div>
+  <div class="tv-grid">
+    <div class="tv-chrome">
+      <div class="left">
+        <div class="wm">Motion<b>Sports</b></div>
+        <div class="nav"><span class="on">PLAZA</span><span>LOCKER</span><span>SHOP</span><span>FEEDBACK</span></div>
+      </div>
+      <div class="user"><div class="upin">${pinSVG(47, { compact: true })}</div>ADNAN · LV 47</div>
+    </div>
+    <div class="tv-main">
+      <div class="tv-nav-rail">
+        <h3>Leaderboards</h3>
+        <div class="rail-item on"><span>Daily</span><small>2 boards</small></div>
+        <div class="rail-item"><span>Weekly XP</span></div>
+        <div class="rail-item"><span>Season 0</span></div>
+        <div class="rail-item"><span>All-Time</span></div>
+        <div class="rail-item"><span>Sport Records</span></div>
+        <div class="rail-item"><span>Friend Records</span></div>
+        <div class="rail-item"><span>Rivals</span></div>
+        <div class="world-gauge">
+          <div class="k">Your World Standing</div>
+          <div class="v">Top 7% · #1,204</div>
+          <div class="s">of 18,550 players today</div>
+        </div>
+      </div>
+      <div></div>
+      <div class="slip">
+        <div class="slip-head">
+          <div><h4>Daily Hole in One · Today</h4><p>Dec 5 · 5 friends on the board · resets midnight ET</p></div>
+          <div class="scope-switch"><span class="on">Friends</span><span>World</span><span>Around me</span></div>
+        </div>
+        <div class="podium-trio">
+          <div class="pod"><span class="prk">#2</span><div class="ptop"><img src="${BN.s0_night.img}" style="object-position:${BN.s0_night.pos}"></div><div class="ppin">${pinSVG(73, { compact: true })}</div><div class="pn">Jordan</div><div class="ps">2,640</div></div>
+          <div class="pod first"><span class="prk">#1 CROWN</span><div class="ptop"><img src="${BN.s0_champ.img}" style="object-position:${BN.s0_champ.pos}"></div><div class="ppin">${pinSVG(100, { compact: true })}</div><div class="pn">Sam</div><div class="ps">2,910</div></div>
+          <div class="pod"><span class="prk">#3 YOU</span><div class="ptop"><img src="${BN.s0_fair.img}" style="object-position:${BN.s0_fair.pos}"></div><div class="ppin">${pinSVG(47, { compact: true })}</div><div class="pn">Adnan</div><div class="ps">2,410</div></div>
+        </div>
+        <div class="slip-rows">
+          ${[
+            [3, 'Adnan (You)', 'Top 9% world · 3 shots played', 47, 's0_fair', '2,410', true],
+            [4, 'Lee', 'Top 18% world', 91, 'streak30', '2,105', false],
+            [5, 'Maya', 'Top 61% world', 8, 'founder', '1,240', false],
+            [6, 'June', 'Top 72% world', 24, 's0_base', '1,080', false]
+          ].map(([r, n, d, l, bn, sc, me]) => `
+            <div class="srow ${me ? 'me' : ''}">
+              <span class="srk">#${r}</span>
+              <div class="spin">${pinSVG(l, { compact: true })}</div>
+              <div class="snm">${n}<small>${d}</small></div>
+              <div class="swatch"><img src="${BN[bn].img}" style="object-position:${BN[bn].pos}"></div>
+              <span class="ssc">${sc}</span>
+            </div>`).join('')}
+        </div>
+        <div class="slip-foot">
+          <span>Yesterday's #1 friend: Sam · 24h Daily Crown</span>
+          <span class="slip-btn">Next Board: Daily XP</span>
+        </div>
+      </div>
+    </div>
+  </div>`;
+
+/* ---------- 6. Friend Records Plaque Wall & Rival Dossiers ---------- */
+const PLAQUES = [
+  ['Best Daily Hole in One', '2,910', 'Sam', 100, 's0_champ', false],
+  ['Bowling High Game', '237', 'You', 47, 'p300', true],
+  ['Longest Daily Streak', '41d', 'Lee', 91, 'streak30', false],
+  ['Cliffside Best Round', '−6', 'Jordan', 73, 's0_fair', false],
+  ['Longest Tennis Rally', '31', 'You', 47, 's0_first', true],
+  ['Most H2H Wins', '88', 'Sam', 100, 'top1', false]
+];
+document.getElementById('plaqueWall').innerHTML = PLAQUES.map(([cat, val, who, lv, bn, me]) => `
+  <div class="plaque ${me ? 'yours' : ''}">
+    <div class="plaque-banner"><img src="${BN[bn].img}" style="object-position:${BN[bn].pos}"><span class="plaque-cat">${cat}</span>${me ? '<span class="plaque-seal">Your Record</span>' : ''}</div>
+    <div class="plaque-body">
+      <div class="plaque-val">${val}</div>
+      <div class="plaque-holder"><div><b>${who}</b><small>${me ? 'Held by you' : 'Record holder'}</small></div><div class="hp">${pinSVG(lv, { compact: true })}</div></div>
+    </div>
+  </div>`).join('');
+
+const DOSSIERS = [
+  ['Sam', 100, 's0_champ', '7–9', 44, 'Tennis 4–5 · Golf 2–3 · Daily 1–1', 'WLLWW', 'Rival', 'riv'],
+  ['Jordan', 73, 's0_night', '12–3', 80, 'Bowling 8–1 · Golf 4–2', 'WWWWW', 'On a heater', 'hot'],
+  ['Lee', 91, 'streak30', '2–6', 25, 'Tennis 1–4 · Daily 1–2', 'LLLLW', 'Nemesis', 'nem'],
+  ['Maya', 8, 'founder', '3–1', 75, 'Golf 3–1 · Friendly series', 'WLWW', '', '']
+];
+document.getElementById('rivalDossiers').innerHTML = DOSSIERS.map(([n, l, bn, rec, pct, sp, f, tag, cls]) => `
+  <div class="dossier">
+    <div class="dos-top"><img src="${BN[bn].img}" style="object-position:${BN[bn].pos}">
+      <div class="dos-head"><div class="dp">${pinSVG(l, { compact: true })}</div><div class="dn">${n}${tag ? `<span class="dtag ${cls}">${tag}</span>` : ''}</div><span class="drec">${rec}</span></div>
+    </div>
+    <div class="dos-body">
+      <div class="tug"><span class="me" style="width:${pct}%"></span><span class="them" style="width:${100 - pct}%"></span></div>
+      <div class="dos-meta"><span>${sp}</span><span class="pips">${f.split('').map(c => `<span class="pip ${c}">${c}</span>`).join('')}</span></div>
+    </div>
+  </div>`).join('');
+
+/* ---------- 7. Today's Club Sheet & Championship Tour Map ---------- */
+document.getElementById('clubSheet').innerHTML = `
+  <div class="scorecard">
+    <div class="sc-hero">
+      <img src="${BN.hio.img}" style="object-position:${BN.hio.pos}" alt="">
+      <div class="sc-hero-in">
+        <div>
+          <span class="k">Today's Feature · Same 3 Shots Worldwide · 6h 12m left</span>
+          <h3>Daily Hole in One</h3>
+          <div class="shot-chips"><span class="shot-chip">Shot 1 · 820</span><span class="shot-chip">Shot 2 · 690</span><span class="shot-chip">Shot 3 · 420</span></div>
+        </div>
+        <div class="sc-total"><b>1,930</b><small>+4,110 XP Earned</small></div>
+      </div>
+    </div>
+    <div class="quest-tickets">
+      <div class="qticket">
+        <div class="qt-top"><span class="qt-tier">Easy · Bowling</span><span class="qt-xp">+2,500</span></div>
+        <div class="qt-title">Win a bowling game</div>
+        <div><div class="qt-bar"><i style="width:12%"></i></div><div class="qt-foot" style="margin-top:7px"><span>0 / 1</span><span class="swap-pill">↻ Swap (1)</span></div></div>
+      </div>
+      <div class="qticket">
+        <div class="qt-top"><span class="qt-tier">Medium · Golf</span><span class="qt-xp">+2,500</span></div>
+        <div class="qt-title">Make 3 birdies in any round</div>
+        <div><div class="qt-bar"><i style="width:33%"></i></div><div class="qt-foot" style="margin-top:7px"><span>1 / 3</span><span>Active</span></div></div>
+      </div>
+      <div class="qticket done">
+        <div class="qt-top"><span class="qt-tier">Spicy · Tennis</span><span class="qt-xp">+2,500 ✓</span></div>
+        <div class="qt-title">Hit 10 perfect-timed shots</div>
+        <div><div class="qt-bar"><i style="width:100%"></i></div><div class="qt-foot" style="margin-top:7px"><span>10 / 10</span><span style="color:var(--emerald)">Claimed</span></div></div>
+      </div>
+    </div>
+    <div class="sweep-strip">
+      <div><strong style="font-family:Kanit,sans-serif;font-style:italic;font-size:18px">Daily Sweep Stamp · +3,000 XP</strong><div style="font-size:11.5px;color:#B8C7E6">Finish all 3 quests + Daily Hole in One · Carried over: Roll a Turkey (expires tonight)</div></div>
+      <div class="stamps4"><span class="st4 ok">HIO</span><span class="st4">Q1</span><span class="st4">Q2</span><span class="st4 ok">Q3</span></div>
+    </div>
+  </div>
+  <div class="chalkboard">
+    <div>
+      <div class="cb-head"><h4>Friends Today</h4><span class="streak-badge">${IC.flame} 12d · 1 Freeze</span></div>
+      ${[
+        ['Sam', 100, '2,910', 'Ahead by 500 · you lead 12–7 all time', false],
+        ['Jordan', 73, '2,640', 'Ahead by 230 · you lead 9–4 all time', false],
+        ['Adnan (You)', 47, '2,410', 'Your daily score · Top 9% world', true],
+        ['Lee', 91, '2,105', 'You beat Lee today · now 7–6', false],
+        ['Maya', 8, '—', 'Has not teed off yet today', false]
+      ].map(([n, l, sc, d, me]) => `<div class="cb-row ${me ? 'me' : ''}"><div class="cp">${pinSVG(l, { compact: true })}</div><div class="cn"><b>${n}</b><small>${d}</small></div><span class="cs">${sc}</span></div>`).join('')}
+    </div>
+    <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--linen);font-size:11.5px;font-weight:700;color:var(--ink-soft)">
+      Rested XP Bank: <strong style="color:var(--emerald)">15,000 (2× match XP)</strong> · Daily H2H settles midnight ET
+    </div>
+  </div>`;
+
+const STOPS = [
+  [1, 's0_first', 'First Serve Card', 'cleared'],
+  [10, 's0_base', 'Member Coin + Baseline', 'cleared'],
+  [25, 's0_fair', 'Fairway Card', 'cleared'],
+  [50, 's0_strike', 'NEXT · Tour Arch + Strike Zone', 'next'],
+  [75, 's0_night', 'Night Match Card', ''],
+  [90, 'top1', 'Hall of Fame Prism', ''],
+  [100, 's0_champ', 'Season 0 Champion Medal', 'apex']
+];
+document.getElementById('tourMap').innerHTML = `
+  <div class="tour-head"><h4>Season 0 Championship Tour · Levels 1 → 100</h4><span style="font-size:12.5px;font-weight:700;color:var(--emerald)">You are at Level 47 (Club Pro) · 23,800 XP to Level 50</span></div>
+  <div class="tour-steps">${STOPS.map(([lv, bn, rw, cls]) => `
+    <div class="tour-stop ${cls}">
+      <div class="timg"><img src="${BN[bn].img}" style="object-position:${BN[bn].pos}"></div>
+      <div class="tpin">${pinSVG(lv)}</div>
+      <div class="tlv">Lv ${lv}</div>
+      <div class="trw">${rw}</div>
+    </div>`).join('')}
+  </div>`;
+
+/* ---------- 8. Locker Studio & Level 50 Tier-Up Celebration ---------- */
+document.getElementById('finalDuo').innerHTML = `
+  <div class="studio-box">
+    <h4>Locker → Calling Card Studio</h4>
+    ${clubPass({ name:'Adnan', lv:47, title:'Turkey Hunter', bn:'s0_fair', xp:6200, segs:6, flame:12, g:412, w:268, best:'2,410' })}
+    <div class="swatch-grid">
+      ${[['s0_fair','Fairway',1],['s0_first','First Serve',0],['s0_base','Baseline',0],['founder','Founding',0],['streak7','On Fire',0],['p300','Perfect 300',0]].map(([id, n, on]) =>
+        `<div class="sw-item ${on ? 'on' : ''}"><img src="${BN[id].img}" style="object-position:${BN[id].pos}"><span>${n}</span></div>`
+      ).join('')}
+    </div>
+  </div>
+  <div class="tierup-stage">
+    <div class="tu-head"><span class="tu-k">Milestone Tier-Up Celebration · 10th Level</span><span class="vs-pill" style="background:var(--gold);padding:4px 10px;font-size:10px">NEW TIER</span></div>
+    <div style="text-align:center">
+      <div style="font-family:Kanit,sans-serif;font-weight:800;font-style:italic;font-size:36px;line-height:1">Level 50 · <span style="color:var(--gold)">Tour</span></div>
+      <div style="font-size:13px;color:#C2D1EE;margin-top:4px">Club Pro Rosette upgrades to the Cobalt Grand-Slam Arch</div>
+    </div>
+    <div class="tu-morph">
+      <div class="old">${pinSVG(49)}</div>
+      <div class="arr">→</div>
+      <div class="new">${pinSVG(50)}</div>
+    </div>
+    <div class="tu-unlock">
+      <div><div style="font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--emerald)">Unlocked Permanently</div><div style="font-family:Kanit,sans-serif;font-weight:800;font-style:italic;font-size:20px">S0 · Strike Zone Calling Card</div></div>
+      <img src="${BN.s0_strike.img}" style="object-position:${BN.s0_strike.pos}" alt="">
+    </div>
+  </div>`;
+</script>
+</body>
+</html>

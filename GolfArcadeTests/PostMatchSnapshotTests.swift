@@ -34,12 +34,19 @@ final class PostMatchSnapshotTests: XCTestCase {
     /// A won three-set match worth enough XP from level 2 to pass two levels.
     private func summary(won: Bool = true, practice: Bool = false) -> PostMatchSummary {
         let stats = MatchStats(line: "won=\(won ? 1 : 0);pointsWon=31;pointsLost=17;aces=3;winners=6;longest=14;perfect=9;great=12;setsWon=2;setsLost=1;gamesWon=6;gamesLost=4;hits=88;seconds=420")
-        let lines = Progression.breakdown(stats: stats, won: won, practice: practice, difficulty: 0.6)
+        // a season day (PLAN_Season_Progression_1205): the match lines times matchScale, then the day's quests and sweep
+        var lines = Progression.breakdown(stats: stats, won: won, practice: practice, difficulty: 0.6)
+            .map { XPLine(id: $0.id, title: $0.title, detail: $0.detail, xp: $0.xp * SeasonTuning.matchScale) }
+        for (title, xp) in [("First win of the day", SeasonTuning.firstWinOfDay), ("Daily: Win a tennis match", SeasonTuning.dailyQuest),
+                            ("Daily: Hit 10 perfect-timed shots", SeasonTuning.dailyQuest), ("Daily: Bowl a game", SeasonTuning.dailyQuest),
+                            ("Daily sweep", SeasonTuning.sweep)] {
+            lines.append(XPLine(id: lines.count, title: title, detail: "", xp: xp))
+        }
         let total = lines.reduce(0) { $0 + $1.xp }
-        var level = 2, xp = 250 + total
+        var level = 2, xp = 9_000 + total
         while xp >= LevelCurve.needed(level) { xp -= LevelCurve.needed(level); level += 1 }
         return PostMatchSummary(won: won, score: "6–4 3–6 7–5", opponent: "Kai", stats: stats, lines: lines, total: total, practice: practice,
-                                startLevel: 2, startXP: 250, endLevel: level, endXP: xp)
+                                startLevel: 2, startXP: 9_000, endLevel: level, endXP: xp)
     }
 
     func testActualPhoneRootShowsFinishActions() async throws {
@@ -90,8 +97,9 @@ final class PostMatchSnapshotTests: XCTestCase {
     }
 
     func testXPBreakdownAndLevelCurve() {
-        XCTAssertEqual(LevelCurve.needed(1), 200)
-        XCTAssertLessThan(LevelCurve.needed(5), LevelCurve.needed(6))
+        XCTAssertEqual(LevelCurve.needed(1), 10_000, "a flat 10,000 a level (PLAN_Season_Progression_1205 §3.2)")
+        XCTAssertEqual(LevelCurve.needed(5), LevelCurve.needed(60))
+        XCTAssertEqual(LevelCurve.maxLevel, 100)
         let win = Progression.breakdown(stats: MatchStats(won: true), won: true, practice: false, difficulty: 0)
         let loss = Progression.breakdown(stats: MatchStats(won: false), won: false, practice: false, difficulty: 0)
         XCTAssertGreaterThan(win.reduce(0) { $0 + $1.xp }, loss.reduce(0) { $0 + $1.xp }, "winning earns more")
@@ -102,13 +110,19 @@ final class PostMatchSnapshotTests: XCTestCase {
 
     func testAwardLevelsUpAndPersists() {
         let player = UUID()
-        let before = Progression.shared.entry(for: player)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("season-\(UUID())")
+        let defaults = UserDefaults(suiteName: "season-\(UUID())")!
+        let progression = Progression(store: ProfileStore(directory: dir, defaults: defaults, cloud: nil, scores: nil))
+        let before = progression.entry(for: player)
         XCTAssertEqual(before.level, 1)
         let big = MatchStats(line: "won=1;pointsWon=40;aces=8;winners=15;longest=20;perfect=15;setsWon=2;gamesLost=0;setsLost=0")
-        let result = Progression.shared.award(player: player, stats: big, won: true, score: "6–0 6–0", opponent: "Kai", practice: false, difficulty: 1)
-        XCTAssertGreaterThan(result.total, 400)
-        XCTAssertGreaterThan(result.endLevel, 1, "a big win levels up")
-        XCTAssertEqual(Progression.shared.entry(for: player).level, result.endLevel)
-        XCTAssertEqual(Progression.shared.entry(for: player).wins, 1)
+        let result = progression.award(player: player, stats: big, won: true, score: "6–0 6–0", opponent: "Kai", practice: false, difficulty: 1)
+        XCTAssertGreaterThan(result.total, 2_000)
+        XCTAssertTrue(result.lines.contains { $0.title == "First win of the day" })
+        XCTAssertEqual(progression.entry(for: player).totalXP, result.total)
+        XCTAssertEqual(progression.entry(for: player).wins, 1)
+        // a new store over the same folder reads it back
+        let again = Progression(store: ProfileStore(directory: dir, defaults: defaults, cloud: nil, scores: nil))
+        XCTAssertEqual(again.entry(for: player).totalXP, result.total)
     }
 }

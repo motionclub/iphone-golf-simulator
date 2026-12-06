@@ -1413,15 +1413,24 @@ namespace GolfArcade.Game
 
         void Update()
         {
-            if (hasModel) UpdateModel(); else UpdateFigure();
+            // PERF 12-04: the fingers close on the club once a frame, in HeroGripPolish.LateUpdate (it seats the hands last); this frame's
+            // pose passes leave them to it (they used to close them 2-4 times a frame, each time thrown away by the next).
+            GolfArcade.Tennis.HeroGripPolish.FingersLater = hasModel && SeatsLater();
+            try { if (hasModel) UpdateModel(); else UpdateFigure(); }
+            finally { GolfArcade.Tennis.HeroGripPolish.FingersLater = false; }
         }
+        bool SeatsLater() => Application.isPlaying && heroLook && heroLook.TryGetComponent(out GolfArcade.Tennis.HeroGripPolish polish) && polish.isActiveAndEnabled;
 
         /// After every Update (GolfGame turns the stance round the ball in its own): the shoes, at address only.
         void LateUpdate()
         {
             if (turnFrames > 0) ApplyTurnFromCamera();
             SquareTheModel();   // (whatever turned the model, a swing is never played with it facing the TV)
-            if (hasModel && phase == 2 && pace >= 0) ShowPaced();   // (the phone's downswing, with this frame's samples in)
+            if (hasModel && phase == 2 && pace >= 0)   // (the phone's downswing, with this frame's samples in)
+            {
+                GolfArcade.Tennis.HeroGripPolish.FingersLater = SeatsLater();
+                try { ShowPaced(); } finally { GolfArcade.Tennis.HeroGripPolish.FingersLater = false; }
+            }
             if (footwork != null && hasModel) footwork.Tick(phase == 0 && time <= Mathf.Max(.02f, TopTime * .04f), Time.deltaTime, AddressFix && (fade > 0 || (poseTransition?.Active ?? false)));
         }
 

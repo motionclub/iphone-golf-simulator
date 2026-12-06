@@ -26,6 +26,10 @@ namespace GolfArcade.Hub.Menu
         RectTransform boardScoreBox;
         readonly List<(RectTransform box, Image slash, Text rank, Text name, Text score)> boardRows = new List<(RectTransform, Image, Text, Text, Text)>();
         readonly List<(Text kicker, Text words, Text points)> boardShots = new List<(Text, Text, Text)>();
+        // SEASONS 12-05 redesign: today's three quests with progress rails, sweep bar, and personal reroll button
+        Text questKicker, questSweep, questSweepXP;
+        MenuItem questReroll;
+        readonly List<(RectTransform card, Image cardBg, Image tick, Image barFill, Text title, Text count, Text xp)> questRows = new List<(RectTransform, Image, Image, Image, Text, Text, Text)>();
 
         /// The phone's description of today's challenge and the world board.
         public void SetDaily(string json)
@@ -117,15 +121,52 @@ namespace GolfArcade.Hub.Menu
             var group = new List<MenuItem>(); float y = ListTop;
             y += WordItem(r, "daily-holeinone", "DAILY HOLE IN ONE", "Daily Hole in One", "Chip · 100 yd · 175 yd · out of 3,000", Left, y, WordSize, PressHoleInOne, group) + 6;
             dailyPlay = group[group.Count - 1];
-            y += WordItem(r, "daily-board", "WORLD LEADERBOARD", "World leaderboard", "Today's top scores, worldwide", Left, y, WordSize, () => Go(DailyBoard), group) + 6;
+            // SEASONS 12-05: every board (the daily's world and friends boards, records, rivals) behind one entry (MenuHud.Boards.cs)
+            y += WordItem(r, "daily-board", "LEADERBOARDS", "Leaderboards", "Friends · World · Friend records · Rivals", Left, y, WordSize, OpenDailyBoards, group) + 6;
             dailyCountdown = BrandUi.Word(BrandUi.Box(r, "Countdown", Left + 10, y + 18, 760, 40), "Text", "", BrandUi.MediumItalic, 28, BrandColors.Gold);
 
-            // today's card, right of the hero (the preview card's place and size): a course still, the rules, your score once played
+            // today's quests: refined dark-navy cards with live progress bars, check box, XP readout, sweep bar, and personal reroll
+            float qy = y + 72;
+            questKicker = BrandUi.Word(BrandUi.Box(r, "Quests", Left + 10, qy, 760, 32), "Text", "TODAY'S QUESTS", BrandUi.SemiBold, 22, BrandColors.Gold);
+            questRows.Clear();
+            const float QCardW = 740, QCardH = 62;
+            for (int i = 0; i < DailyQuests; i++)
+            {
+                var row = BrandUi.Box(r, "Quest " + i, Left + 10, qy + 38 + i * (QCardH + 8), QCardW, QCardH);
+                var bg = BrandUi.Layer(row, "Bg", new Color(0.03f, 0.095f, 0.27f, 0.84f), 0, 11);
+                BrandUi.Layer(row, "Rim", new Color(1f, 1f, 1f, 0.12f), 0, 11, BrandUi.Ring);
+                var tick = BrandUi.Layer(BrandUi.Box(row, "Tick", 14, 15, 30, 30), "Fill", BrandUi.WhiteA(.18f), 0, 8);
+                var title = BrandUi.Word(BrandUi.Box(row, "Title", 58, 6, 450, 30), "Text", "", BrandUi.SemiBold, 24, BrandColors.White);
+                // Live progress rail under quest title
+                var track = BrandUi.Box(row, "Track", 58, 42, 430, 8);
+                BrandUi.Layer(track, "Bg", BrandUi.WhiteA(.14f), 0, 4);
+                var fill = BrandUi.Layer(track, "Fill", BrandColors.Gold, 0, 4);
+                fill.rectTransform.anchorMax = new Vector2(0, 1);
+                var count = BrandUi.Word(BrandUi.Box(row, "Count", 510, 0, 96, QCardH), "Text", "", BrandUi.ExtraBoldItalic, 22, BrandUi.WhiteA(.84f), TextAnchor.MiddleRight);
+                var xp = BrandUi.Word(BrandUi.Box(row, "XP", 608, 0, 118, QCardH), "Text", "", BrandUi.ExtraBoldItalic, 24, BrandColors.Gold, TextAnchor.MiddleRight);
+                questRows.Add((row, bg, tick, fill, title, count, xp));
+            }
+            // Refined cream + gold-rail Daily Sweep Bonus bar (matches proof 6_daily_challenges_track.jpg)
+            float sy = qy + 38 + DailyQuests * (QCardH + 8) + 4;
+            var sweepBox = BrandUi.Box(r, "SweepCard", Left + 10, sy, QCardW, 48);
+            BrandUi.Layer(sweepBox, "Fill", new Color(1f, 0.965f, 0.90f, 0.96f), 0, 10);
+            var sweepRail = BrandUi.Box(sweepBox, "Rail", 0, 0, 6, 48).gameObject.AddComponent<Image>();
+            sweepRail.color = BrandColors.Gold; sweepRail.raycastTarget = false;
+            questSweep = BrandUi.Word(BrandUi.Box(sweepBox, "Text", 20, 0, 540, 48), "Text", "", BrandUi.BoldItalic, 21, BrandColors.NavyInk);
+            foreach (var sh in questSweep.GetComponents<Shadow>()) sh.enabled = false;
+            questSweepXP = BrandUi.Word(BrandUi.Box(sweepBox, "XP", 560, 0, 162, 48), "Text", "+3,000 XP", BrandUi.ExtraBoldItalic, 24, BrandColors.GoldDeep, TextAnchor.MiddleRight);
+            foreach (var sh in questSweepXP.GetComponents<Shadow>()) sh.enabled = false;
+
+            // Personal daily quest reroll action (1 per day; sends menuQuestReroll -> HubSession -> ProfileStore.rerollQuest)
+            WordItem(r, "daily-reroll", "REROLL QUEST", "Reroll a daily quest", "1 free swap left today", Left, sy + 58, 34, PressRerollQuest, group);
+            questReroll = group[group.Count - 1];
+
+            // today's card, right of the hero: bespoke Daily Hole in One 3D banner art (falls back to cliffside map still)
             const float W = PreviewW, H = PreviewH + 40;
             var card = BrandUi.Box(r, "Today", RightX, PreviewModesY, W, H);
             BrandUi.Skewed(BrandUi.DropShadow(card, 0), 4.2f, true).color = BrandUi.Ink(.45f);
             var (mask, pic) = PictureCard(card, 4.2f, true, .25f);
-            pic.texture = Resources.Load<Texture2D>("Menu/Maps/golf-cliffside"); Cover(pic, W, H);
+            pic.texture = LoadFlairBanner("ace") ?? Resources.Load<Texture2D>("Menu/Maps/golf-cliffside"); Cover(pic, W, H);
             // the words sit over the sky as well as the turf: the whole picture a shade darker under them
             var dim = BrandUi.Layer(mask, "Dim", BrandUi.Ink(.42f)); dim.raycastTarget = false; dim.transform.SetSiblingIndex(1);
             dailyCardKicker = BrandUi.Word(BrandUi.Box(mask, "Kicker", 50, 132, 560, 34), "Text", "TODAY'S CHALLENGE", BrandUi.SemiBold, 24, BrandColors.Gold);
@@ -141,6 +182,16 @@ namespace GolfArcade.Hub.Menu
             if (!Leader) return;
             if (daily != null && daily.played && daily.day > 0) { Go(DailyBoard); return; }   // one go a day: the board instead
             Send("menuDaily", "holeinone");
+        }
+
+        void PressRerollQuest()
+        {
+            if (!Leader || daily == null || !daily.canReroll) return;
+            string targetID = "";
+            if (daily.quests != null)
+                foreach (var q in daily.quests)
+                    if (!q.carried && !q.done) { targetID = q.id; break; }
+            Send("menuQuestReroll", targetID);
         }
 
         // ---- the world board: your day left (score, rank, the board), your three shots right
@@ -196,6 +247,7 @@ namespace GolfArcade.Hub.Menu
                 dailyCardStatus.text = played ? $"DONE  ·  {b.total.ToString("N0", inv)} / 3,000  ·  NEXT IN {EasternCountdownNow()}" : $"PLAY NOW  ·  ENDS IN {EasternCountdownNow()}";
                 dailyCardStatus.color = played ? BrandColors.White : BrandColors.Gold;
             }
+            PaintQuests();
             if (dailyCardKicker) dailyCardKicker.text = b != null && b.day > 0 ? "TODAY'S CHALLENGE  ·  " + DayWords(b.day) : "TODAY'S CHALLENGE";
             // the board
             if (!boardScoreBox) return;
@@ -242,6 +294,50 @@ namespace GolfArcade.Hub.Menu
                 bool holed = has && b.shots[i] >= DailyHoleInOne.Holed;
                 words.text = has ? DailyHoleInOne.Words(feet, holed) : "—";
                 points.text = has ? b.shots[i].ToString("N0", inv) : "";
+            }
+        }
+
+        const int DailyQuests = 3;
+        void PaintQuests()
+        {
+            if (questKicker == null) return;
+            var inv = CultureInfo.InvariantCulture;
+            var all = daily?.quests ?? new DailyQuestRow[0];
+            var today = new List<DailyQuestRow>(); int carried = 0; bool anyOpen = false;
+            foreach (var q in all)
+            {
+                if (q.carried) { if (!q.done) carried++; }
+                else if (today.Count < DailyQuests) { today.Add(q); if (!q.done) anyOpen = true; }
+            }
+            string streak = daily != null && daily.streak > 1 ? $"  ·  {daily.streak}-DAY STREAK" : "";
+            string freezes = daily != null && daily.freezes > 0 ? $"  ·  {daily.freezes} FREEZE" : "";
+            questKicker.text = "TODAY'S QUESTS" + streak + freezes + (carried > 0 ? $"  ·  +{carried} CARRIED" : "");
+            for (int i = 0; i < questRows.Count; i++)
+            {
+                var (card, bg, tick, fill, title, count, xp) = questRows[i];
+                bool on = i < today.Count; card.gameObject.SetActive(on);
+                if (!on) continue;
+                var q = today[i];
+                float frac = q.done ? 1f : Mathf.Clamp01((float)q.progress / Mathf.Max(1, q.target));
+                bg.color = q.done ? new Color(0.06f, 0.25f, 0.20f, 0.86f) : new Color(0.03f, 0.095f, 0.27f, 0.84f);
+                tick.color = q.done ? BrandColors.Success : BrandUi.WhiteA(.18f);
+                fill.color = q.done ? BrandColors.Success : BrandColors.Gold;
+                fill.rectTransform.anchorMax = new Vector2(frac, 1f);
+                title.text = q.title; title.color = q.done ? BrandUi.WhiteA(.80f) : BrandColors.White;
+                count.text = q.done ? "DONE" : $"{q.progress}/{q.target}";
+                count.color = q.done ? BrandColors.Success : BrandUi.WhiteA(.84f);
+                xp.text = "+" + q.xp.ToString("N0", inv);
+            }
+            if (questSweep)
+            {
+                questSweep.transform.parent.parent.gameObject.SetActive(today.Count > 0);
+                questSweep.text = daily != null && daily.sweep ? "DAILY SWEEP COMPLETE" : "DAILY SWEEP · Finish all three + Hole in One";
+                if (questSweepXP) questSweepXP.text = daily != null && daily.sweep ? "CLAIMED" : "+3,000 XP";
+            }
+            if (questReroll != null)
+            {
+                bool showReroll = daily != null && daily.canReroll && anyOpen;
+                questReroll.hit.gameObject.SetActive(showReroll);
             }
         }
 

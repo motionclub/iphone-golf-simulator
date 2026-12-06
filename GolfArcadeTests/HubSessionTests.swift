@@ -204,7 +204,7 @@ final class HubSessionTests: XCTestCase {
     /// LOADING ACTION (2026-11-13): every shot is in the app, a boot plays each one once before any comes back, never the same shot
     /// twice in a row (across a reshuffle too), and a boot never opens on the shot the last one ended on.
     func testLoadingShotsShuffleThroughTheWholePool() {
-        XCTAssertEqual(LoadingShots.pool.count, 23, "the 23 loading pictures (11-21: 3 open-air bowling shots replace the 5 indoor ones), nothing older")
+        XCTAssertEqual(LoadingShots.pool.count, 30, "LOADING SHOTS 12-05: the 30 six-hero renders (4 per tennis court, 3 per golf course and bowling venue), nothing older")
         for shot in LoadingShots.pool { XCTAssertTrue(shot.asset.hasPrefix("load-"), shot.asset) }
         for shot in LoadingShots.pool { XCTAssertNotNil(UIImage(named: shot.asset), shot.asset) }
         // UI OVERHAUL 11-15: map names stand alone (no sport labels), and every map of all three sports is in the reel

@@ -81,7 +81,7 @@ namespace GolfArcade.Hub.Menu
             BuildScreen(Home, BuildHome); BuildScreen(Sport, BuildSport); BuildScreen(TennisModes, r => BuildModes(r, "tennis"));
             BuildScreen(GolfModes, r => BuildModes(r, "golf")); BuildScreen(BowlingModes, r => BuildModes(r, "bowling")); BuildScreen(Locker, BuildLocker); BuildScreen(Shop, BuildShop);
             BuildScreen(Loading, BuildLoading); BuildScreen(Setup, BuildSetup); BuildScreen(Players, BuildPlayers);
-            BuildScreen(Daily, BuildDaily); BuildScreen(DailyBoard, BuildDailyBoard);   // PLAY → Daily Challenges (MenuHud.Daily.cs)
+            BuildScreen(Daily, BuildDaily); BuildScreen(DailyBoard, BuildDailyBoard); BuildScreen(Boards, BuildBoards); BuildScreen(Progress, BuildProgress);   // PROGRESSION tab (MenuHud.Progress.cs)   // PLAY → Daily Challenges (MenuHud.Daily.cs) → Leaderboards (MenuHud.Boards.cs)
             BuildScreen(Tutorial, BuildTutorial);   // PLAY → Training → Tutorial (MenuHud.Tutorial.cs)
             BuildScreen(Training, BuildTraining); BuildScreen(Feedback, BuildFeedback);   // PLAY → Training; the FEEDBACK tab (MenuHud.Feedback.cs)
             BuildPhoneModal(); BuildCoach(); BuildPlates(); BuildCursor(); BuildWipe();   // BuildCoach: first-launch tips (MenuHud.Coach.cs)
@@ -142,7 +142,8 @@ namespace GolfArcade.Hub.Menu
             tabBar = BrandUi.Box(chrome, "Tabs", 0, 0, 1920, 108);
             // 12-02 (Adnan: "remove the clubhouse tab completely and replace it with a shop"): its Invite is the + on each empty spot of
             // the Plaza's squad, How to Play is in Settings (its How to Play tab), Trophies went (progression is coming)
-            string[] names = { "PLAZA", "LOCKER", "SHOP", "FEEDBACK" }; string[] go = { Home, Locker, Shop, Feedback };
+            // 12-05 (Adnan: "make sure theres a progression/achievements tab at the top of the menu"): PROGRESSION after PLAZA
+            string[] names = { "PLAZA", "PROGRESSION", "LOCKER", "SHOP", "FEEDBACK" }; string[] go = { Home, Progress, Locker, Shop, Feedback };
             float x = Left + mark.preferredWidth + 50; tabsFrom = x;
             for (int i = 0; i < names.Length; i++)
             {
@@ -193,11 +194,12 @@ namespace GolfArcade.Hub.Menu
                 joinSeats.Add((seat, item));
             }
         }
-        bool Active(string tab) => tab == (Screen == Locker ? Locker : Screen == Shop ? Shop : Screen == Feedback ? Feedback : Home);
+        bool Active(string tab) => tab == (Screen == Locker ? Locker : Screen == Shop ? Shop : Screen == Feedback ? Feedback : Screen == Progress || (Screen == Boards && boardsBack == Progress) ? Progress : Home);
         void SetChipName(string name)
         {
             if (!nameChipText) return;
             name = (name ?? "").ToUpperInvariant();
+            if (MyLevel > 0) name = "LV " + MyLevel + "  ·  " + name;   // 12-05: your level beside your name
             if (nameChipText.text == name) return;
             nameChipText.text = name;
             float w = nameChipText.preferredWidth + 44;
@@ -356,6 +358,7 @@ namespace GolfArcade.Hub.Menu
 
         // ---- name plates over the heroes (screen space, so they stay crisp)
         readonly List<(RectTransform root, Text name, Text tag, Image dot)> plateViews = new List<(RectTransform, Text, Text, Image)>();
+        (RectTransform root, RawImage plate, Text num) myPlateBadge;   // 12-05: your level on your plate
         string localName = "You"; Color localColour = GolfArcade.Hub.HubRemotes.PartyColours[0]; string localTag = "";
         readonly Dictionary<string, string> friendTags = new Dictionary<string, string>();
         void BuildPlates()
@@ -372,6 +375,7 @@ namespace GolfArcade.Hub.Menu
                 var name = BrandUi.Label(BrandUi.Box(pill, "Name", 58, 0, 160, 56), "Text", "", BrandUi.SemiBold, 26, BrandColors.White, TextAnchor.MiddleLeft);
                 var tag = BrandUi.Label(BrandUi.Box(pill, "Tag", 200, 0, 84, 56), "Text", "", BrandUi.ExtraBold, 18, BrandColors.Gold, TextAnchor.MiddleRight);
                 plateViews.Add((root, name, tag, dot)); root.gameObject.SetActive(false);
+                if (i == 0) myPlateBadge = BuildFlairMiniBadge(root, -62, -4, 64);
             }
         }
         /// Your name, party colour and tag on your plate (the phone sends them; "HOST" for a party's leader).
@@ -379,6 +383,7 @@ namespace GolfArcade.Hub.Menu
         {
             localName = string.IsNullOrEmpty(name) ? "You" : name; localColour = GolfArcade.Hub.HubRemotes.PartyColours[Mathf.Abs(colour) % 4]; localTag = tag ?? "";
             SetChipName(localName);
+            Send("menuProgress", "");   // your level for the chip and your plate (ProgressionMenu.swift)
         }
         public void SetFriendTag(string id, string tag) { if (string.IsNullOrEmpty(tag)) friendTags.Remove(id); else friendTags[id] = tag; }
         void UpdatePlates()
@@ -400,7 +405,12 @@ namespace GolfArcade.Hub.Menu
                 if (HubWorld.PhoneOnly) at.y = Mathf.Min(at.y, h - PlateCeiling);   // the phone's camera sits closer: the tag stays under the tabs
                 if ((root.anchoredPosition - at).sqrMagnitude > .01f) root.anchoredPosition = at;
                 string wantName = name.text, wantTag = tag.text; Color wantDot = dot.color;
-                if (i == 0) { wantName = localName; wantTag = localTag; wantDot = localColour; }
+                if (i == 0)
+                {
+                    wantName = localName; wantTag = localTag; wantDot = localColour;
+                    int lv = MyLevel;
+                    if (myPlateBadge.root && myPlateBadge.num.text != (lv > 0 ? lv.ToString() : "")) PaintFlairMiniBadge(myPlateBadge.root, myPlateBadge.plate, myPlateBadge.num, lv, TierForLevel(lv));
+                }
                 else if (remotes && i - 1 < stage.Friends.Count && remotes.TryGetIdentity(stage.Friends[i - 1], out var n, out var c))
                 { wantName = n; wantDot = c; wantTag = friendTags.TryGetValue(stage.Friends[i - 1], out var t) ? t : ""; }
                 if (dot.color != wantDot) dot.color = wantDot;
@@ -435,6 +445,7 @@ namespace GolfArcade.Hub.Menu
         static string ShotOf(string screen) => screen == Home ? MenuShots.Low : screen == Locker ? MenuShots.Solo : screen == Loading ? MenuShots.Mid : MenuShots.Close;
         string ParentOf(string screen) => screen == Sport ? Home : screen == TennisModes || screen == GolfModes || screen == BowlingModes || screen == Daily || screen == Training ? Sport
             : screen == Tutorial ? Training
+            : screen == Boards ? boardsBack
             : screen == DailyBoard ? Daily
             : screen == Setup || screen == Players ? (setupMode == "bay-tennis-training" ? Training : setupSport == "golf" ? GolfModes : setupSport == "bowling" ? BowlingModes : TennisModes) : screen == Loading ? null : Home;
 
@@ -471,6 +482,8 @@ namespace GolfArcade.Hub.Menu
             if (screen == Feedback) ResetFeedback();
             if (screen == Shop) OpenShop();   // (which free items are claimed, from the phone: MenuHud.Shop)
             if (screen == Daily || screen == DailyBoard) EnterDaily();
+            if (screen == Boards) EnterBoards();
+            if (screen == Progress) EnterProgress();
             if (stage) stage.GoTo(ShotOf(screen), snap);
             var r = screens[screen];
             entered = Time.unscaledTime; enterRoot = r; enterGroup = groups[screen];
@@ -791,7 +804,7 @@ namespace GolfArcade.Hub.Menu
             // hover: the face grows 4 %, a white + glow ring settles round it; pressed: scales to 0.94 (Brand Guide button press)
             PlaceFocus(now);
             UpdatePlates();
-            UpdateHeroEmotes();
+            UpdateHeroEmotes(); UpdateProgress();
             // the leader's screen + cursor for the party's TVs (≤15 Hz)
             if (Leader && now >= nextState && (live || hovered != null))
             {

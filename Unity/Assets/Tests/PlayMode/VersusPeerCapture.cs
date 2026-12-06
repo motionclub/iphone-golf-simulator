@@ -132,6 +132,8 @@ namespace GolfArcade.PlayTests
             public bool ghost; public int humans, picksTaken, mateHits, mateSwings, mateHolds, mateServes, seatTakeovers, seatHandBacks, versusTeam;
             public bool splitDrawn, pictureCredited; public int mateMeterFrames;
             public string ghosts;
+            // MP_CPU_TEAM=1 (12-05): two friends (seats 0 and 2) against a CPU team that seat 0's game plays, speaking for it as seat 1
+            public bool cpuTeam, cpuTeamSpeaker; public int cpuTeamSent, cpuTeamHits, cpuTeamReadies; public string cpuTeamLead;
         }
 
         [UnityTest, Timeout(3600000)]
@@ -160,7 +162,8 @@ namespace GolfArcade.PlayTests
             SportsMultiplayer.TestOutput = null; SportsMultiplayer.Shutdown();
             // MP_TEAMS=1 (12-03, four-phone doubles): seats 0-3 (team = seat % 2), each on port MP_PORT_BASE + seat; MP_GHOSTS="1,3": the
             // ghost phones this editor hosts (VersusPeerGhost), MP_REAL: the other real editor's seat (its HELLO is the one waited for)
-            bool teams = Env("MP_TEAMS", "0") == "1";
+            bool cpuTeam = Env("MP_CPU_TEAM", "0") == "1";
+            bool teams = cpuTeam || Env("MP_TEAMS", "0") == "1";
             string[] ids = { "a", "b", "c", "d" };
             var c = new NetworkConfiguration
             {
@@ -170,13 +173,17 @@ namespace GolfArcade.PlayTests
                     new NetworkParticipant { id = "a", name = "Adnan", seat = 0, view = view == "split" ? "split" : view == "none" ? "none" : "near", loadout = new NetworkEmoteLoadout { emotes = new[] { "wave", "spike", "scuba" } } },
                     new NetworkParticipant { id = "b", name = "Sam", seat = 1, female = true, view = view == "split" ? "none" : view == "none" ? "split" : "near", loadout = new NetworkEmoteLoadout { emotes = new[] { "bringIt", "thrust", "pushups" }, shirtHex = "FF7A45" } } }
             };
-            if (teams) c.participants = c.participants.Concat(new[] {
+            // 12-05 MP_CPU_TEAM=1: only seats 0 and 2 are people (one side); the far team is the CPU, seat 0's game plays it
+            if (cpuTeam) c.participants = new[] { c.participants[0],
+                new NetworkParticipant { id = "c", name = "Cy", seat = 2, view = view == "split" || view == "none" ? "none" : "near", loadout = new NetworkEmoteLoadout { emotes = new[] { "wave", "bringIt", "scuba" }, shirtHex = "3FA7FF" } } };
+            if (cpuTeam) c.cpuTeam = true;
+            else if (teams) c.participants = c.participants.Concat(new[] {
                 new NetworkParticipant { id = "c", name = "Cy", seat = 2, view = view == "split" || view == "none" ? "none" : "near", loadout = new NetworkEmoteLoadout { emotes = new[] { "wave", "bringIt", "scuba" }, shirtHex = "3FA7FF" } },
                 new NetworkParticipant { id = "d", name = "Di", seat = 3, female = true, view = view == "split" || view == "none" ? "none" : "near", loadout = new NetworkEmoteLoadout { emotes = new[] { "spike", "thrust", "pushups" }, shirtHex = "9B5CFF" } } }).ToArray();
             Assert.IsTrue(c.Valid, "configuration");
             int portBase = int.Parse(Env("MP_PORT_BASE", "47110"));
             int[] ghostSeats = Env("MP_GHOSTS", "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray();
-            int realPeer = int.Parse(Env("MP_REAL", seat == 0 ? "1" : "0"));
+            int realPeer = int.Parse(Env("MP_REAL", seat == 0 ? (cpuTeam ? "2" : "1") : "0"));   // (-1: no other editor, ghosts only)
             int seats = teams ? 4 : 2;
             double latency = double.Parse(Env("MP_LATENCY", ".06"), Inv), jitter = double.Parse(Env("MP_JITTER", ".025"), Inv), poseLoss = double.Parse(Env("MP_LOSS", ".03"), Inv), reliableLoss = double.Parse(Env("MP_RELIABLE_LOSS", "0"), Inv);
             using var link = teams ? new Link(portBase + seat, Enumerable.Range(0, seats).Where(x => x != seat).Select(x => portBase + x))
@@ -192,7 +199,7 @@ namespace GolfArcade.PlayTests
             try
             {
                 bridge.Receive(JsonUtility.ToJson(new NativeSportsSession.Message { version = 1, session = id, action = "start", sport = "tennis", venue = c.venue, touch = false,
-                    female = seat == 1, network = JsonUtility.ToJson(c), emotes = c.participants[seat].loadout.emotes, sets = 1, games = c.games, mode = "exhibition", intros = "full" }));
+                    female = seat == 1, network = JsonUtility.ToJson(c), emotes = c.participants.First(p => p.seat == seat).loadout.emotes, sets = 1, games = c.games, mode = "exhibition", intros = "full" }));
                 // (batch mode never draws a frame, and the launch waits for one: draw it by hand, as a controller-only phone's Unity does off screen)
                 for (int i = 0; i < 4000 && !bridge.Ready; i++) { if (Application.isBatchMode && bridge.GameplayCamera) bridge.GameplayCamera.Render(); yield return null; }
                 Assert.IsTrue(bridge.Ready, "tennis loaded");
@@ -228,6 +235,7 @@ namespace GolfArcade.PlayTests
                         else if (text.StartsWith("RUN|")) runAt = double.Parse(text.Split('|')[1], Inv);
                         else if (text.StartsWith("{")) net.Receive(text);
                     }
+                    if (seat == 0 && realPeer < 0) peerEpoch = epoch;   // (ghost phones only: nobody else to wait for)
                     if (seat == 0 && !double.IsNaN(peerEpoch) && double.IsNaN(runAt)) runAt = net.SharedClock + 1.5;
                     if (seat == 0 && !double.IsNaN(runAt)) link.Send($"RUN|{runAt.ToString("R", Inv)}");
                     yield return null;
@@ -253,7 +261,7 @@ namespace GolfArcade.PlayTests
                 if (cutAt >= 0) { link.CutUntil = -1; sum.cutAt = cutAt; sum.cutFor = cutFor; cutAt += Now; }
                 double nextState = 0;
                 bool cutDone = false, peerHeld = false; int heardSinceHeld = 0; double lastHeardSeen = link.LastHeard;
-                string otherID = teams ? ids[realPeer] : seat == 0 ? "b" : "a";
+                string otherID = teams ? ids[realPeer >= 0 ? realPeer : ghostSeats.FirstOrDefault()] : seat == 0 ? "b" : "a";
                 void Local(string kind, string who = null) => net.Receive(JsonUtility.ToJson(new NetworkPacket { lobbyID = c.lobbyID, matchID = c.matchID, sender = c.localID, kind = kind, payload = who ?? otherID }));
                 // (teams: a silence watch per phone, as MultiplayerService keeps one per peer)
                 var heldPeers = new HashSet<string>(); var heardCount = new Dictionary<string, int>(); var heardSeen = new Dictionary<string, double>();
@@ -262,18 +270,96 @@ namespace GolfArcade.PlayTests
                 // MP_SNAPS=n: n stills of this phone's picture during rallies, every cut of the screen drawn into one 1280x720 image
                 // (batch mode too: the cameras are drawn by hand; the HUD's overlay canvases are not in them)
                 int snapsLeft = int.Parse(Env("MP_SNAPS", "0")); double nextSnap = Now + 20;
-                void Snap()
+                // 12-05 MP_SPLIT_ASPECT=1.778,2.167,1.43 (split view): the display shape each still is drawn at, in turn (TV, phone in
+                // landscape, iPad). Batch mode's screen is 640x480, so without it a split was laid out for 4:3 halves and drawn into 16:9.
+                var shapes = Env("MP_SPLIT_ASPECT", "").Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries).Select(s => float.Parse(s, Inv)).ToArray();
+                int shotIndex = 0; float shotAspect = 16f / 9; bool shapeSet = false;
+                // 12-05 MP_SPLIT_PREVIEWS="NOW|A:11,11,-4,34|D:bars=0.889|...": one still per camera option, in turn (height m, metres
+                // behind the baseline, look z, lens fov; or bars=<half shape> for the solved camera at that shape between bars)
+                var previews = Env("MP_SPLIT_PREVIEWS", "").Split(new[] { '|' }, System.StringSplitOptions.RemoveEmptyEntries);
+                float defaultMinHalf = TennisSplitCamera.MinHalf; string previewTag = null;
+                void ApplyPreview(string spec)
                 {
-                    var rt = new RenderTexture(1280, 720, 24); var shot = new Texture2D(1280, 720, TextureFormat.RGB24, false);
+                    TennisSplitCamera.Preview = null; TennisSplitCamera.MinHalf = defaultMinHalf; TennisWiiCamera.Centered = TennisWiiCamera.ShippedCentered; TennisWiiCamera.ExtraBack = TennisWiiCamera.ShippedExtraBack;
+                    int colon = spec.IndexOf(':'); previewTag = "preview_" + (colon > 0 ? spec.Substring(0, colon) : spec);
+                    if (colon < 0) return;
+                    string body = spec.Substring(colon + 1);
+                    if (body.StartsWith("wii=")) { TennisWiiCamera.Centered = true; TennisWiiCamera.ExtraBack = float.Parse(body.Substring(4), Inv); return; }   // centred Wii camera, backed up by n m
+                    if (body.StartsWith("bars=")) { TennisSplitCamera.MinHalf = float.Parse(body.Substring(5), Inv); return; }
+                    var v = body.Split(',').Select(x => float.Parse(x, Inv)).ToArray();
+                    TennisSplitCamera.Preview = new TennisSplitCamera.Placement { position = new Vector3(0, v[0], -(TennisSplitCamera.HalfLength + v[1])), look = new Vector3(0, 0, v[2]), fov = v[3] };
+                }
+                double snapEvery = double.Parse(Env("MP_SNAP_EVERY", "25"), Inv);
+                // 12-05 (split step 2): the HUD in the stills. Overlay canvases are not drawn by cam.Render(), so each is drawn once more,
+                // through a camera of its own far below the course, into a clear texture laid over the shot.
+                void OverlayHud(Texture2D shot, int w, int h)
+                {
+                    var canvases = Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
+                        .Where(c => c.isRootCanvas && c.isActiveAndEnabled && c.renderMode == RenderMode.ScreenSpaceOverlay).ToArray();
+                    if (canvases.Length == 0) return;
+                    var ui = new GameObject("Snap HUD camera").AddComponent<Camera>();
+                    ui.transform.position = new Vector3(0, -5000, 0); ui.transform.rotation = Quaternion.Euler(90, 0, 0);
+                    ui.clearFlags = CameraClearFlags.SolidColor; ui.backgroundColor = new Color(0, 0, 0, 0); ui.nearClipPlane = .01f; ui.farClipPlane = 10; ui.enabled = false;
+                    var rtUi = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32); ui.targetTexture = rtUi;
+                    var scales = new float[canvases.Length];
+                    for (int i = 0; i < canvases.Length; i++)
+                    {
+                        var c = canvases[i]; scales[i] = c.scaleFactor;
+                        c.renderMode = RenderMode.ScreenSpaceCamera; c.worldCamera = ui; c.planeDistance = 1;
+                        var scaler = c.GetComponent<UnityEngine.UI.CanvasScaler>();
+                        if (scaler && scaler.uiScaleMode == UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize)
+                            c.scaleFactor = Mathf.Pow(2, Mathf.Lerp(Mathf.Log(w / scaler.referenceResolution.x, 2), Mathf.Log(h / scaler.referenceResolution.y, 2), scaler.matchWidthOrHeight));
+                    }
+                    Canvas.ForceUpdateCanvases();
+                    ui.Render();
+                    var layer = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                    var was = RenderTexture.active; RenderTexture.active = rtUi; layer.ReadPixels(new Rect(0, 0, w, h), 0, 0); layer.Apply(); RenderTexture.active = was;
+                    for (int i = 0; i < canvases.Length; i++) { canvases[i].renderMode = RenderMode.ScreenSpaceOverlay; canvases[i].worldCamera = null; canvases[i].scaleFactor = scales[i]; }
+                    var top = layer.GetPixels32(); var under = shot.GetPixels32();
+                    for (int i = 0; i < under.Length; i++)
+                    {
+                        float a = top[i].a / 255f; if (a <= 0) continue;
+                        under[i] = new Color32((byte)(under[i].r + (top[i].r - under[i].r) * a), (byte)(under[i].g + (top[i].g - under[i].g) * a), (byte)(under[i].b + (top[i].b - under[i].b) * a), 255);
+                    }
+                    shot.SetPixels32(under); shot.Apply();
+                    Object.DestroyImmediate(layer); ui.targetTexture = null; rtUi.Release(); Object.DestroyImmediate(rtUi); Object.DestroyImmediate(ui.gameObject);
+                }
+                // 12-05 (split step 3) MP_SNAP_MOMENTS=1: one still each of an ace/winner cut-in, the shutters mid-wipe and a full-screen moment
+                bool snapMoments = Env("MP_SNAP_MOMENTS", "0") == "1"; var momentsTaken = new HashSet<string>(); double fullSince = -1;
+                if (snapMoments && shapes.Length > 0) { shotAspect = shapes[0]; game.SetSplitDisplay(1, shotAspect); }
+                void Snap(string tag = null)
+                {
+                    int w = 1280, h = Mathf.RoundToInt(1280 / shotAspect);
+                    var rt = new RenderTexture(w, h, 24); var shot = new Texture2D(w, h, TextureFormat.RGB24, false);
                     foreach (var cam in Camera.allCameras.Where(x => x.enabled && x.targetTexture == null).OrderBy(x => x.depth).ToArray())
                     { cam.targetTexture = rt; cam.Render(); cam.targetTexture = null; }
-                    var was = RenderTexture.active; RenderTexture.active = rt; shot.ReadPixels(new Rect(0, 0, 1280, 720), 0, 0); shot.Apply(); RenderTexture.active = was;
-                    File.WriteAllBytes(Path.Combine(dir, $"seat{seat}_{view}_snap{snapsLeft}.png"), shot.EncodeToPNG());
+                    var was = RenderTexture.active; RenderTexture.active = rt; shot.ReadPixels(new Rect(0, 0, w, h), 0, 0); shot.Apply(); RenderTexture.active = was;
+                    if (Env("MP_SNAP_HUD", "1") != "0") OverlayHud(shot, w, h);
+                    string shape = shapes.Length > 0 ? $"_{shotAspect:F2}" : "";
+                    File.WriteAllBytes(Path.Combine(dir, $"seat{seat}_{view}_{(tag ?? "snap" + snapsLeft)}{shape}.png"), shot.EncodeToPNG());
                     Object.DestroyImmediate(shot); rt.Release(); Object.DestroyImmediate(rt);
                 }
                 while (Now < end)
                 {
-                    if (snapsLeft > 0 && Now >= nextSnap && game.Flow == TennisGame.Phase.Rally) { Snap(); snapsLeft--; nextSnap = Now + 25; }
+                    if (snapsLeft > 0 && Now >= nextSnap && game.Flow == TennisGame.Phase.Rally)
+                    {
+                        // a new shape first, drawn from the next frame on (the cameras are placed for it in the game's own update)
+                        if ((shapes.Length > 0 || previews.Length > 0) && !shapeSet)
+                        {
+                            if (shapes.Length > 0) { shotAspect = shapes[shotIndex % shapes.Length]; game.SetSplitDisplay(1, shotAspect); }
+                            if (previews.Length > 0) ApplyPreview(previews[shotIndex % previews.Length]);
+                            shapeSet = true;
+                        }
+                        else { Snap(previews.Length > 0 ? previewTag : null); snapsLeft--; shotIndex++; shapeSet = false; nextSnap = Now + snapEvery; }
+                    }
+                    if (snapMoments && game.VersusSplit)
+                    {
+                        void Moment(string tag, bool now) { if (now && momentsTaken.Add(tag)) { Snap(tag); Log($"MOMENT still {tag} at {game.Match.Scoreboard} flow={game.Flow}"); } }
+                        Moment("cutin", game.SplitCutInSide >= 0 && game.SplitWipeCover <= 0);
+                        Moment("wipe", game.SplitWipeCover > .55f && game.SplitWipeCover < .95f);
+                        bool full = !game.SplitLayoutShown && game.SplitWipeCover <= 0 && (game.Flow == TennisGame.Phase.PointOver || game.Flow == TennisGame.Phase.MatchOver);
+                        if (full && !momentsTaken.Contains("full")) { fullSince = fullSince < 0 ? Now : fullSince; Moment("full", Now - fullSince > .5); } else if (!full) fullSince = -1;
+                    }
                     if (seat == awaySeat && !wentAway && Now >= awayAt && !game.Match.Complete)
                     {
                         wentAway = true; sum.scoreBeforeAway = game.Match.Scoreboard + " " + game.Match.PlayerGames + "-" + game.Match.OpponentGames;
@@ -298,7 +384,7 @@ namespace GolfArcade.PlayTests
                     {
                         for (int s = 0; s < 4; s++)
                         {
-                            if (s == seat) continue; string who = ids[s];
+                            if (s == seat || !c.participants.Any(p => p.seat == s)) continue; string who = ids[s];   // (a seat nobody holds is never watched)
                             double heard = link.HeardFrom.TryGetValue(who, out var h) ? h : link.LastHeard;
                             if (!heldPeers.Contains(who) && Now - heard > silenceLimit) { heldPeers.Add(who); heardCount[who] = 0; sum.localSuspends++; Local("suspend", who); Log($"silence watch: {who} quiet {Now - heard:0.0} s, held"); }
                             if (heldPeers.Contains(who) && heardSeen.TryGetValue(who, out var seen) && heard != seen && (heardCount[who] = heardCount[who] + 1) >= 3) { heldPeers.Remove(who); sum.localResumes++; Local("resumePeer", who); Log($"silence watch: {who} heard again"); }
@@ -361,6 +447,8 @@ namespace GolfArcade.PlayTests
                 sum.humans = game.VersusHumans; sum.picksTaken = game.PicksTaken; sum.mateHits = game.MateHits; sum.mateSwings = game.MateSwings; sum.mateHolds = game.MateHolds;
                 sum.mateServes = game.MateServes; sum.seatTakeovers = game.SeatTakeovers; sum.seatHandBacks = game.SeatHandBacks;
                 sum.splitDrawn = game.VersusSplit; sum.pictureCredited = game.VersusPictureCredited; sum.mateMeterFrames = game.MateMeterFrames;
+                sum.cpuTeam = game.CpuTeamMatch; sum.cpuTeamSpeaker = game.VersusCpuTeam; sum.cpuTeamSent = game.CpuTeamSent; sum.cpuTeamHits = game.CpuTeamHits; sum.cpuTeamReadies = game.CpuTeamReadies;
+                sum.cpuTeamLead = cpuTeam ? TennisGame.CpuTeamLeadKey(c.seed) + " / " + game.VersusRivalName : null;
                 foreach (var g in ghosts) { g.Finish(sum.seconds); File.WriteAllText(Path.Combine(dir, $"seat{g.Seat}_summary.json"), JsonUtility.ToJson(g.Sum, true)); }
                 sum.complete = game.Match.Complete; sum.final = game.Match.Complete ? game.Match.FinalScore : game.Match.Scoreboard;
                 sum.scores = game.VersusScoreLog.ToList();

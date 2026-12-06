@@ -498,7 +498,7 @@ struct GamePauseMenu: View {
     @State var confirmingLeave = false
     @State private var leavingParty = false
     private var hub: HubSession { .shared }
-    private var canResume: Bool { session.displayConnected || session.multiplayerControllerOnly || session.phonePlay || session.castScreen }
+    private var canResume: Bool { session.hasPlayScreen || session.multiplayerControllerOnly || session.phonePlay || session.castScreen }
     var body: some View {
         IslandShell(title: "Paused", compact: true) {
             Form {

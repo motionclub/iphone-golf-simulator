@@ -126,6 +126,8 @@ namespace GolfArcade.Course
                 var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = ShadowCastingMode.On; r.receiveShadows = true;
             }
             Shader.SetGlobalFloat("_GolfLeafCore", 1);
+            // 12-04: leaves nearer the lens than 2.2 yd are cut away, fading in to whole at 4 yd (GOLF_LEAF_NEAR=0 = before)
+            Shader.SetGlobalVector("_GolfLeafNear", System.Environment.GetEnvironmentVariable("GOLF_LEAF_NEAR") == "0" ? Vector4.zero : new Vector4(2.2f, 4f, 0, 0));
             Debug.Log($"[LeafCards] {trees} crowns, {cards} photo leaf-cluster cards ({cards * 2} triangles) in {cells.Count} cells");
         }
     }

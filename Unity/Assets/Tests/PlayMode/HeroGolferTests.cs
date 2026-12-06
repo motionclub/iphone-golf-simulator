@@ -176,18 +176,25 @@ namespace GolfArcade.PlayTests
             game.JumpToHole(8);
             yield return WaitFor(() => game.Current == GolfGame.State.Aim, 45, "the tee");
             yield return WaitFor(() => game.Swing.Phase == Swing.SwingPhase.Address, 5, "address");
+            // 60FPS 12-05: GOLF_FILM_BODY=male|female films that hero (default: the saved golfer), GOLF_FILM_DIR moves the frames
+            string body = System.Environment.GetEnvironmentVariable("GOLF_FILM_BODY") ?? "", dir = System.Environment.GetEnvironmentVariable("GOLF_FILM_DIR") is { Length: > 0 } fd ? fd : Dir;
+            var look0 = JsonUtility.ToJson(GolferStyle.Current);
+            if (body.Length > 0) { GolferStyle.Body = body == "female" ? GolferStyle.BodyKind.Female : GolferStyle.BodyKind.Male; game.RestyleGolfer(); yield return new WaitForSecondsRealtime(0.6f); }
+            try
+            {
             var golfer = Golfer();
             foreach (var (club, shortShot, label) in new[] { (GolfClub.Iron, false, "iron"), (GolfClub.Wedge, false, "wedge-half"), (GolfClub.Wedge, true, "chip"), (GolfClub.Putter, false, "putt") })
             {
                 golfer.SetClub(club, shortShot);
                 golfer.Settle();
                 yield return new WaitForSecondsRealtime(0.4f);
-                Assert.IsNotNull(GameCapture.Save($"{Dir}/club-{label}-addr.png"));
+                Assert.IsNotNull(GameCapture.Save($"{dir}/club-{label}-addr.png"));
                 var head = golfer.ClubHeadWorld(); Assert.IsTrue(head.HasValue, $"{label}: a club in hand");
-                Assert.Less(Vector3.Distance(game.BallPosition, head.Value), 0.45f, $"{label}: the club starts at the ball ({Vector3.Distance(game.BallPosition, head.Value):F2} yd)");
+                if (dir != Dir) Debug.Log($"[GolfFilm] {label}: club starts {Vector3.Distance(game.BallPosition, head.Value):F2} yd from the ball");   // film mode: frames, not the gate
+                else Assert.Less(Vector3.Distance(game.BallPosition, head.Value), 0.45f, $"{label}: the club starts at the ball ({Vector3.Distance(game.BallPosition, head.Value):F2} yd)");
                 golfer.ShowLoad(1f);
                 yield return new WaitForSecondsRealtime(1.2f);
-                Assert.IsNotNull(GameCapture.Save($"{Dir}/club-{label}-top.png"));
+                Assert.IsNotNull(GameCapture.Save($"{dir}/club-{label}-top.png"));
                 golfer.Strike();
                 Time.timeScale = 0.1f;
                 float closest = float.MaxValue;
@@ -197,13 +204,15 @@ namespace GolfArcade.PlayTests
                     {
                         yield return new WaitForSecondsRealtime(0.22f);
                         if (golfer.ClubHeadWorld() is Vector3 h) closest = Mathf.Min(closest, Vector3.Distance(game.BallPosition, h));
-                        Assert.IsNotNull(GameCapture.Save($"{Dir}/club-{label}-{i}.png"));
+                        Assert.IsNotNull(GameCapture.Save($"{dir}/club-{label}-{i}.png"));
                     }
                 }
                 finally { Time.timeScale = 1f; }
                 golfer.Settle();
                 yield return new WaitForSecondsRealtime(0.3f);
             }
+            }
+            finally { if (body.Length > 0) GolferStyle.Edit(l => JsonUtility.FromJsonOverwrite(look0, l)); }
         }
 
         /// Every body × haircut builds, in several skin tones, hair colours and kit colours, and shows the right parts (CheckParts).

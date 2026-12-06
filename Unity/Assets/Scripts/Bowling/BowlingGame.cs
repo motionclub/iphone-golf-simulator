@@ -376,7 +376,7 @@ namespace GolfArcade.Bowling
 
         void EnterSetup()
         {
-            Flow = Phase.Setup; holdT = approachT = 0; released = false; heldThrow = null; foulSlide = false;
+            Flow = Phase.Setup; holdT = approachT = 0; released = false; heldThrow = null; heldSwing = null; foulSlide = false;
             walkedBack = false; reacted = false; reactShot = false;
             hud.Speed(0); hud.Readout(null);
             for (int i = 0; i < Players.Count; i++) hud.Score(i, Scores[i], i == Current);
@@ -444,23 +444,71 @@ namespace GolfArcade.Bowling
 
         void Release(float timingError)
         {
+            heldSwing = null;
+            bool swung = false;
             if (SelfTimed && detector.Active)
             {
-                var r = detector.Measure(Clock());
+                // 12-04: the thumb lift fixes the timing grade and the pace; the detector keeps listening until the ball leaves
+                // the hand, where the wrist turn and the swing's line are read whole (FinishHeld)
+                var r = detector.Read(Clock());
                 LastReading = r;
-                if (detector.ForwardSwing) { SwingSpeed = Mathf.Max(SelfTimedMin, r.BallSpeed); RevRpm = r.RevRpm; AxisDeg = r.AxisDeg; SwingAimDeg = r.AimDeg; }
+                swung = detector.ForwardSwing;
+                if (swung) { SwingSpeed = Mathf.Max(SelfTimedMin, r.BallSpeed); RevRpm = r.RevRpm; AxisDeg = r.AxisDeg; SwingAimDeg = r.AimDeg; }
                 else { SwingSpeed = 7.4f; RevRpm = 150; AxisDeg = 10; SwingAimDeg = 0; }   // the phone did not read a swing: a plain ball
             }
             else SwingAimDeg = 0;
             // the player's aim (the swing's direction, the editor's keys) turns the whole line; the release's own scatter stays on top
             LastAimDeg = Mathf.Clamp(AimDeg + SwingAimDeg, -MaxAim, MaxAim);
-            var th = BowlingRelease.Resolve(new BowlingSwing
+            var swing = new BowlingSwing
             {
                 Board = Board, Speed = SwingSpeed, RevRpm = RevRpm, AxisDeg = AxisDeg,
                 TimingError = timingError, AimDeg = LastAimDeg, Seed = seed++,
-            });
+            };
+            var th = BowlingRelease.Resolve(swing);
             th.LaunchDeg += LaunchBiasDeg;
-            if (SelfTimed && !th.Dropped) heldThrow = th; else Deliver(th);
+            if (SelfTimed && !th.Dropped)
+            {
+                heldThrow = th; heldAt = approachT;
+                heldTop = detector.ForwardSwing; heldBottom = detector.PastBottom;
+                if (swung) heldSwing = swing; else detector.Cancel();
+            }
+            else { detector.Cancel(); Deliver(th); }
+        }
+
+        /// The swing behind the held throw while the phone is still being read for its wrist turn (null: nothing more to read).
+        BowlingSwing? heldSwing;
+        /// approachT when the thumb lifted, and how far the swing had got by then (the haptic cues stop there, as before 12-04).
+        float heldAt;
+        bool heldTop, heldBottom;
+        /// The longest the ball waits past its beat for a wrist that is still turning through the release (seconds; 0 = never).
+        /// A handshake carries on ~0.1 s after the thumb comes off; without the wait a player in step with the bowler loses that
+        /// part of the hook. The ball never leaves later than the bowler's own latest release (IdealRelease + MissWindow).
+        public const float SpinWait = .12f;
+
+        /// The held throw is due: its beat has come, and the wrist is no longer turning through the release (or has had SpinWait).
+        bool HeldDue(BowlingThrow held)
+        {
+            float beat = BowlingApproach.IdealRelease + GradeTiming(held.Grade);
+            if (approachT < beat) return false;
+            if (heldSwing == null || !detector.TurnOpen(Clock())) return true;
+            return approachT >= Mathf.Min(Mathf.Max(beat, heldAt) + SpinWait, BowlingApproach.IdealRelease + BowlingRelease.MissWindow);
+        }
+
+        /// The held throw as it leaves the hand: the wrist turn and the swing's line are read once more, now that the arm has come
+        /// through the bottom (the thumb lift read them too soon: a bowler's hand turns through the release). The timing grade,
+        /// the pace and the scatter stay as the lift made them.
+        BowlingThrow FinishHeld(BowlingThrow held)
+        {
+            if (!(heldSwing is BowlingSwing swing) || !detector.Active) { heldSwing = null; return held; }
+            heldSwing = null;
+            var r = detector.Measure(Clock());
+            LastReading = r;
+            RevRpm = r.RevRpm; AxisDeg = r.AxisDeg; SwingAimDeg = r.AimDeg;
+            LastAimDeg = Mathf.Clamp(AimDeg + SwingAimDeg, -MaxAim, MaxAim);
+            swing.RevRpm = RevRpm; swing.AxisDeg = AxisDeg; swing.AimDeg = LastAimDeg;
+            var th = BowlingRelease.Resolve(swing);
+            th.LaunchDeg += LaunchBiasDeg;
+            return th;
         }
 
         /// The ball leaves the hand: this phone's own release, or another phone's throw played here (network).
@@ -554,14 +602,15 @@ namespace GolfArcade.Bowling
                     break;
                 case Phase.Approach:
                     approachT += dt;   // one steady walk-up for everyone (the computer's cadence)
-                    if (SelfTimed && detector.ForwardSwing && !cuedTop) { cuedTop = true; Cue?.Invoke("top"); }
-                    if (SelfTimed && detector.PastBottom && !cuedBottom) { cuedBottom = true; Cue?.Invoke("bottom"); }
+                    // (after the thumb lift the detector listens on for the wrist turn: the cues stay with the swing as it was at the lift)
+                    if (SelfTimed && (heldThrow == null ? detector.ForwardSwing : heldTop) && !cuedTop) { cuedTop = true; Cue?.Invoke("top"); }
+                    if (SelfTimed && (heldThrow == null ? detector.PastBottom : heldBottom) && !cuedBottom) { cuedBottom = true; Cue?.Invoke("bottom"); }
                     TrackHand(dt);
                     PoseBowler(approachT, false, dt);
                     // the graded throw leaves the hand on the bowler's beat
                     if (heldThrow is BowlingThrow held)
                     {
-                        if (approachT >= BowlingApproach.IdealRelease + GradeTiming(held.Grade)) Deliver(held);
+                        if (HeldDue(held)) Deliver(FinishHeld(held));
                     }
                     else if (SelfTimed)
                     {
@@ -600,7 +649,7 @@ namespace GolfArcade.Bowling
         float ArmDeg(float t)
         {
             float ideal = BowlingApproach.ArmAngle(t);
-            if (!MotionInput || !detector.Active) return ideal;
+            if (!MotionInput || !detector.Active || heldThrow != null) return ideal;   // (after the lift the detector only listens for the wrist turn)
             float phone = BowlingApproach.ArmAngle(0) + detector.AngleDeg;
             return Mathf.Lerp(ideal, phone, .3f);
         }

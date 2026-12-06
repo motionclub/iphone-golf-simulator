@@ -102,7 +102,7 @@ namespace GolfArcade.Hub.Menu
         void Arrange()
         {
             foreach (var root in new List<RectTransform>(decks.Keys)) if (root) ArrangeDeck(root);
-            ArrangeChrome(); ArrangePanel(); LayoutShop();
+            ArrangeChrome(); ArrangePanel(); LayoutShop(); LayoutProgress();
             if (previewRoot) previewRoot.localScale = fitted.upright ? Vector3.zero : Vector3.one;
             if (wipe) wipe.sizeDelta = new Vector2(1180, fitted.upright ? fitted.h : 1080);
         }
@@ -138,7 +138,8 @@ namespace GolfArcade.Hub.Menu
                 {
                     case Home: lists = new Vector2(0, fitted.homeTop + 40 - HomePlayY); break;   // PLAY at the top of Home's low panel
                     case Locker: pops = new Vector2(LockerUprightX - LockerX, dy + 60); break;   // the sport row and picks beside the rail
-                    case Shop: lists = Vector2.zero; break;   // the item shop lays itself out for the tall frame (LayoutShop)
+                    case Shop: lists = Vector2.zero; break;
+                    case Progress: lists = Vector2.zero; break;   // the progression page lays itself out too (LayoutProgress)   // the item shop lays itself out for the tall frame (LayoutShop)
                     case Players: pops = new Vector2(Left - (RightEdge - 3 * 204 - 2 * 24 - 6), dy + ListTop + 130 - 308); break;   // the counts under the note
                     case Setup: pops = new Vector2(Left - RightX - 12, fitted.panelTop - 150 - (PreviewSetupY + PreviewH + 40)); break;   // the course strip just above the panel
                     default: hidePops = true; break;

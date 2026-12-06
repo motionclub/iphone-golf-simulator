@@ -100,7 +100,7 @@ namespace GolfArcade.UI
         RectTransform board, shotCard;
         float bannerUntil;
         StrikePopup strikePopup;
-        PinLocator pinLocator;
+        PinLocator pinLocator, landLocator;
         TvMap tvMap;
         FaceDial faceDial;
 
@@ -124,6 +124,7 @@ namespace GolfArcade.UI
             simple = GolfShotHud.Create(camera);
             // the pin's marker joins the broadcast layer: the same 1920x1080 canvas (and scale) as the cards, in view of the camera
             pinLocator.transform.SetParent(simple.transform, false);
+            landLocator.transform.SetParent(simple.transform, false);
             // Retain the legacy control callbacks and menus, but retire their dense broadcast widgets.
             foreach (var t in new Transform[] { board, shotCard, meterRect, minimapHolder, statusText.transform,
                 tempoText.transform, faceDial.transform, tvMap.transform, swingCard.transform })
@@ -275,6 +276,7 @@ namespace GolfArcade.UI
             landingBadge = LandingBadge.Create(safeArea);
             faceDial = FaceDial.Create(safeArea, 10f, 24f);
             pinLocator = PinLocator.Create(transform);
+            landLocator = PinLocator.Create(transform); landLocator.name = "Landing locator";
             swingCard = SwingCard.Create(safeArea, Margin);
             tvMap = TvMap.Create(safeArea, Margin);
             ScaleHud(PhoneHudScale);
@@ -933,7 +935,11 @@ namespace GolfArcade.UI
 
         /// The yardage beside the ball, placed off `view`; null text hides it.
         /// The pin on the course picture, or where to look for it (null `view` hides it).
-        public void SetPinMarker(Camera view, Vector3 pin, string text) => pinLocator.Set(view, pin, text);
+        public void SetPinMarker(Camera view, Vector3 pin, string text) { pinLocator.Set(view, pin, text); }
+        /// 12-04: the same pill over where a full swing with this club comes down ("DRIVER 240 yd"); never at the edge. Fed before the pin's, so the pin's draws over it.
+        public void SetLandingMarker(Camera view, Vector3 at, string text, string club, float lift = 0) => landLocator.Set(view, at, text, club, false, lift);
+        /// 12-04: the power that reaches the pin with this club (0..1), marked on the meter; negative when it is out of reach or putting.
+        public void SetPinPower(float power) { if (simple) simple.SetPinPower(power); }
 
         public void SetBallTag(Camera view, Vector3 ball, string text)
         {

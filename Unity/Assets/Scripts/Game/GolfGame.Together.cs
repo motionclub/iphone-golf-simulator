@@ -19,7 +19,7 @@ namespace GolfArcade.Game {
     public sealed partial class GolfGame {
         readonly Dictionary<int,Transform> ghostBalls=new();
         readonly Dictionary<int,long> ghostStruck=new();
-        readonly Dictionary<int,string> ghostStood=new();
+        readonly Dictionary<int,(int hole,int strokes,double x,double d)> ghostStood=new();   // (PERF 12-04: was a string built per golfer per frame)
         readonly Dictionary<int,float> ghostHeading=new();
         /// The golfer this phone is watching (its own is done), and the bar that says so and switches.
         int watchSeat=-1; bool watching; Vector3 watchBallPrevious;
@@ -57,7 +57,7 @@ namespace GolfArcade.Game {
                 var g=state.golfers[i];if(!partyGolfers.TryGetValue(g.seat,out var model))continue;
                 model.SetVisible(!g.Out);if(g.Out)continue;
                 var at=HoleView.ToWorld(new CoursePoint(g.x,g.d),.06);
-                string key=$"tee.{state.hole}.{g.x:F2}.{g.d:F2}";
+                var key=(state.hole,-1,System.Math.Round(g.x,2),System.Math.Round(g.d,2));
                 if(ghostStood.TryGetValue(g.seat,out var stood)&&stood==key)continue;
                 ghostStood[g.seat]=key;
                 model.SetClub((GolfClub)g.club,false);model.Stand(at,Along(g.heading));model.Settle();
@@ -158,7 +158,7 @@ namespace GolfArcade.Game {
                     // lining up: at the ball, facing down their line as their phone turns it
                     var at=HoleView.ToWorld(new CoursePoint(g.x,g.d),.06);standAt=at;
                     b.gameObject.SetActive(true);b.position=at;Trail(b,false,false);
-                    string key=$"{state.hole}.{g.strokes}.{g.x:F2}.{g.d:F2}";
+                    var key=(state.hole,g.strokes,System.Math.Round(g.x,2),System.Math.Round(g.d,2));
                     bool turned=!ghostHeading.TryGetValue(g.seat,out var was)||Mathf.Abs(Mathf.DeltaAngle(was,(float)g.heading))>2;
                     if(!ghostStood.TryGetValue(g.seat,out var stood)||stood!=key) {
                         ghostStood[g.seat]=key;ghostHeading[g.seat]=(float)g.heading;
@@ -210,7 +210,7 @@ namespace GolfArcade.Game {
                 EndNetworkShot();if(shotResultPanel)shotResultPanel.gameObject.SetActive(false);holeOutCard?.Hide();
                 Swing.Armed=false;if(NativeShotReady)RequireNativeReady();
                 aimLine.positionCount=0;aimDots.Hide();landingMarker.gameObject.SetActive(false);
-                hud.ShowSwingControls(false,false,false);hud.SetPinMarker(null,default,null);hud.SetCourseTargets(rig.Camera,null,false);
+                hud.ShowSwingControls(false,false,false);hud.SetPinMarker(null,default,null);hud.SetLandingMarker(null,default,null,null);hud.SetCourseTargets(rig.Camera,null,false);
                 if(Current==State.Aim||Current==State.Flight)Current=State.Result;
                 rig.SnapNext();
             }

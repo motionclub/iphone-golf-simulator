@@ -47,7 +47,8 @@ namespace GolfArcade.PlayTests
             {
                 if (!views.Contains(v.name)) continue;
                 var d = Quaternion.AngleAxis(v.yaw, Vector3.up) * fwd;   // + yaw = toward the hero's right
-                Shoot($"{dir}/{v.name}_{frame:00000}.jpg", at + d * v.dist + Vector3.up * v.up, at);
+                float k = float.TryParse(Env("ARMT_DIST", "1"), NumberStyles.Float, CultureInfo.InvariantCulture, out var kk) ? kk : 1;   // 60FPS 12-05: wider shots (whole racket)
+                Shoot($"{dir}/{v.name}_{frame:00000}.jpg", at + d * v.dist * k + Vector3.up * v.up * k, at + Vector3.down * .12f * (k - 1));
             }
         }
 

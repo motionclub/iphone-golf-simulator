@@ -17,7 +17,7 @@ namespace GolfArcade.Game
     {
         [Serializable] public partial class Message {
             public int version; public string session, action, sport, playerID, playerName,reason;
-            public bool female,left,sound=true,haptics=true,touch,external,bench; public int skin=2,token,fps=60,inputHz=60; public float value,value2,difficulty=-1;
+            public bool female,left,sound=true,haptics=true,touch,external,bench,companionScreen; public int skin=2,token,fps=60,inputHz=60; public float value,value2,difficulty=-1;
             /// Settings → Graphics → Quality: "low", "medium", "high", "ultra", or "" / "auto" (the phone-model table: GameGraphics.AutoFor).
             public string quality;
             // Tennis menu choice: "campaign" or "training", and the campaign round's opponent.
@@ -324,7 +324,8 @@ namespace GolfArcade.Game
             });
             AudioListener.volume=MuteWhenAutomated.Volume(m.sound); Haptics.Enabled=m.haptics; Haptics.Warm();   // automated runs stay silent
             PartyHold=false; Time.timeScale=1;
-            OnTV=m.external;
+            companionScreen=m.companionScreen;
+            OnTV=m.external || companionScreen;
             if(lowMemoryPending) UnloadUnused();
             // 11-30: 60 fps on every screen, and the Graphics preset the app sent (auto-picked from the phone's model the first time, or the
             // player's own): applied here, under the loading cover, and never changed by the game while it is up.
@@ -342,7 +343,7 @@ namespace GolfArcade.Game
             // (handheld golf: upright too, the game above the app's control deck)
             ConfigureHandheld(m);
             TennisQuality.FitScreen(m.external);   // (on the phone's own screen the 3D is drawn at the preset's lines, not the panel's 1179–1320)
-            if(castScreen) CastScreenOrientation();
+            if(castScreen || companionScreen) CastScreenOrientation();
             // 11-25 (crash: UIKit's "no common orientation" when the TV came or went): Unity's view accepts upright and sideways and the
             // app's window decides (SportsAppDelegate's mask), so the two can never disagree mid-change
             else if(m.external || m.sport=="bowling" || handheld || (m.sport=="golf" && !string.IsNullOrEmpty(m.network))) FollowTheApp();
@@ -479,7 +480,8 @@ namespace GolfArcade.Game
         }
         /// A multiplayer golf phone without the round's TV: the host's TV shows the course, this phone its controller.
         /// (in handheld play the guest's own phone shows the round: its camera stays on)
-        bool GolfGuestController => golf && SportsMultiplayer.Active && !SportsMultiplayer.Instance.IsHost && outputDisplay==0 && !handheld;
+        bool companionScreen;
+        bool GolfGuestController => golf && !companionScreen && SportsMultiplayer.Active && !SportsMultiplayer.Instance.IsHost && outputDisplay==0 && !handheld;
         /// Phone casting: a player's phone with no TV of its own. Its game runs (it bowls its own ball, sends its own swing) but draws nothing.
         bool CastController => castController && SportsMultiplayer.Active && outputDisplay==0;
         bool ConfigureDisplay(bool external) {
@@ -500,7 +502,7 @@ namespace GolfArcade.Game
             }
             else TVLink.Detach();
             gameplayCamera.targetDisplay=index;
-            outputDisplay=index; OnTV=index>0;
+            outputDisplay=index; OnTV=index>0 || companionScreen;
             foreach(var listener in FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
                 if(listener.enabled && !listener.GetComponent<PointClipAudioTap>()) listener.gameObject.AddComponent<PointClipAudioTap>();
             SportsRecorderConfigure(session,index);

@@ -148,7 +148,8 @@ final class ClubCloud {
             while !Task.isCancelled {
                 await self?.tick()
                 // (every 30 s in a solo match: presence still goes out inside its 45 s, knocks wait for the match to end)
-                try? await Task.sleep(for: .seconds(SportsSession.shared.soloMatchActive ? 30 : 5))
+                // (12-04: and in a match with other phones while everyone in it is there, SportsSession.matchQuiet)
+                try? await Task.sleep(for: .seconds(SportsSession.shared.matchQuiet ? 30 : 5))
             }
         }
     }
