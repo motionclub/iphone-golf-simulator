@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 using GolfArcade.Tennis;
@@ -18,6 +18,9 @@ namespace GolfArcade.Hub.Menu
         RectTransform heroHot; MenuItem heroItem; Text heroHint;
         readonly List<(RectTransform box, MenuItem item, Text label)> emoteTiles = new List<(RectTransform, MenuItem, Text)>();
         bool emotePickerOpen;
+        // 12-05 (Adnan: "when ppl click their character they can click a button to get auto sent to this page, and their level is displayed"):
+        // under the emotes, a gold PROGRESSION button with your level that goes to the Progression tab (MenuHud.Progress.cs)
+        RectTransform progressTile; MenuItem progressTileItem; Text progressTileLabel;
         const float HeroHotW = 230, HeroHotH = 560, EmoteTileW = 250, EmoteTileH = 66;
 
         void BuildHeroEmotes()
@@ -41,6 +44,14 @@ namespace GolfArcade.Hub.Menu
                 box.gameObject.SetActive(false);
                 emoteTiles.Add((box, it, label));
             }
+            progressTile = BrandUi.Box(chrome, "Progression", 0, 0, EmoteTileW + 40, EmoteTileH + 8);
+            var pFace = BrandUi.Fill(progressTile, "Face");
+            var pEdge = BrandUi.Slant(pFace, "Edge", BrandColors.White, 10);
+            var pFill = BrandUi.Slant(pFace, "Fill", BrandColors.Gold, 10, 4);
+            progressTileLabel = BrandUi.Word(pFace, "Text", "PROGRESSION ›", BrandUi.ExtraBoldItalic, 28, BrandColors.NavyInk, TextAnchor.MiddleCenter);
+            progressTileItem = Item(progressTile, pFace, "hero-progression", "Progression", () => { CloseEmotePicker(); Go(Progress); }, 0);
+            progressTileItem.glow = k => { pEdge.color = Color.Lerp(BrandColors.White, BrandColors.NavyInk, k); pFill.color = Color.Lerp(BrandColors.Gold, BrandColors.White, k); };
+            progressTile.gameObject.SetActive(false);
         }
 
         void ToggleEmotePicker()
@@ -53,6 +64,11 @@ namespace GolfArcade.Hub.Menu
                 bool on = emotePickerOpen && i < ids.Length;
                 if (on) label.text = TennisEmotes.Name(ids[i]).ToUpperInvariant();
                 box.gameObject.SetActive(on);
+            }
+            if (progressTile)
+            {
+                progressTileLabel.text = MyLevel > 0 ? "LV " + MyLevel + "  ·  PROGRESSION ›" : "PROGRESSION ›";
+                progressTile.gameObject.SetActive(emotePickerOpen);
             }
             if (emotePickerOpen && emoteTiles.Count > 0) SetHovered(emoteTiles[0].item);
         }
@@ -70,6 +86,7 @@ namespace GolfArcade.Hub.Menu
             if (!emotePickerOpen) return;
             emotePickerOpen = false;
             foreach (var (box, _, _) in emoteTiles) box.gameObject.SetActive(false);
+            if (progressTile) progressTile.gameObject.SetActive(false);
         }
 
         /// Every frame: the hero's item over your hero on Home (sized by its distance), the emote tiles beside it while open.
@@ -94,6 +111,12 @@ namespace GolfArcade.Hub.Menu
                 box.anchorMin = box.anchorMax = Vector2.zero; box.pivot = new Vector2(0, .5f);
                 float x = Mathf.Min(p.x + HeroHotW * .55f * s, w - EmoteTileW - 24);
                 box.anchoredPosition = new Vector2(x, p.y - 40 * s - i * (EmoteTileH + 18));
+            }
+            if (progressTile && progressTile.gameObject.activeSelf)
+            {
+                progressTile.anchorMin = progressTile.anchorMax = Vector2.zero; progressTile.pivot = new Vector2(0, .5f);
+                float x = Mathf.Min(p.x + HeroHotW * .55f * s, w - EmoteTileW - 64);
+                progressTile.anchoredPosition = new Vector2(x, p.y - 40 * s - emoteTiles.Count * (EmoteTileH + 18) - 6);
             }
         }
     }

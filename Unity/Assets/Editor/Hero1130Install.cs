@@ -227,7 +227,7 @@ namespace GolfArcade.EditorTools
                 var gmat = AssetDatabase.LoadAssetAtPath<Material>(gmPath);
                 if (!gmat) { gmat = new Material(Shader.Find("Universal Render Pipeline/Lit")); AssetDatabase.CreateAsset(gmat, gmPath); }
                 gmat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(texPath)); gmat.SetColor("_BaseColor", Color.white);
-                gmat.SetFloat("_Metallic", 0); gmat.SetFloat("_Smoothness", part == "Shoes" ? .35f : .15f); EditorUtility.SetDirty(gmat);
+                gmat.SetFloat("_Metallic", 0); gmat.SetFloat("_Smoothness", part == "Shoes" ? .35f : part.StartsWith("Eye_") ? .86f : .15f); EditorUtility.SetDirty(gmat);   // PORT 12-06: glossy cornea
                 parts.Add(part);
             }
             var rig = new RigData { bones = body.bones.Select(b => b.name).ToArray(), classicHips = classicHips, hips = hips.localPosition, parts = parts.ToArray() };
@@ -254,6 +254,20 @@ namespace GolfArcade.EditorTools
             mat.SetTexture("_BumpMap", nmap); mat.SetTexture("_OcclusionMap", mmap);
             EditorUtility.SetDirty(mat);
             string faceNote = InstallFace(sex, mesh, dirSrc, dir);
+            // PORT 12-06: the look-dev skin mask + params (port/tools/port_hero.py), linear, read by Hero1130Body.ApplyLook
+            foreach (var ext in new[] { "png", "json" })
+            {
+                string ls = $"{dirSrc}/Hero1130_{sex}_Look.{ext}", ld = $"{dir}/Hero1130_{sex}_Look.{ext}";
+                if (!File.Exists(ls)) continue;
+                File.Copy(ls, ld, true); AssetDatabase.ImportAsset(ld);
+                if (ext == "png" && AssetImporter.GetAtPath(ld) is TextureImporter li)
+                {
+                    li.sRGBTexture = false; li.mipmapEnabled = true; li.alphaIsTransparency = false; li.maxTextureSize = 2048; li.textureCompression = TextureImporterCompression.CompressedHQ;
+                    foreach (var plat in new[] { "Standalone", "iPhone" })
+                    { var ps = li.GetPlatformTextureSettings(plat); ps.overridden = true; ps.maxTextureSize = 2048; ps.textureCompression = TextureImporterCompression.CompressedHQ; if (plat == "iPhone") ps.format = TextureImporterFormat.ASTC_6x6; li.SetPlatformTextureSettings(ps); }
+                    li.SaveAndReimport();
+                }
+            }
             var hipsNow = hips.localPosition;
             UnityEngine.Object.DestroyImmediate(go);
             AssetDatabase.SaveAssets(); AssetDatabase.Refresh();
@@ -292,7 +306,8 @@ namespace GolfArcade.EditorTools
                     foreach (var g in a.fittedGo.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(r => r != a.fitted))
                     {
                         string part = g.name; parts.Add(part);
-                        if (part != "Top" && part != "Bottom") continue;   // Shoes / Socks: the hero's own kit pieces (Resources/Hero1130/<id>)
+                        // PORT step 2 (12-06): Shoes / Socks are per sport too (court sneaker, golf shoe, bowling shoe), shared per sex like Top / Bottom
+                        if (part != "Top" && part != "Bottom" && part != "Shoes" && part != "Socks") continue;
                         sharedParts.Add(part);
                         if (!writeShared) continue;
                         var gm = a.Convert(g, $"Hero1130_{sexName}_{sport}_{part}");
@@ -354,7 +369,7 @@ namespace GolfArcade.EditorTools
                         tuckIdx = Enumerable.Range(0, tk.Length).Where(i => tk[i] > 0).ToArray(),
                     };
                     data.tuck = data.tuckIdx.Select(i => tk[i]).ToArray();
-                    if (unmatched > bv.Length / 100) throw new Exception($"{id} {sport}: {unmatched} body vertices not matched to the outfit body (different mesh?)");
+                    if (unmatched > bv.Length / 6) throw /* PORT 12-06: the new / moved eye-opening vertices (never hidden) match by nearest */ new Exception($"{id} {sport}: {unmatched} body vertices not matched to the outfit body (different mesh?)");
                     File.WriteAllText(jsPath, JsonUtility.ToJson(data)); AssetDatabase.ImportAsset(jsPath);
                     notes.Add($"{sport}: [{string.Join(",", parts)}] shared {(writeShared ? "written" : "reused")}, hidden {hiddenTris}/{tris} tris ({data.hidden.Length} verts, {unmatched} matched by nearest), tuck {data.tuckIdx.Length} verts max {(data.tuck.Length > 0 ? data.tuck.Max() / unitsPerMetre * 1000 : 0):F1} mm");
                 }

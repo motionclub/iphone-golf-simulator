@@ -741,7 +741,28 @@ namespace GolfArcade.UI
             }
             for(int i=0;i<markers.Length;i++)if(markers[i]&&loads!=null&&i<loads.Length)markers[i].anchoredPosition=new Vector2(markers[i].anchoredPosition.x,-(RailY+RailH*(1-Mathf.Clamp01(loads[i]))));
             float centre=loads==null||loads.Length==0?.94f:loads[pin>=0&&pin<loads.Length?pin:loads.Length-1];
-            PlaceSweetSpot(Mathf.Min(centre,.94f));
+            PlaceSweetSpot(Mathf.Min(pinPower>=0?pinPower:centre,.94f));
+        }
+        /// 12-04 (Adnan: "more about seeing where the hole is and hitting it there"): the power that reaches the pin with this club. The gold
+        /// zone sits there and a red PIN tag stands beside it, so the swing is "fill the bar to the tag". Negative: out of reach or a putt
+        /// (the gold zone goes back to where the checkpoints put it).
+        float pinPower=-1;RectTransform pinTag;
+        public void SetPinPower(float power)
+        {
+            pinPower=power;
+            if(!pinTag&&power>=0){
+                var tag=UiKit.Panel(meterRoot,"Pin power tag",new Color(.91f,.21f,.18f),new Vector2(0,1),new Vector2(0,1),Vector2.zero,new Vector2(S(40,64),S(18,30)),false);
+                tag.raycastTarget=false;pinTag=tag.rectTransform;pinTag.pivot=new Vector2(0,.5f);
+                var word=UiKit.Label(pinTag,"Word",(int)S(12,20),TextAnchor.MiddleCenter,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero,UiKit.Display,false);
+                word.text="PIN";word.color=Color.white;word.raycastTarget=false;
+            }
+            if(pinTag){
+                pinTag.gameObject.SetActive(power>=0);
+                // right of the percent labels, level with the gold zone
+                if(power>=0)pinTag.anchoredPosition=new Vector2(RailX+RailW+RailRim+S(70,112),-(RailY+RailH*(1-Mathf.Clamp01(Mathf.Min(power,.94f)))));
+            }
+            if(power>=0)PlaceSweetSpot(Mathf.Min(power,.94f));
+            else{float centre=checkpointLoads==null||checkpointLoads.Length==0?.94f:checkpointLoads[checkpointLoads.Length-1];PlaceSweetSpot(Mathf.Min(centre,.94f));}
         }
         void PlaceSweetSpot(float centre)
         {

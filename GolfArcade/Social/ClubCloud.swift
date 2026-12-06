@@ -148,7 +148,8 @@ final class ClubCloud {
             while !Task.isCancelled {
                 await self?.tick()
                 // (every 30 s in a solo match: presence still goes out inside its 45 s, knocks wait for the match to end)
-                try? await Task.sleep(for: .seconds(SportsSession.shared.soloMatchActive ? 30 : 5))
+                // (12-04: and in a match with other phones while everyone in it is there, SportsSession.matchQuiet)
+                try? await Task.sleep(for: .seconds(SportsSession.shared.matchQuiet ? 30 : 5))
             }
         }
     }
@@ -215,7 +216,7 @@ final class ClubCloud {
     /// The words texted to a phone number: the link (Apple's, iOS 26) or the code, and where to get the game.
     func message(from name: String) -> String {
         let code = code.map(Self.pretty) ?? ""
-        var lines = ["\(name) wants to play MotionSports with you!"]
+        var lines = ["\(name) wants to play MotionClub with you!"]
         if let link { lines.append("Tap to join: \(link.absoluteString)") }
         if let store = Bundle.main.object(forInfoDictionaryKey: "ClubAppStoreURL") as? String, !store.isEmpty { lines.append("Get the game: \(store)") }
         lines.append("Then open Friends and enter code \(code)")

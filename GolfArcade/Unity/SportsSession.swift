@@ -52,6 +52,10 @@ final class SportsSession {
     var graphicsPreset: GraphicsQuality { GraphicsSettings.resolved(choice: graphicsQuality) }
     /// A match is on with no other phone in it: the app's background checks (Game Center inbox, iCloud, friends) slow down or wait.
     var soloMatchActive: Bool { active && multiplayerMatchID == nil }
+    /// 12-04: any match that is on and needs nothing from those checks: a solo one, or one with other phones while everyone in it
+    /// is there (MultiplayerService.matchLinkSteady). The Game Center inbox and iCloud reads wait for it as they did for solo only;
+    /// a dropped or quiet player, or the match's end, and they run as usual.
+    var matchQuiet: Bool { active && (multiplayerMatchID == nil || MultiplayerService.shared.matchLinkSteady) }
     var tennisCamera = UserDefaults.standard.string(forKey: "sports.tennisCamera") ?? "chase" {
         didSet { UserDefaults.standard.set(tennisCamera, forKey: "sports.tennisCamera") }
     }
@@ -172,12 +176,17 @@ final class SportsSession {
     var tennisControllerActive = false
     var paused = true { didSet { routeSamples() } }
     var ready = false
+    /// A companion is a game display, but never a UIKit external display.
+    var hasPlayScreen: Bool { displayConnected || NearbyPlayScreen.shared.availableForGame }
+    private(set) var usesScreenCast = false
+    private var stayHandheldWithTV = false
+    var usesExternalScreen: Bool { active && runtimeExternalDisplay }
     var displayConnected = false {
         didSet {
             guard displayConnected != oldValue else { return }
             TennisMenu.shared.displayChanged(connected: displayConnected)
             // A tennis lobby needs a TV on one of its two phones, and shows who has it.
-            MultiplayerService.shared.setScreen(displayConnected || Self.benchmark)
+            MultiplayerService.shared.setScreen(hasPlayScreen || Self.benchmark)
         }
     }
     /// For the racket controller: the scoreboard and where recent hits met the strings.
@@ -416,7 +425,7 @@ final class SportsSession {
         if ownsTV || !sharesTV, let raw = glowFill.delay {
             let delay = raw + SportsGlow.gameFrameLead
             tvDelay = delay; latencyReading = delay; checkTimingOnResume = false
-            SportsTiming.storePicture(delay, for: SportsTiming.currentTV(), defaults: timingStore)
+            SportsTiming.storePicture(delay, for: timingScreenKey, defaults: timingStore)
             // this TV's timing as play last left it, unless the picture has moved since (a new picture mode, another box)
             let lag = timingCalibration.map { abs($0 - delay) < 0.06 ? $0 : delay } ?? delay
             command("latency", value: lag)
@@ -474,7 +483,11 @@ final class SportsSession {
     /// The timing check's result for the TV in use (seconds of lag from what the player sees
     /// to the swing registering): the whole chain, picture delay and swing detection alike, refined
     /// by play at the end of every match. Kept per output route (SportsTiming.currentTV).
-    var timingCalibration: Double? { SportsTiming.storedChain(for: SportsTiming.currentTV(), defaults: timingStore) }
+    private var timingScreenKey: String {
+        if usesScreenCast { return "Nearby screen: " + (NearbyPlayScreen.shared.pairedName ?? "Display") }
+        return SportsTiming.currentTV()
+    }
+    var timingCalibration: Double? { SportsTiming.storedChain(for: timingScreenKey, defaults: timingStore) }
     /// Where the per-TV timing lives (tests use their own suite).
     var timingStore: UserDefaults = .standard
     /// The lag Unity should start from: the timing check, else the camera's measurement.
@@ -642,10 +655,10 @@ final class SportsSession {
         guard measuringDelay else { return }
         measuringDelay = false; tvFlashing = false; motion.setDelayProbe(false); timingPrompt = true
         if let delay = SportsDelayProbe.combine(flashDelays) {
-            tvDelay = delay; SportsTiming.storePicture(delay, for: SportsTiming.currentTV(), defaults: timingStore)
+            tvDelay = delay; SportsTiming.storePicture(delay, for: timingScreenKey, defaults: timingStore)
             timingNote = String(format: "Screen delay measured: %.0f ms. The swing check will verify your timing.", delay * 1000)
         } else {
-            tvDelay = SportsTiming.storedPicture(for: SportsTiming.currentTV(), defaults: timingStore) ?? timingCalibration ?? 0
+            tvDelay = SportsTiming.storedPicture(for: timingScreenKey, defaults: timingStore) ?? timingCalibration ?? (usesScreenCast ? 0.05 : 0)
             timingNote = tvDelay > 0 ? "Flashes were unclear. Using this screen's last measurement; you can retry."
                 : "Flashes were unclear. Point the rear camera at the screen and retry, or use the swing check."
         }
@@ -761,7 +774,7 @@ final class SportsSession {
         // 11-21: tennis finds the TV with the camera, so it is asked for right before tennis loads (never at launch), with our card
         // first; refused, the card says how to turn it on and the launch goes on by itself once it is on. Every tennis launch
         // passes here (menu, lesson, nearby, online), so the launch is kept whole and made again from the card.
-        if sport == "tennis", !Self.benchmark, displayConnected || multiplayerMatchID != nil, PermissionGate.shared.cameraNeedsCard {
+        if sport == "tennis", !Self.benchmark, hasPlayScreen || multiplayerMatchID != nil, PermissionGate.shared.cameraNeedsCard {
             let extras = launchExtras, match = (multiplayerMatchID, multiplayerControllerOnly, multiplayerSplit, multiplayerSeat)
             let full = forceFullCalibration, venue = tennisVenue
             PermissionGate.shared.requireCamera(then: { [weak self] in
@@ -781,17 +794,29 @@ final class SportsSession {
         let preview = Self.benchmark && !displayConnected
         NSLog("[SportsSession] launch sport=%@ mode=%@",sport,preview ? "phone-preview" : "external-controller")
         // From the menu on the TV: what the launch is made from (a mode's station, or "menu"); nil for any other launch.
-        let bay = Self.benchmark || multiplayerControllerOnly || (castScreen && !displayConnected) ? nil : HubSession.shared.bayForLaunch()
+        let paired = NearbyPlayScreen.shared.availableForGame && !castScreen && !multiplayerCasting
+            && (sport != "tennis" || !multiplayerControllerOnly) && !Self.benchmark
+        if paired, !SportsRuntime.shared().screenCastAvailable() {
+            status = "This build can’t cast to a phone or iPad. Update the app on your iPhone."
+            return
+        }
+        let phoneSport = sport == "golf" || sport == "bowling"
+        let handheldWithTV = displayConnected && phoneSport && !Self.benchmark && !multiplayerControllerOnly
+            && !multiplayerCasting && PlayFlow.shared.selectedOutput == .phoneOnly
+        let externalOutput = displayConnected && !paired && !handheldWithTV
+        let bay = Self.benchmark || paired || handheldWithTV || multiplayerControllerOnly || (castScreen && !displayConnected) ? nil : HubSession.shared.bayForLaunch()
         // golf and bowling never need a TV: with none, they play on this phone, held upright (handheld play). A party guest
         // without a TV plays its own copy of the round there too, whoever else has one. Tennis still asks for one.
         // With a phone as the screen (phone casting), that phone shows the game full screen and every other phone is only a controller.
         let castOnPhone = castScreen && !displayConnected && !Self.benchmark
-        let phoneGame = (sport == "bowling" || sport == "golf") && !displayConnected && !Self.benchmark && bay == nil && !castScreen && !multiplayerCasting
-        guard let window = castOnPhone || phoneGame ? SportsDisplays.shared.phonePlayWindow() : bay != nil ? SportsDisplays.shared.external : Self.benchmark ? SportsDisplays.shared.benchmarkWindow() : multiplayerControllerOnly ? SportsDisplays.shared.multiplayerControllerWindow() : SportsDisplays.shared.gameWindow(preview:preview) else {
+        let phoneGame = !paired && phoneSport && !externalOutput && !Self.benchmark && bay == nil && !castScreen && !multiplayerCasting
+        guard let window = paired || castOnPhone || phoneGame ? SportsDisplays.shared.phonePlayWindow(usingPhone: paired || handheldWithTV) : bay != nil ? SportsDisplays.shared.external : Self.benchmark ? SportsDisplays.shared.benchmarkWindow() : multiplayerControllerOnly ? SportsDisplays.shared.multiplayerControllerWindow() : SportsDisplays.shared.gameWindow(preview:preview) else {
             Analytics.track("tv_required", ["sport": sport, "online": String(multiplayerMatchID != nil)])
             status="Connect a TV or Mac with AirPlay or a wired display to play. This phone is your controller."; return
         }
         phonePlay = phoneGame
+        usesScreenCast = paired
+        stayHandheldWithTV = handheldWithTV
         HubSession.shared.runtimeTaken(bay: bay)   // the match scene replaces the Plaza (behind it, from a bay)
         // the menu's heroes are off screen for the whole match: let their decoded meshes go (the menu decodes them again)
         MatchHeroData.releaseCache()
@@ -799,7 +824,7 @@ final class SportsSession {
         savePlayers(); sessionID=UUID().uuidString; sessionToken=Int32.random(in:1...Int32.max); ready=false; paused=true; active=true; tennisControllerActive=false
         aimFeedTask?.cancel(); aimTimeoutTask?.cancel(); aimLesson=nil; aimChecked=false; aimWaiting=false; aimSwing=nil; shotAim=0; shotDepth=0.75
         resultPresentationReady = true; finishedMatch=nil; lastMatchStats=nil; swingSequence=0; target=0; power=0; aim=0; measuringDelay=false; delayTip=""; checkingTiming=false; timingPrompt=false; timingNote=""
-        tvDelay = SportsTiming.storedPicture(for: SportsTiming.currentTV(), defaults: timingStore) ?? 0; appliedSharedDelay = nil; learnedLag = nil; calibrationExplain = false
+        tvDelay = SportsTiming.storedPicture(for: timingScreenKey, defaults: timingStore) ?? (usesScreenCast ? 0.05 : 0); appliedSharedDelay = nil; learnedLag = nil; calibrationExplain = false
         golfController = .waiting; golfControllerMap = nil
         setupStage = .scan; axisGate = SportsAxisGate(); phase="calibrating"; feedback=""; golfPhase=""; golfHasNextHole=false; golfShotReady=false; golfSwingState=0; golfTap=GolfTapSwing(); stamina=1
         multiplayerSetupStarted = false; setupTurnWaitingFor = nil; setupProblem = ""; pointedWhileLoading = false
@@ -819,14 +844,14 @@ final class SportsSession {
             matchEmotes = EmoteCatalog.normalized(local.loadout?.emotes)
         }
         motion.setAimProfile(storedAimProfile())
-        pending=["holeFlyover":holeFlyover,"intros":consumePresentationIntroCut(),"bigMoments":presentationBigMoments,"presentationConstrained":reduceMotion || ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical,"version":1,"session":sessionID,"action":"start","sport":sport,"playerID":p.id.uuidString,"playerName":p.name,"female":p.standardFemale,"skin":p.standardSkin,"left":p.handedness == .left,"sound":sound && !(multiplayerControllerOnly && !phonePlay && (sport == "tennis" || !displayConnected)),"phonePlay":phonePlay,"castScreen":castOnPhone,"castController":multiplayerCasting && !castScreen,"haptics":haptics,"touch":preview,"token":Int(sessionToken),"fps":GraphicsSettings.fps,"quality":graphicsPreset.rawValue,"bench":SportsSession.benchmark,"difficulty":tennisDifficulty,"venue":sport == "tennis" ? tennisVenue : sport == "bowling" ? bowlingVenue : "resort",
+        pending=["holeFlyover":holeFlyover,"intros":consumePresentationIntroCut(),"bigMoments":presentationBigMoments,"presentationConstrained":reduceMotion || ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical,"version":1,"session":sessionID,"action":"start","sport":sport,"playerID":p.id.uuidString,"playerName":p.name,"female":p.standardFemale,"skin":p.standardSkin,"left":p.handedness == .left,"sound":sound && !(multiplayerControllerOnly && !phonePlay && (sport == "tennis" || !displayConnected)),"phonePlay":phonePlay,"castScreen":castOnPhone,"companionScreen":paired,"castController":multiplayerCasting && !castScreen,"haptics":haptics,"touch":preview,"token":Int(sessionToken),"fps":GraphicsSettings.fps,"quality":graphicsPreset.rawValue,"bench":SportsSession.benchmark,"difficulty":tennisDifficulty,"venue":sport == "tennis" ? tennisVenue : sport == "bowling" ? bowlingVenue : "resort",
                  "shirt":p.outfitHex("shirt") ?? "","shorts":p.outfitHex("shorts") ?? "","accent":p.outfitHex("accent") ?? "","racket":p.outfitHex("racket") ?? "","hat":p.hat.accessoryID,
                  "skinHex":p.skinHex,"hairHex":p.hairHex,
                  "tips":false,"overscan":overscan,"tennisCamera":tennisCamera,
                  "hairStyle":p.hairStyle,"haircut":p.shownHaircut,"hairColor":p.hairColor,"faceShape":p.faceShape,
                  "heightChoice":p.heightChoice,"buildChoice":p.buildChoice,"bodySize":p.bodySize,
                  "loadout":p.loadoutPayload(sport:Sport(rawValue:sport) ?? .tennis)]
-        runtimeExternalDisplay = displayConnected
+        runtimeExternalDisplay = externalOutput
         pending?["external"] = runtimeExternalDisplay
         pending?["clubSkin"] = p.equipped(.club, sport: .golf).id
         pending?["ballSkin"] = p.equipped(.ball, sport: .golf).id
@@ -887,8 +912,15 @@ final class SportsSession {
     }
     private func loadCoveredRuntime(in window: UIWindow) {
         // (the runtime lends its view to a window on this phone for a controller replica and for handheld play alike)
-        do { try SportsRuntime.shared().load(in:window,controllerReplica:multiplayerControllerOnly || phonePlay || castScreen) }
+        do { try SportsRuntime.shared().load(in:window,controllerReplica:multiplayerControllerOnly || phonePlay || castScreen || usesScreenCast) }
         catch { failStartup(error.localizedDescription); return }
+        if usesScreenCast {
+            SportsDisplays.shared.showPhonePlay()
+            guard NearbyPlayScreen.shared.startCasting() else {
+                failStartup("The paired screen isn’t available. Connect it and try again.")
+                return
+            }
+        }
         RacketFeel.apply(self)
         SportsRuntime.shared().clearTennisResult()
         SportsDisplays.shared.restorePhoneControls()
@@ -1085,7 +1117,7 @@ final class SportsSession {
                                                         "ms": Double(message).map { $0.isFinite ? String(Int($0)) : "" } ?? "", "link": SportsTiming.currentLink().rawValue]))
         let note: String
         if let ms = Double(message), ms.isFinite, ms >= 0 {
-            if ownsTV { SportsTiming.storeChain(ms / 1000, for: SportsTiming.currentTV(), defaults: timingStore); checkTimingOnResume = false }
+            if ownsTV { SportsTiming.storeChain(ms / 1000, for: timingScreenKey, defaults: timingStore); checkTimingOnResume = false }
             note = String(format: "Timing set — %.0f ms.", ms)
         } else {
             note = "The game will refine your timing as you play."
@@ -1161,7 +1193,7 @@ final class SportsSession {
             SportsDiagnostics.write("resume: this phone was dropped from the match while paused; leaving")
             HubSession.shared.leaveOnlineMatch(); MultiplayerService.shared.noteDroppedWhilePaused(); return
         }
-        guard displayConnected || multiplayerControllerOnly || phonePlay || castScreen else { pause(reason: "Reconnect your TV or Mac to continue."); return }
+        guard hasPlayScreen || multiplayerControllerOnly || phonePlay || castScreen else { pause(reason: "Reconnect your screen to continue."); return }
         guard sport != "tennis" || setupStage == .playing else { status = SportsMotion.pointPrompt; SportsDiagnostics.write("resume blocked setup=\(setupStage)"); return }
         guard ready, phase == "steering" else { status="Tap Ready to set your center and play."; SportsDiagnostics.write("resume blocked ready=\(ready) phase=\(phase)"); return }
         menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true
@@ -1174,7 +1206,7 @@ final class SportsSession {
     func readyToPlay() {
         if showsOnlineTennisSetup { finishMultiplayerCalibration(); return }
         // bowling with no TV plays on this phone (phonePlay): it is its own display
-        guard displayConnected || multiplayerControllerOnly || phonePlay || castScreen, active, ready, loading.finished else {
+        guard hasPlayScreen || multiplayerControllerOnly || phonePlay || castScreen, active, ready, loading.finished else {
             SportsDiagnostics.write("ready blocked display=\(displayConnected) active=\(active) ready=\(ready) loaded=\(loading.finished)"); return
         }
         // 11-27 (Adnan: "once someone pauses resuming will not fix it"): a match already under way, so Ready / Resume ends a pause.
@@ -1223,7 +1255,7 @@ final class SportsSession {
     }
     /// Unity renders the timing ball on the TV; motion samples keep flowing from the phone.
     func startTimingCheck() {
-        guard active, ready, loading.finished, displayConnected || multiplayerControllerOnly, sport == "tennis",
+        guard active, ready, loading.finished, hasPlayScreen || multiplayerControllerOnly, sport == "tennis",
               setupStage == .timing, !checkingTiming, !measuringDelay, timingGoAt == nil else { return }
         guard motion.axisLocked, motion.calibrate() else { return }
         // one TV: the ball on it is everyone's, so it starts when every player has tapped Start (2.5 s after the last tap)
@@ -1268,7 +1300,7 @@ final class SportsSession {
         axisGate=SportsAxisGate(); axisGate.message = "Point the back of your phone at the TV."
         status = axisGate.message
         // point and fill (11-22): the circle on the TV, read by the camera, replaces the hold button, the flashes and the timing check
-        if sport == "tennis", displayConnected || sharesTV { endGlow(); beginGlow() } else { motion.beginPointing(travel:travel) }
+        if sport == "tennis", !usesScreenCast, displayConnected || sharesTV { endGlow(); beginGlow() } else { motion.beginPointing(travel:travel) }
     }
     /// The hold button went down.
     func pressPoint() {
@@ -1327,7 +1359,7 @@ final class SportsSession {
         return ownsTV ? .waitingToPoint : .waitingForTV
     }
     /// This phone's game is the one on the TV (solo, the phone with the shared TV, or a TV of one's own).
-    var ownsTV: Bool { displayConnected && !multiplayerControllerOnly }
+    var ownsTV: Bool { (displayConnected || usesScreenCast) && !multiplayerControllerOnly }
     /// One TV for every player in the room (a split view).
     var sharesTV: Bool {
         multiplayerMatchID != nil && (MultiplayerService.shared.lobby?.competitors.contains { $0.view == .split } ?? false)
@@ -1367,7 +1399,7 @@ final class SportsSession {
                 tvDelay = SportsTiming.storedPicture(for: SportsTiming.currentTV(), defaults: timingStore) ?? timingCalibration ?? 0
                 command("latency", value: startingLag)
                 if multiplayerSplit, startingLag > 0 { MultiplayerService.shared.setScreenDelay(startingLag) }
-                timingNote = startingLag > 0 ? "Using this TV's saved timing." : "Your first few swings set the timing."
+                timingNote = usesScreenCast ? "Your first few swings fine-tune the screen timing." : startingLag > 0 ? "Using this TV's saved timing." : "Your first few swings set the timing."
                 SportsDiagnostics.write(String(format: "setup without the circle's timing tv=%@ lag=%.3f", SportsTiming.currentTV(), startingLag))
             }
             completeTimingCalibration(message: timingNote)
@@ -1572,8 +1604,8 @@ final class SportsSession {
             try? data.write(to: directory.appendingPathComponent("L1_load_timing.json"), options: .atomic)
         }
         if displayConnected { SportsDisplays.shared.external?.isHidden=true }
-        else if phonePlay || castScreen { SportsDisplays.shared.showPhonePlay(); if castScreen { SportsDisplays.shared.phoneOrientationChanged() } }
-        else { SportsDisplays.shared.restorePhoneControls() }
+        if phonePlay || castScreen || usesScreenCast { SportsDisplays.shared.showPhonePlay(); if castScreen { SportsDisplays.shared.phoneOrientationChanged() } }
+        else if !displayConnected { SportsDisplays.shared.restorePhoneControls() }
         // Compensate from the first point with the last measurement of this TV; the
         // setup re-times it when the camera is aimed at it.
         if displayConnected && startingLag>0 { command("latency",value:startingLag) }
@@ -1833,7 +1865,7 @@ final class SportsSession {
     /// controller. A party or phone-casting game stays where it is (the launch warned: HandheldTVNote).
     func routeGameToExternalDisplay() {
         guard active, ready, let window = SportsDisplays.shared.external else { return }
-        if castScreen || multiplayerCasting { return }
+        if castScreen || multiplayerCasting || usesScreenCast || stayHandheldWithTV { return }
         let fromHandheld = phonePlay
         if fromHandheld {
             guard multiplayerMatchID == nil else {
@@ -1896,7 +1928,13 @@ final class SportsSession {
         pointClips.reset()
         HubSession.shared.sessionEnded(finished: finishedMatch != nil || multiplayerMatchID != nil)   // a party comes back to its bay together
         multiplayerMatchID=nil; multiplayerSeat = -1; multiplayerControllerOnly=false; multiplayerSplit=false; multiplayerCasting=false
-        if phonePlay || castScreen { phonePlay = false; castScreen = false; SportsDisplays.shared.endPhonePlay(); SportsDisplays.shared.phoneOrientationChanged() }
+        if phonePlay || castScreen || usesScreenCast {
+            NearbyPlayScreen.shared.stopCasting()
+            phonePlay = false; castScreen = false; usesScreenCast = false
+            SportsDisplays.shared.endPhonePlay()
+            SportsDisplays.shared.phoneOrientationChanged()
+        }
+        stayHandheldWithTV = false
         if unityControllerShown { unityControllerShown = false; SportsRuntime.shared().showUnity(onPhone: false) }
         command("end")
         if sport == "tennis", retainCourtDirectionForRematch || motion.axisLocked {
@@ -1947,7 +1985,7 @@ final class SportsSession {
     func runtimeDidRender(renderedAt: Double?) {
         let firstReady = !ready
         pending = nil; ready = true
-        if displayConnected && !runtimeExternalDisplay { routeGameToExternalDisplay() }
+        if displayConnected && !runtimeExternalDisplay && !usesScreenCast { routeGameToExternalDisplay() }
         loading.markReady(now: Date(timeIntervalSince1970: renderedAt.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? ProcessInfo.processInfo.systemUptime))
         if multiplayerMatchID != nil, firstReady {
             MultiplayerService.shared.runtimeLoaded(readyAfter: loading.secondsUntilLift)
@@ -1976,7 +2014,10 @@ final class SportsSession {
         for _ in 0..<64 {
             guard let json=SportsRuntime.shared().pollEvent(),let data=json.data(using:.utf8),
                   let event=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else { break }
+            // (12-04: only in development builds: every event of a match was written to the system log on the main thread)
+            #if DEBUG
             if !["feedback", "golfController"].contains(event["type"] as? String ?? "") { NSLog("[SportsSession] %@",json) }
+            #endif
             if event["type"] as? String == "boot" { loading.markBoot(); sendPending(); continue }
             guard event["session"] as? String == sessionID else { continue }
             // the pointer menu is still on the TV while this match loads behind it: its events are the menu's

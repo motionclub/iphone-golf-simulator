@@ -154,6 +154,8 @@ namespace GolfArcade.Game
                 case "menuShopState": hud.SetShop(m.mode); return true;   // ITEM SHOP 12-03: the free offers and which are claimed (ItemShop, LockerCatalog.swift)
                 case "menuTutorialState": hud.SetTutorial(m.mode); return true;
                 case "menuCoach": hud.SetCoach(m.mode); return true;   // the first-launch tip over the menu (OnboardingFlow.coach), "" = none   // PLAY → Tutorial: the lock and the lessons' state (OnboardingFlow.menuState)
+                case "menuBoardState": hud.SetBoards(m.mode); return true;
+                case "menuProgressState": hud.SetProgress(m.mode); return true;   // PROGRESSION tab 12-05 (ProgressionMenu.swift)   // SEASONS 12-05: the Leaderboards screen (Leaderboards.swift json)
                 case "menuDailyState": hud.SetDaily(m.mode); return true;   // today's Daily Hole in One and the world board (DailyHoleInOne.swift)   // the TV's match setup, described by the phone (MenuSetup.swift)
                 case "menuTag": hud.SetFriendTag(m.remote ?? "", m.mode); return true;
                 case "menuMirror":

@@ -354,7 +354,6 @@ final class TennisMenu {
             // Change court after a match: the same match again, but the court picker first.
             if let launch { result = nil; postMatch = nil; launchOrigin = hubAfter(launch); begin(launch, onPhone: !session.displayConnected) }
         case "homePlay": show(.party)
-        // Aim calibration: a practice court where the player swings at left / straight / right targets (SportsSession.beginAimingSetup)
         case "campaignPlay":
             if campaign.unlocked(selectedRound) { play(round: selectedRound) } else { refuse("Win the previous round to unlock") }
         case "quickStart":
@@ -607,11 +606,12 @@ final class TennisMenu {
 
     /// A lesson (PLAN_Onboarding_GolfLesson.md): no map, its own practice venue, from `station` on.
     func beginLesson(_ sport: Sport, station: Int) {
+        guard PlayFlow.shared.ensureSelectedScreenForLaunch() else { return }
         guard !online.service.hasFriendsInLobby else { refuse(HubSession.soloLockMessage); return }
         launch = MenuLaunch(sport: sport, mode: .tutorial); launchOrigin = .main; result = nil; pendingPick = nil
         SportsDisplays.shared.refresh()
         // golf and bowling lessons play handheld on a phone with no TV; tennis needs one (PlaySafeGate offers to put it off)
-        guard session.displayConnected || sport.playsOnPhone else {
+        guard session.hasPlayScreen || sport.playsOnPhone else {
             // (the .connect screen is a TV screen: with no TV, nothing showed it) the sheet, and the lesson starts once the TV is there
             TVConnect.shared.present(title: "Tennis plays on your TV", sport: sport) { [weak self] in self?.beginLesson(sport, station: station) }
             return
@@ -688,7 +688,7 @@ final class TennisMenu {
         }
         SportsDisplays.shared.refresh()
         // golf and bowling never need a TV: with none, the phone plays them held upright (handheld play, PLAN_PhonePlay)
-        guard session.displayConnected || launch.sport.playsOnPhone else {
+        guard session.hasPlayScreen || launch.sport.playsOnPhone else {
             // (the .connect screen is a TV screen: with no TV, nothing showed it) the sheet, and the match starts once the TV is there
             let picked = launch
             TVConnect.shared.present(title: "\(picked.sport.rawValue.capitalized) plays on your TV", sport: picked.sport) { [weak self] in
@@ -736,7 +736,11 @@ final class TennisMenu {
     func matchFinished(won: Bool, score: String) {
         guard session.active, let launch else { return }
         progress.recordMatch(won: won)
-        if launch.tournament { TennisTournamentPlay.shared.record(MatchResult(won: won, score: score, round: launch.round ?? 0)) }
+        if launch.tournament {
+            TennisTournamentPlay.shared.record(MatchResult(won: won, score: score, round: launch.round ?? 0))
+            // 12-04: recorded once. A rematch (or a second result) is a friendly: it must not count as the draw's next match
+            self.launch?.tournament = false
+        }
         if launch.mode == .campaign, let round = launch.round {
             campaign.record(round: round, won: won)
             result = MatchResult(won: won, score: score, round: round)
@@ -1341,6 +1345,12 @@ extension OnlineLobbyMenu {
             if let data = payload.data(using:.utf8), let result = try? JSONSerialization.jsonObject(with:data) as? [String:Any], result["reason"] as? String == "complete", let seat = result["winner"] as? Int, seat >= 0 {
                 self.winnerID = self.service.lobby?.participants.first { $0.seat == seat }?.id
                 if let winner = self.service.lobby?.participants.first(where: { $0.id == self.winnerID }) { line = winner.id == self.service.localID ? "You won!" : "\(winner.name) won" }
+                // (doubles: the winner is a team, seat % 2; 12-05 a CPU team has nobody in its seats)
+                if let lobby = self.service.lobby, lobby.doubles == true, seat < 2 {
+                    let team = lobby.participants.filter { $0.seat >= 0 && $0.seat % 2 == seat }
+                    let mine = lobby.participants.first { $0.id == self.service.localID }.map { $0.seat >= 0 && $0.seat % 2 == seat } ?? false
+                    line = mine ? "You won!" : team.isEmpty ? "The CPU team won" : "\(team.map(\.name).joined(separator: " & ")) won"
+                }
             }
             SportsDisplays.shared.showMatchControls()
             HubSession.shared.onlineMatchFinished(line)

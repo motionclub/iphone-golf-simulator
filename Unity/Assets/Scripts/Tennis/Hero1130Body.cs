@@ -62,9 +62,30 @@ namespace GolfArcade.Tennis
             // mid-tones and shade: a burgundy face); a little less chroma going in keeps the rendered skin brown. HERO_MALE_SAT overrides.
             if (!female && skin.HasProperty("_Saturation"))
                 skin.SetFloat("_Saturation", float.TryParse(Environment.GetEnvironmentVariable("HERO_MALE_SAT"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ms) ? ms : id.StartsWith("black") ? .80f : id.StartsWith("hispanic") ? .90f : .94f);   // per hero: the darker the tone, the more the grade pushed it
+            ApplyLook(skin, id);
             skin.SetVector("_FaceProj", proj); skin.SetFloat("_FaceMapOn", 1); if (float.TryParse(Environment.GetEnvironmentVariable("HERO_1130_FACE_DEBUG"), out var fdbg) && fdbg > 0) skin.SetFloat("_FaceDebug", fdbg);
             return true;
         }
+
+        /// PORT 12-06 (work/char-quality-1205/port, Adnan "new faces skin ... put in the game fully"): the approved look-dev skin
+        /// (Resources/Hero1130/<id>/Hero1130_<id>_Look.png + _Look.json from port/tools/port_hero.py): hair matte lobe, eye-zone /
+        /// throat spec cut, per-hero highlight level, tint, roughness and scatter. HERO_1130_LOOK=0 = off.
+        [Serializable] class LookData { public float specTintMix, scatterWeight, roughMult = 1, specLevel = .62f, hairSpec = .26f; public int rimAO; }
+        static void ApplyLook(Material skin, string id)
+        {
+            if (!skin.HasProperty("_LookOn") || Environment.GetEnvironmentVariable("HERO_1130_LOOK") == "0") return;
+            var tex = Resources.Load<Texture2D>($"Hero1130/{id}/Hero1130_{id}_Look");
+            var js = Resources.Load<TextAsset>($"Hero1130/{id}/Hero1130_{id}_Look");
+            if (!tex || !js) return;
+            var d = JsonUtility.FromJson<LookData>(js.text);
+            skin.SetTexture("_LookMap", tex);
+            skin.SetVector("_LookParams", new Vector4(d.specTintMix, d.roughMult, d.hairSpec, d.rimAO));
+            if (skin.HasProperty("_SkinSpecular")) skin.SetFloat("_SkinSpecular", skin.GetFloat("_SkinSpecular") * d.specLevel / .62f);
+            if (skin.HasProperty("_SkinScatter")) skin.SetFloat("_SkinScatter", skin.GetFloat("_SkinScatter") * d.scatterWeight / .30f);
+            skin.SetFloat("_LookOn", 1);
+        }
+        /// PORT 12-06: the real eyeballs (FBX parts Eye_L / Eye_R, weighted to Head) are worn with every outfit.
+        public static bool IsEye(string part) => part != null && part.StartsWith("Eye_");
 
         static readonly System.Collections.Generic.Dictionary<Mesh, Mesh> covered = new System.Collections.Generic.Dictionary<Mesh, Mesh>();
 
@@ -203,9 +224,9 @@ namespace GolfArcade.Tennis
             worn.Remove(hero); if (outfit != null) worn.Add(hero, outfit.sport);
             built.Remove(hero); built.Add(hero, new Built { id = sex, hidden = outfit?.hidden, tuckIdx = outfit?.tuckIdx });
             if (Environment.GetEnvironmentVariable("HERO_1130_GARMENTS") != "0")
-                foreach (var part in outfit?.parts ?? data.parts ?? new string[0])
+                foreach (var part in (outfit?.parts ?? data.parts ?? new string[0]).Where(p => !IsEye(p)).Concat((data.parts ?? new string[0]).Where(IsEye)))
                 {
-                    bool sharedPart = outfit != null && outfit.sharedParts != null && Array.IndexOf(outfit.sharedParts, part) >= 0;
+                    bool sharedPart = !IsEye(part) && outfit != null && outfit.sharedParts != null && Array.IndexOf(outfit.sharedParts, part) >= 0;
                     var gm = sharedPart ? Resources.Load<Mesh>($"{outfit.shared}_{part}_Mesh") : Resources.Load<Mesh>($"Hero1130/{sex}/Hero1130_{sex}_{part}_Mesh");
                     var gmat = sharedPart ? Resources.Load<Material>($"{outfit.shared}_{part}") : Resources.Load<Material>($"Hero1130/{sex}/Hero1130_{sex}_{part}");
                     if (!gm || !gmat) { Debug.LogError("[Hero1130] missing garment " + part); continue; }
@@ -228,7 +249,7 @@ namespace GolfArcade.Tennis
             if (list.Count > 0 && outfit != null && outfit.hidden != null && HideCovered)
             {
                 body.sharedMesh = OutfitCut(mesh, outfit.sport, outfit.hidden, outfit.tuckIdx, outfit.tuck);
-                Hero1130Lining.Add(body, mesh, outfit.sport, outfit.hidden, list, outfit.tuckIdx);   // GARMENT LINING 12-04: the covered skin near an opening as the garment's inner layer (no see-through gap)
+                Hero1130Lining.Add(body, mesh, outfit.sport, outfit.hidden, list, outfit.tuckIdx, outfit.tuck, hero.female);   // GARMENT LINING 12-04: the covered skin near an opening as the garment's inner layer (no see-through gap)
             }
             else if (list.Count > 0 && mesh.subMeshCount > 1 && HideCovered)
             {

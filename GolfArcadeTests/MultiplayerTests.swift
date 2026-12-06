@@ -2469,4 +2469,151 @@ final class PartyBotsLobbyTests: XCTestCase {
         let decoded = try? JSONDecoder().decode(MultiplayerParticipant.self, from: Data(older.utf8))
         XCTAssertNotNil(decoded, "a lobby from a build before still reads"); XCTAssertNil(decoded?.rttMs, "builds before send no round trip")
     }
+
+    // MARK: 12-05 tennis doubles quick play: real people first, then CPU partners
+
+    /// Doubles has its own queue: a singles search never lands in a doubles match, and the singles queue earlier builds use is unchanged.
+    func testTennisDoublesQueueIsApartFromSinglesAndLooksNearThenTheCountry() {
+        let east = QuickRegion(country: "US", band: -10)
+        XCTAssertEqual(east.group(.tennis, near: false), 0x308060a6, "singles keeps the group earlier builds search")
+        XCTAssertEqual(east.group(.tennis, near: true), 0x3e9aa1f8)
+        XCTAssertNotEqual(east.group(.tennis, near: false, doubles: true), east.group(.tennis, near: false), "doubles apart from singles")
+        XCTAssertNotEqual(east.group(.tennis, near: true, doubles: true), east.group(.tennis, near: true))
+        XCTAssertEqual(east.group(.golf, near: false, doubles: true), east.group(.golf, near: false), "doubles is tennis only")
+        let plan = QuickSearchPlan.make(.tennis, region: east, flexible: MultiplayerService.quickDoublesSearchSeconds, doubles: true)
+        XCTAssertEqual(plan.stages.map(\.near), [true, false])
+        XCTAssertEqual(plan.stages.first?.seconds, QuickSearchPlan.nearTennis, "near as long as singles looks near")
+        XCTAssertEqual(plan.stages.compactMap(\.seconds).reduce(0, +), MultiplayerService.quickDoublesSearchSeconds, accuracy: 0.001,
+                       "then the whole country for the rest of the window, before any CPU plays")
+        XCTAssertEqual(plan.stages.map(\.group), [east.group(.tennis, near: true, doubles: true), east.group(.tennis, near: false, doubles: true)])
+        for g in plan.stages.map(\.group) { XCTAssertTrue((0x3000_0000...0x3FFF_FFFF).contains(g)) }
+        XCTAssertGreaterThan(MultiplayerService.quickDoublesSearchSeconds, MultiplayerService.quickSearchSeconds, "doubles looks for people longer than golf")
+    }
+
+    /// Adnan 12-05: "make sure online prioritizes finding real ppl before auto filling". Two found: the match stays open for more;
+    /// a third comes in on the next free seat; only when the window closes do CPU partners take the empty spot (no lobby bots).
+    @MainActor func testDoublesQuickPlayKeepsLookingForPeopleThenCPUPartnersFillTheRest() throws {
+        let bus = MultiplayerTests.Bus(), r = MultiplayerTests.Runtime(), host = r.service(), r2 = MultiplayerTests.Runtime(), b = r2.service(), r3 = MultiplayerTests.Runtime(), c = r3.service()
+        defer { c.leave(); b.leave(); host.leave(); withExtendedLifetime(bus) {} }
+        for s in [host, b, c] { s.setScreen(true) }
+        try host.host(using: bus.link("a"), quick: .tennis, doubles: true)
+        host.debugQuickGather(.tennis, seconds: MultiplayerService.quickDoublesGatherSeconds)   // (as Game Center pairs it: the window runs on)
+        try b.connect(using: bus.link("b"), quick: .tennis, doubles: true)
+        host.update(); b.update()
+        XCTAssertEqual(host.lobby?.doubles, true); XCTAssertEqual(host.lobby?.capacity, 4)
+        XCTAssertEqual(host.lobby?.phase, .lobby, "two people, but the window is open: more may come")
+        XCTAssertEqual(host.lobby?.participants.first { $0.id == "b" }?.seat, 1, "the second person is on the other side")
+        try c.connect(using: bus.link("c"), quick: .tennis, doubles: true)
+        host.update(); c.update()
+        XCTAssertEqual(host.lobby?.participants.first { $0.id == "c" }?.seat, 2, "the third is the first player's partner")
+        XCTAssertEqual(host.lobby?.phase, .lobby, "still open for a fourth")
+        r.time += MultiplayerService.quickDoublesGatherSeconds + 1; host.update()
+        XCTAssertEqual(host.lobby?.phase, .loading, "the window closed: it starts with who came")
+        let config = try XCTUnwrap(r.configurations.last)
+        XCTAssertTrue(config.valid())
+        XCTAssertEqual(config.doubles, true)
+        XCTAssertEqual(config.participants.filter { $0.seat >= 0 }.count, 3)
+        XCTAssertTrue(config.participants.allSatisfy { !$0.isBot }, "tennis has no lobby bots: Unity's CPU partner plays seat 3")
+    }
+
+    /// Four people found: no waiting for the window, the match starts at once, two a side.
+    @MainActor func testDoublesQuickPlayStartsAtOnceWithFour() throws {
+        let bus = MultiplayerTests.Bus(), r = MultiplayerTests.Runtime(), host = r.service()
+        var guests: [MultiplayerService] = [], runtimes: [MultiplayerTests.Runtime] = []
+        defer { for g in guests { g.leave() }; host.leave(); withExtendedLifetime((bus, runtimes)) {} }
+        host.setScreen(true)
+        try host.host(using: bus.link("a"), quick: .tennis, doubles: true)
+        host.debugQuickGather(.tennis, seconds: MultiplayerService.quickDoublesSearchSeconds)
+        for id in ["b", "c", "d"] {
+            let rt = MultiplayerTests.Runtime(), g = rt.service(); g.setScreen(true); runtimes.append(rt); guests.append(g)
+            try g.connect(using: bus.link(id), quick: .tennis, doubles: true); host.update(); g.update()
+        }
+        host.update()
+        XCTAssertEqual(host.lobby?.phase, .loading, "a full table never waits")
+        XCTAssertEqual(host.lobby?.competitors.map(\.seat), [0, 1, 2, 3])
+        XCTAssertEqual(r.configurations.last?.doubles, true)
+    }
+
+    /// The party queue: friends on one side (seats 0 and 2), players found on the other (1 and 3); nobody found, a party of two
+    /// plays each other (a CPU partner each), a party of three two against one.
+    func testPartyQueueSeatsFriendsTogetherAndPlayersFoundOnTheOtherSide() throws {
+        func phone(_ id: String) -> MultiplayerParticipant {
+            var p = MultiplayerParticipant(id: id, name: id.capitalized, hasScreen: true); p.doublesOK = true; p.doublesTeamsOK = true; p.ready = true; return p
+        }
+        func seat(_ l: MultiplayerLobby, _ id: String) -> Int? { l.participants.first { $0.id == id }?.seat }
+        var lobby = MultiplayerLobby(ownerID: "lead", participants: [phone("lead")])
+        lobby.configure(sport: .tennis, venue: "resort")
+        try lobby.add(phone("friend"))
+        lobby.seatTeams(["lead", "friend"], collapse: false)
+        XCTAssertEqual([seat(lobby, "lead"), seat(lobby, "friend")], [0, 2], "searching: the party holds its side")
+        XCTAssertFalse(lobby.canStart, "nobody on the other side yet")
+        try lobby.add(phone("s1"))
+        XCTAssertEqual(seat(lobby, "s1"), 1, "the first player found comes in on the other side")
+        for i in lobby.participants.indices { lobby.participants[i].ready = true }
+        XCTAssertTrue(lobby.canStart, lobby.startReason)
+        try lobby.add(phone("s2"))
+        lobby.seatTeams(["lead", "friend"])
+        XCTAssertEqual(lobby.competitors.map(\.id), ["lead", "s1", "friend", "s2"], "Lead & Friend vs S1 & S2")
+        for i in lobby.participants.indices { lobby.participants[i].ready = true }
+        XCTAssertTrue(lobby.canPlayTeams); XCTAssertTrue(lobby.canStart, lobby.startReason); XCTAssertTrue(lobby.valid())
+
+        var alone = MultiplayerLobby(ownerID: "lead", participants: [phone("lead")])
+        alone.configure(sport: .tennis, venue: "resort"); try alone.add(phone("friend"))
+        alone.seatTeams(["lead", "friend"])
+        XCTAssertEqual([seat(alone, "lead"), seat(alone, "friend")], [0, 1], "nobody found: the two play each other")
+        for i in alone.participants.indices { alone.participants[i].ready = true }
+        XCTAssertTrue(alone.playsDoubles); XCTAssertTrue(alone.canStart, alone.startReason)
+
+        var three = MultiplayerLobby(ownerID: "lead", participants: [phone("lead")])
+        three.configure(sport: .tennis, venue: "resort"); try three.add(phone("f1")); try three.add(phone("f2"))
+        three.seatTeams(["lead", "f1", "f2"])
+        XCTAssertEqual([seat(three, "lead"), seat(three, "f1"), seat(three, "f2")], [0, 2, 1], "a party of three: two against one")
+        for i in three.participants.indices { three.participants[i].ready = true }
+        XCTAssertTrue(three.canStart, three.startReason)
+    }
+
+    /// Adnan 12-05 "Yes, build it": a party of two whose doubles queue found nobody plays side by side against a CPU team (seat 0's
+    /// phone plays it: Unity's TennisGame.CpuTeam). A friend on a build before plays the old way (each other, a CPU partner each).
+    func testPartyOfTwoWithNobodyFoundTeamsUpAgainstACpuTeam() throws {
+        func phone(_ id: String, cpu: Bool = true) -> MultiplayerParticipant {
+            var p = MultiplayerParticipant(id: id, name: id.capitalized, hasScreen: true); p.doublesOK = true; p.doublesTeamsOK = true
+            p.doublesCpuOK = cpu ? true : nil; p.ready = true; return p
+        }
+        func seat(_ l: MultiplayerLobby, _ id: String) -> Int? { l.participants.first { $0.id == id }?.seat }
+        var lobby = MultiplayerLobby(ownerID: "lead", participants: [phone("lead")])
+        lobby.configure(sport: .tennis, venue: "resort"); try lobby.add(phone("friend"))
+        lobby.seatTeams(["lead", "friend"], collapse: false)
+        XCTAssertNil(lobby.cpuTeam, "while the search runs it is still people")
+        lobby.seatTeams(["lead", "friend"])
+        XCTAssertEqual([seat(lobby, "lead"), seat(lobby, "friend")], [0, 2], "side by side")
+        XCTAssertEqual(lobby.cpuTeam, true)
+        for i in lobby.participants.indices { lobby.participants[i].ready = true }
+        XCTAssertTrue(lobby.playsCpuTeam); XCTAssertTrue(lobby.playsDoubles); XCTAssertTrue(lobby.canStart, lobby.startReason); XCTAssertTrue(lobby.valid())
+        let config = MultiplayerMatchConfiguration(lobbyID: "l", matchID: "m", hostID: "lead", localID: "friend", sport: "tennis", venue: "resort", sets: 1, games: 2, seed: 9,
+                                                   participants: lobby.participants, doubles: true, cpuTeam: true)
+        XCTAssertTrue(config.valid())
+        let json = String(data: try JSONEncoder().encode(config), encoding: .utf8) ?? ""
+        XCTAssertTrue(json.contains("\"cpuTeam\":true"), "Unity's NetworkConfiguration.cpuTeam")
+
+        // a player who comes in after all takes the other side: people again, no CPU team
+        try lobby.add(phone("late"))
+        lobby.seatTeams(["lead", "friend"])
+        XCTAssertNil(lobby.cpuTeam); XCTAssertEqual(seat(lobby, "late"), 1)
+        for i in lobby.participants.indices { lobby.participants[i].ready = true }
+        XCTAssertFalse(lobby.playsCpuTeam); XCTAssertTrue(lobby.canStart, lobby.startReason)
+
+        // a friend on a build before 12-05: the two play each other, as that build can
+        var old = MultiplayerLobby(ownerID: "lead", participants: [phone("lead")])
+        old.configure(sport: .tennis, venue: "resort"); try old.add(phone("friend", cpu: false))
+        old.seatTeams(["lead", "friend"])
+        XCTAssertNil(old.cpuTeam); XCTAssertEqual([seat(old, "lead"), seat(old, "friend")], [0, 1])
+
+        // a stale side-by-side seating that cannot play is refused in words, never started
+        var stale = lobby; stale.participants.removeAll { $0.id == "late" }
+        for i in stale.participants.indices { stale.participants[i].seat = stale.participants[i].id == "lead" ? 0 : 2; stale.participants[i].ready = true }
+        stale.cpuTeam = nil
+        XCTAssertFalse(stale.canStart); XCTAssertEqual(stale.startReason, "Waiting for a player on the other team")
+        stale.cpuTeam = true; stale.participants[stale.participants.firstIndex { $0.id == "friend" }!].doublesCpuOK = nil
+        XCTAssertFalse(stale.canStart); XCTAssertEqual(stale.startReason, "Friend must update the app to play this")
+    }
 }

@@ -466,6 +466,32 @@ namespace GolfArcade.Game
         /// `finish`: the driver's follow-through / held finish (after impact, presentation only): when no swivel clears an arm, the grip
         /// (both hands + the club, as one) may also move up to FinishGripPush away from the chest, toward the lead side and up.
         public static float FinishGripPush = .30f, FinishShoulderForward = 25f;
+        /// GOLF DRIVER FINISH 12-04b (work/perf-1204 runs F_drive_*, G_drive_*): on the women the finish rescue ended one of two ways from run to run:
+        /// the trail upper arm left 5 cm deep in the chest (the push never helped, so it stayed small), or the hands thrown straight up over the
+        /// head (30 cm of push). Cause: the grip was pushed along the body's own push-out direction at the deepest point, and for the upper arm
+        /// just under the shoulder that is the top of the chest volume, i.e. UP; and the search took every step whether or not it helped.
+        /// Now (a) the push keeps only a little of any upward part (FinishPushUp of it): the grip goes forward off the chest, as a golfer's
+        /// hands finish in front of the lead shoulder; (b) the search returns the best point it passed (least arm left in the body, a small
+        /// cost per cm of push), never the end of the path. GOLF_FINISH_1204=0 = the 12-03 rescue.
+        public static bool Finish1204 = System.Environment.GetEnvironmentVariable("GOLF_FINISH_1204") != "0";
+        public static float FinishPushUp = .2f, FinishPushCost = .15f;
+        /// (with the push going forward, 18 cm is the most a finish needs (30 cm forward reads as a shove), and the trail shoulder may come
+        /// forward 40 deg, the natural way the arm gets across the chest. Measured on white_female's drive, held finish: arm skin at the chest's
+        /// surface (0 +- 2 mm) with the hands beside the head, against 5 cm in or the hands overhead before. In the lowering the push keeps
+        /// 12 cm, the reach the 12-03 lowering had.)
+        public static float FinishGripPush1204 = .18f, FinishShoulderForward1204 = 40f;
+        float GripPushMax(float rescueScale) => Finish1204 && !Legacy ? Mathf.Lerp(Mathf.Min(.12f, FinishGripPush1204), FinishGripPush1204, Mathf.InverseLerp(.4f, 1f, rescueScale)) : FinishGripPush * rescueScale;
+        float ShoulderMax => Finish1204 && !Legacy ? Mathf.Lerp(FinishShoulderForward, FinishShoulderForward1204, held) : FinishShoulderForward;
+        // 1 in the held finish, 0 once the club is lowered: the 12-04 push direction, push cost and early stop belong to the held finish only. In the
+        // lowering they left the lead forearm against the belly (6-7 cm by the probe) in 4 of 5 test swings; the 12-02 rules cleared it there.
+        float held = 1;
+        /// (PERF 12-04: an arm the rescue cannot clear ran all 80 passes of the search every frame of the finish and the post-shot wait, each pass a
+        /// 51-angle swivel search per arm: tens of ms a frame. The search stops once this many passes in a row have not improved on the best.)
+        public static int FinishGiveUp = 10;
+        /// (the elbow's swivel prefers to stay where it is: cost per degree away from the swivel applied last frame, 0 = off. A/B diagnostics.)
+        public static float SwivelStay = 0f;
+        /// (diagnostics for the probes: what the finish rescue wanted and applied this frame, and each arm's applied swivel)
+        public float NeedPush { get; private set; } public float NeedProtract { get; private set; } public float PushNow => pushState; public float ProtractNow => protractState; public float SwivelNow(int side) => elbowSwivel[side];
         static readonly float PushTurn = float.TryParse(System.Environment.GetEnvironmentVariable("GOLF_PUSH_TURN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var pt) ? pt : 90f;
         float pushState, protractState, pushVel, protractVel; Vector3 pushDirLocal; bool pushDirKnown;
         static readonly float RescueEase = float.TryParse(System.Environment.GetEnvironmentVariable("GOLF_RESCUE_EASE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var re) ? re : .03f;   // s
@@ -498,7 +524,7 @@ namespace GolfArcade.Game
         /// (shoulder forward + grip push) sees the bigger chest volume through KeepElbowsOutOnce's leftover, so it pushes the elbows / grip further
         /// forward and away from the chest. GOLF_FINISH_CHEST_MARGIN overrides; 0 = off (12-03 behaviour).
         public static float FinishChestMargin = float.TryParse(System.Environment.GetEnvironmentVariable("GOLF_FINISH_CHEST_MARGIN"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fcm) ? fcm : 0f;   // 12-04: off by default (Adnan: ignore the driver finish)
-        float chestMargin;
+        float chestMargin; bool finishNow;
         static float ChestDepth(GolfArcade.Tennis.HeroClearanceProxy proxy, Vector3 p)
         {
             float worst = -1;
@@ -523,6 +549,7 @@ namespace GolfArcade.Game
         {
             if (!Fix1202) return;
             ElbowInfo = "";
+            finishNow = finish; held = Finish1204 && !Legacy ? Mathf.InverseLerp(.4f, 1f, rescueScale) : 0;
             if (!finish) { pushState = protractState = pushVel = protractVel = 0; pushDirKnown = false; surfaceMargin = chestMargin = 0; KeepElbowsOutOnce(true); return; }
             chestMargin = Legacy ? 0 : FinishChestMargin;
             // (rescueScale 1 -> .4 over the lowering's first .35: the margin comes in on the same eased curve, arm radius + 0 -> + PostMargin)
@@ -542,7 +569,7 @@ namespace GolfArcade.Game
                 float ddt = Application.isPlaying ? Mathf.Clamp(Time.deltaTime, 0, .05f) : .05f;
                 pushDirLocal = !pushDirKnown ? outLocal : Legacy ? Vector3.Slerp(pushDirLocal, outLocal, .15f).normalized : Vector3.RotateTowards(pushDirLocal, outLocal, PushTurn * Mathf.Deg2Rad * ddt, 0).normalized; pushDirKnown = true;
             }
-            FinishRescue(out float needPush, out float needProtract, FinishGripPush * rescueScale);
+            FinishRescue(out float needPush, out float needProtract, GripPushMax(rescueScale)); NeedPush = needPush; NeedProtract = needProtract;
             Restore(snap);
             float dt = Application.isPlaying ? Mathf.Clamp(Time.deltaTime, 0, .05f) : .05f;
             // rises fast but never in one jump (an instant rise moved the hands 15-25 cm in a frame when the post-shot watch turned the body), lets go slowly
@@ -552,7 +579,7 @@ namespace GolfArcade.Game
             // side without straightening the arm). At its full 30 cm it pushed her lowered hands until the arms were straight, and the straight arm's
             // undefined elbow plane flipped: a 21 cm one-frame hand jump in her wedge's lowering. With no rescue the trail upper arm sank 3 cm into
             // her chest in the 5-iron's lowering.
-            pushState = Mathf.Min(pushState, FinishGripPush * rescueScale);
+            pushState = Mathf.Min(pushState, GripPushMax(rescueScale));
             // (pass 2: the rise eases in and out, critically damped, instead of a constant-speed ramp that stopped dead at its target: at 1.8 m/s
             // that stop kicked the club tip 40 cm/frame^2 in black_female's driver finish; at the installed .72 m/s the arm stayed 0.3 cm in)
             if (Legacy)
@@ -576,16 +603,18 @@ namespace GolfArcade.Game
         // the trail shoulder forward and the grip away from the chest in steps until no swivel leaves an arm inside (dry run)
         void FinishRescue(out float pushed, out float protracted, float maxPush)
         {
-            pushed = protracted = 0;
+            pushed = protracted = 0; float bestCost = float.MaxValue, bestPush = 0, bestProtract = 0; int bestPass = 0;
             for (int pass = 0; pass < 80; pass++)
             {
                 float left = KeepElbowsOutOnce(false);
+                if (Finish1204 && !Legacy) { float cost = left + pushed * FinishPushCost * held; if (cost < bestCost - 1e-5f) { bestCost = cost; bestPush = pushed; bestProtract = protracted; bestPass = pass; } else if (held > .999f && pass - bestPass >= FinishGiveUp) break; }
                 if (left <= 0) break;
-                if (pass % 2 == 0 && protracted < FinishShoulderForward) { float st = Mathf.Min(1.5f, FinishShoulderForward - protracted); ApplyFinishOffsets(st, 0); protracted += st; continue; }
+                if (pass % 2 == 0 && protracted < ShoulderMax) { float st = Mathf.Min(1.5f, ShoulderMax - protracted); ApplyFinishOffsets(st, 0); protracted += st; continue; }
                 if (pushed < maxPush - 1e-4f) { float st = Mathf.Min(.0075f, maxPush - pushed); ApplyFinishOffsets(0, st); pushed += st; continue; }
-                if (protracted >= FinishShoulderForward) break;
-                if (pushed >= maxPush - 1e-4f && pass % 2 == 1) { float st = Mathf.Min(1.5f, FinishShoulderForward - protracted); ApplyFinishOffsets(st, 0); protracted += st; }
+                if (protracted >= ShoulderMax) break;
+                if (pushed >= maxPush - 1e-4f && pass % 2 == 1) { float st = Mathf.Min(1.5f, ShoulderMax - protracted); ApplyFinishOffsets(st, 0); protracted += st; }
             }
+            if (Finish1204 && !Legacy && bestCost < float.MaxValue) { pushed = bestPush; protracted = bestProtract; }
         }
         void ApplyFinishOffsets(float protractDeg, float push)
         {
@@ -605,6 +634,14 @@ namespace GolfArcade.Game
                 var up = ((lS + rS) * .5f - pelvis).normalized; var across = Vector3.ProjectOnPlane(rS - lS, up).normalized; var front = Vector3.Cross(across, up).normalized;
                 var fixedDir = (front * .7f - across * .35f + up * .25f).normalized;
                 var outDir = pushDirKnown ? hero.Root.transform.TransformDirection(pushDirLocal) : fixedDir;
+                if (Finish1204 && !Legacy)
+                {
+                    // forward off the chest, not up over the head: the level part of the body's push, with a little of its upward part
+                    float upPart = Vector3.Dot(outDir, up); var level = outDir - up * upPart;
+                    if (Vector3.Dot(level, front) < 0) level -= front * (2 * Vector3.Dot(level, front));   // (never back into the chest)
+                    var heldDir = level.sqrMagnitude > .04f ? (level.normalized + up * Mathf.Clamp(upPart, -FinishPushUp, FinishPushUp)).normalized : fixedDir;
+                    outDir = held >= 1 ? heldDir : Vector3.Slerp(outDir, heldDir, held).normalized;
+                }
                 var d = (outDir * .7f + fixedDir * .3f).normalized * push * Mathf.Abs(hero.Root.transform.lossyScale.x);
                 Vector3 lt = lh.position + d, rt = rh.position + d; Quaternion lr = lh.rotation, rr = rh.rotation;
                 grip.position += d; SolveTo("Left", lt, lr); SolveTo("Right", rt, rr);
@@ -657,15 +694,38 @@ namespace GolfArcade.Game
                 {
                     var e = S + Quaternion.AngleAxis(deg, axis) * offE; pen = Pen(e);
                     var dir = Vector3.ProjectOnPlane(e - S, axis).normalized;
-                    return pen * 40 + (1 - Vector3.Dot(dir, pref)) * .03f + Mathf.Abs(deg) * .0004f;
+                    return pen * 40 + (1 - Vector3.Dot(dir, pref)) * .03f + Mathf.Abs(deg) * .0004f + (first && SwivelStay > 0 ? Mathf.Abs(deg - elbowSwivel[s]) * SwivelStay : 0);
                 }
                 float pen0; float c0 = Cost(0, out pen0);
                 float best = 0, bestC = c0, bestPen = pen0;
                 // only an arm in the body is turned (a clear arm eases back to the clip's own elbow)
-                if (pen0 > 0) for (int a = -150; a <= 150; a += 6) { float c = Cost(a, out float pa); if (c < bestC) { bestC = c; best = a; bestPen = pa; } }
-                float applied = !first || fresh ? best : Mathf.MoveTowards(elbowSwivel[s], best, 300f * dt);
+                // GOLF DRIVER FINISH 12-04b: in the finish the swivel is a full circle. Her two clear elbow places were neighbours over the top
+                // (about +145 and -140 deg), but the search stopped at +-150 and the elbow travelled between them through zero, i.e. through
+                // the chest, at 300 deg/s: the trail arm 7-12 cm deep for .2-.5 s just after impact and again as the arms started down.
+                bool circle = Finish1204 && !Legacy && finishNow;
+                if (pen0 > 0) for (int a = circle ? -180 : -150; a <= (circle ? 174 : 150); a += 6) { float c = Cost(a, out float pa); if (c < bestC) { bestC = c; best = a; bestPen = pa; } }
+                float applied;
+                if (!first || fresh) applied = best;
+                else if (!circle) applied = Mathf.MoveTowards(elbowSwivel[s], best, 300f * dt);
+                else
+                {
+                    float cur = elbowSwivel[s]; Cost(cur, out float penCur);
+                    // (as clear where it is as the best place found: stay, do not cross the body for a few mm)
+                    if (pen0 > 0 && penCur <= bestPen + .004f) { best = cur; bestPen = penCur; }
+                    float arc = Mathf.DeltaAngle(cur, best);
+                    if (Mathf.Abs(arc) > 24f)
+                    {
+                        // the way round that keeps the arm out of the body
+                        float longArc = arc > 0 ? arc - 360 : arc + 360;
+                        float PathPen(float deg) { float worst = 0; int n = Mathf.CeilToInt(Mathf.Abs(deg) / 12f); for (int k = 1; k < n; k++) { Cost(cur + deg * k / n, out float pk); if (pk > worst) worst = pk; } return worst; }
+                        if (PathPen(longArc) < PathPen(arc) - .01f) arc = longArc;
+                    }
+                    // (an elbow that is in the body where it stands gets out fast)
+                    float rate = penCur > bestPen + .01f ? 900f : 300f;
+                    applied = Mathf.DeltaAngle(0, cur + Mathf.Sign(arc) * Mathf.Min(Mathf.Abs(arc), rate * dt));
+                }
                 if (first) elbowSwivel[s] = applied;
-                if (bestPen > 0 && Mathf.Abs(applied - best) < .5f) leftOver = Mathf.Max(leftOver, bestPen);
+                if (bestPen > 0 && Mathf.Abs(Mathf.DeltaAngle(applied, best)) < .5f) leftOver = Mathf.Max(leftOver, bestPen);
                 if (Mathf.Abs(applied) < .01f) continue;
                 var keep = hand.rotation;
                 upper.rotation = Quaternion.AngleAxis(applied, axis) * upper.rotation;   // the forearm and the hand ride along; the wrist is on the axis

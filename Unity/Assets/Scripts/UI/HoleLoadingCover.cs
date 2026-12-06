@@ -1,13 +1,13 @@
 using System.Collections.Generic;
 using GolfArcade.Course;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GolfArcade.UI
 {
     /// The screen between two holes. Building the next hole takes a few seconds of the main thread, so the game puts this
-    /// up first, lets it be drawn, and only then builds. It is the MotionSports venue loading screen (picked 2026-10-25, the
+    /// up first, lets it be drawn, and only then builds. It is the MotionClub venue loading screen (picked 2026-10-25, the
     /// same design as the app's match loading): the course's key art, the hole that is coming (HOLE 3 OF 9, its name, what to
     /// do on it, par, length and what is in the way), a GOLF TIP card, and the bar with what is being done and how far, so the
     /// wait has a clear end. It covers the whole display (an overlay canvas on the display the course camera draws to, so the
@@ -147,11 +147,11 @@ namespace GolfArcade.UI
             topShade.Stops = new[] { Ink(.5f), Ink(0) };
             bottomShade = Club.Fill(root, "Bottom shade").gameObject.AddComponent<GradientGraphic>(); bottomShade.Vertical = true; bottomShade.raycastTarget = false;
 
-            // MotionSports: white Motion, Wordmark Gold Sports
+            // MotionClub: white Motion, Wordmark Gold Club
             wordmark = Node(root, "Wordmark");
             motion = Words(wordmark, "Motion", Display, 52, Color.white, TextAnchor.MiddleLeft, true);
-            sports = Words(wordmark, "Sports", Display, 52, BrandColors.GoldWordmark, TextAnchor.MiddleLeft, true);
-            motion.text = "Motion"; sports.text = "Sports";
+            sports = Words(wordmark, "Club", Display, 52, BrandColors.GoldWordmark, TextAnchor.MiddleLeft, true);
+            motion.text = "Motion"; sports.text = "Club";
             foreach (var t in new[] { motion, sports }) { t.horizontalOverflow = HorizontalWrapMode.Overflow; t.rectTransform.anchorMin = t.rectTransform.anchorMax = new Vector2(0, .5f); t.rectTransform.pivot = new Vector2(0, .5f); }
 
             // the hole: HOLE 3 OF 9 · CLIFFSIDE on a gold tab, its name, what to do on it, par / yards / hazards

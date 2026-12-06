@@ -13,6 +13,9 @@ namespace GolfArcade.Multiplayer {
         public bool together;
         /// Tennis: two a side, each player swinging for whichever of their team is up (12-02, online doubles; TennisGame.Versus).
         public bool doubles;
+        /// Tennis doubles (12-05): the far team (seats 1 and 3) is the CPU, played on seat 0's phone, which speaks for it as seat 1
+        /// (TennisGame.CpuTeam): two friends on one side against a CPU team when their doubles queue found nobody.
+        public bool cpuTeam;
         /// A party mode (12-04): "eliminationGolf" (NetworkGolfState.elimination) or "eliminationBowling" (BowlingGame.Elimination); empty: the usual game.
         public string mode;
         public const string EliminationGolf="eliminationGolf", EliminationBowling="eliminationBowling";
@@ -53,7 +56,7 @@ namespace GolfArcade.Multiplayer {
         /// Four-phone doubles (12-03): seats 0-3, team = seat % 2 (0 and 2 are one side, 1 and 3 the other), seat 0 and 1 the team leads.
         /// With more than two phones playing, both leads are there. On one shared TV (12-03 nearby) one phone draws both halves, as in two-phone split.
         public bool TeamsValid => sport!="tennis" || participants.Count(p=>p.seat>=2)==0
-            || doubles && participants.Any(p=>p.seat==0) && participants.Any(p=>p.seat==1);
+            || doubles && participants.Any(p=>p.seat==0) && (cpuTeam ? !participants.Any(p=>p.seat>=0 && p.seat%2==1) : participants.Any(p=>p.seat==1));   // (12-05: a CPU team has its side to itself)
         public bool Valid => double.IsFinite(environmentUtc) && environmentUtc>0 && environmentVersion==GolfArcade.Course.DreamConditions.Version && !string.IsNullOrEmpty(matchID) && !string.IsNullOrEmpty(lobbyID) && !string.IsNullOrEmpty(localID)
             && (sport=="tennis" || sport=="golf" || sport=="bowling") && participants!=null && participants.Length>=2 && participants.Length<=NetworkLimits.MaxParticipants
             && participants.Any(p=>p.id==hostID) && participants.Any(p=>p.id==localID)

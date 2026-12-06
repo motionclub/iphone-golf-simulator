@@ -10,16 +10,17 @@ namespace GolfArcade.Game
     /// you gauge the shot before you commit. Soft discs facing the camera, sized against the view.
     public sealed class AimDots : MonoBehaviour
     {
-        const int Max = 40;
+        const int Max = 56;
         const float DotAlpha = 0.74f;
         static readonly Color Shade = new(0.04f, 0.1f, 0.16f, 0.5f);
         readonly List<Transform> dots = new();
         readonly List<float> fades = new();
         readonly List<Vector3> path = new();
         MaterialPropertyBlock tint;
-        Transform mark;
+        Transform mark, land;
         Camera view;
         float markAt = -1f, least = 0.16f;
+        bool wholeArc;
 
         public static AimDots Create(Transform parent, Camera view)
         {
@@ -42,6 +43,13 @@ namespace GolfArcade.Game
             }
             var amber = new Material(ShotEffects.ParticleMaterial()) { color = new Color(LandingZone.Amber.r, LandingZone.Amber.g, LandingZone.Amber.b, 0.98f) };
             a.mark = Disc(go.transform, "Load mark", amber);
+            // 12-04 (Adnan: "more about seeing where the hole is and hitting it there"): where a full swing comes down, as a target that
+            // keeps its size on the screen however far off it is (the ring on the ground is a few pixels tall from 200 yd)
+            a.land = Disc(go.transform, "Landing target", amber);
+            var gap = Disc(a.land, "Gap", new Material(ShotEffects.ParticleMaterial()) { color = new Color(0.04f, 0.1f, 0.16f, 0.92f) });
+            gap.localPosition = new Vector3(0, 0, -0.01f); gap.localScale = Vector3.one * 0.72f; gap.gameObject.SetActive(true);
+            var core = Disc(a.land, "Core", amber);
+            core.localPosition = new Vector3(0, 0, -0.02f); core.localScale = Vector3.one * 0.3f; core.gameObject.SetActive(true);
             a.Hide();
             return a;
         }
@@ -62,13 +70,16 @@ namespace GolfArcade.Game
         /// Dots along `arc` (world points, in order), one every `spacing` yards of it: whole to
         /// `fadeFrom` of its length, then fading and shrinking away to nothing at its end.
         /// `smallest` is the least a dot shrinks to with distance, yards (a putt's are finer).
-        public void Lay(List<Vector3> arc, float spacing = 4f, float fadeFrom = 0.45f, float smallest = 0.16f)
+        /// `whole`: the dots run the whole arc to where it comes down (spaced out to fit), not just its start.
+        public void Lay(List<Vector3> arc, float spacing = 4f, float fadeFrom = 0.45f, float smallest = 0.16f, bool whole = false)
         {
             path.Clear(); path.AddRange(arc);
             gameObject.SetActive(true);
             least = smallest;
             float length = 0;
             for (int i = 1; i < arc.Count; i++) length += Vector3.Distance(arc[i - 1], arc[i]);
+            if (whole) spacing = Mathf.Max(spacing, length / (Max - 2));
+            wholeArc = whole;
             int n = 0;
             float since = 0, along = 0; // Leave the actual ball and club head free of an overlapping glow.
             for (int i = 0; i < arc.Count && n < Max; i++)
@@ -77,10 +88,13 @@ namespace GolfArcade.Game
                 if (since < spacing) continue;
                 since = 0;
                 float fade = 1f - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(fadeFrom, 1f, length > 0 ? along / length : 1f));
-                if (fade < 0.04f) break;
+                if (!whole && fade < 0.04f) break;
+                if (whole) fade = 1f;
                 fades[n] = fade;
                 dots[n].position = arc[i];
-                tint.SetColor("_Color", new Color(1, 1, 1, DotAlpha * fade));
+                // the whole arc warms from white at the ball to the target's amber where it comes down
+                var c = whole ? Color.Lerp(Color.white, LandingZone.Amber, Mathf.SmoothStep(0, 1, length > 0 ? along / length : 1f)) : Color.white;
+                tint.SetColor("_Color", new Color(c.r, c.g, c.b, (whole ? 0.92f : DotAlpha) * fade));
                 dots[n].GetComponent<Renderer>().SetPropertyBlock(tint);
                 tint.SetColor("_Color", new Color(Shade.r, Shade.g, Shade.b, Shade.a * fade));
                 dots[n].GetChild(0).GetComponent<Renderer>().SetPropertyBlock(tint);
@@ -99,6 +113,13 @@ namespace GolfArcade.Game
             if (spot.HasValue) mark.position = spot.Value + Vector3.up * 0.3f;
         }
 
+        /// The landing target, where a full swing with this club comes down; null hides it.
+        public void LandAt(Vector3? spot)
+        {
+            land.gameObject.SetActive(spot.HasValue && GolfArcade.EnvironmentArt.DreamVisibility.Visible(spot.Value));
+            if (spot.HasValue) land.position = spot.Value;
+        }
+
         public void Hide() { gameObject.SetActive(false); markAt = -1f; }
 
         /// Where the amber dot is, when it shows — for the minimap's copy of it.
@@ -110,8 +131,9 @@ namespace GolfArcade.Game
             if (!view) return;
             var rot = view.transform.rotation;
             for (int i = 0; i < dots.Count; i++)
-                if (dots[i].gameObject.activeSelf) Face(dots[i], rot, 0.006f, least, Mathf.Lerp(0.55f, 1f, fades[i]));
+                if (dots[i].gameObject.activeSelf) Face(dots[i], rot, wholeArc ? 0.0095f : 0.006f, wholeArc ? 0.34f : least, Mathf.Lerp(0.55f, 1f, fades[i]));
             if (mark.gameObject.activeSelf) Face(mark, rot, 0.014f, 0.35f);
+            if (land.gameObject.activeSelf) Face(land, rot, 0.036f, 0.8f, 1f + 0.06f * Mathf.Sin(Time.unscaledTime * 3f));
         }
 
         void Face(Transform t, Quaternion rot, float share, float smallest, float scale = 1f)

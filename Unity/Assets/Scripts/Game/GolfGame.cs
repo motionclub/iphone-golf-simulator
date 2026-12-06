@@ -1508,19 +1508,25 @@ namespace GolfArcade.Game
             hud.SetScore(Card.Total, Card.ToPar, holeStrokes);
         }
 
+        /// 12-04 (Adnan: "Make golf more intuitive aka more about seeing where the hole is and hitting it there"): the aim shows the whole
+        /// flight to where a full swing comes down (dots to a target that keeps its size on screen, labelled with the club and its yards),
+        /// and the meter marks the power that reaches the pin. It used to show the first half of the flight only, on purpose.
+        /// GOLF_AIM_SEE=0 = before.
+        public static bool AimSee = Environment.GetEnvironmentVariable("GOLF_AIM_SEE") != "0";
+
         void LayAimLine(double length)
         {
-            aimLine.positionCount = 0;   // no line: dots, and only the start of the shot
-            if (club == GolfClub.Putter) { LayPuttStart(); return; }
+            aimLine.positionCount = 0;   // no line: dots
+            if (club == GolfClub.Putter) { hud.SetPinPower(-1); aimDots.LandAt(null); LayPuttStart(); return; }
             HidePuttMarks();
             // Show the committed simulator's current timing window, including terrain and hazards.
             var lie=hole.LieAt(ballAt);var shot=PreviewShot(1);
             aimPath.Clear();
-            for(double t=0;t<=Math.Min(shot.Duration,shot.LandingTime*AimArcShare);t+=.06){
+            for(double t=0;t<=Math.Min(shot.Duration,shot.LandingTime*(AimSee?1:AimArcShare));t+=.06){
                 var p=shot.WorldAt(t,HoleView.GroundHeight);var at=new Vector3((float)p.x,(float)p.y+.1f,(float)p.d);
                 if(!GolfArcade.EnvironmentArt.DreamVisibility.Visible(at))break;aimPath.Add(at);
             }
-            aimDots.Lay(aimPath);
+            if (AimSee) aimDots.Lay(aimPath, fadeFrom: .97f, whole: true); else aimDots.Lay(aimPath);
             PlanShotOnMap(lie);
         }
 
@@ -1577,6 +1583,7 @@ namespace GolfArcade.Game
                 labels[i] = i == onPin ? $"PIN {yards[i]:F0}" : $"{club.DistanceYards(checkpointPowers[i]):F0} yd";
             }
             hud.SetCheckpoints(checkpointPowers, labels, onPin);
+            hud.SetPinPower(AimSee ? PinPower(lie) : -1);
             plan.Changed();
             landingZone.SetZone(across, along, (float)heading);
         }
@@ -1623,6 +1630,17 @@ namespace GolfArcade.Game
                 if (FinishedFor(mid, lie) < yards) lo = mid; else hi = mid;
             }
             return (lo + hi) / 2;
+        }
+
+        /// The power whose ball stops as far down the aim as the pin is (still air), or -1 when a full swing with this club stops short of
+        /// it. Eight halvings: within half a percent of the meter (a yard with the driver).
+        float PinPower(CourseLie lie)
+        {
+            double yards = ballAt.DistanceTo(hole.Pin);
+            if (FinishedFor(1, lie) < yards - 1) return -1;
+            double lo = 0, hi = 1;
+            for (int i = 0; i < 8; i++) { double mid = (lo + hi) / 2; if (FinishedFor(mid, lie) < yards) lo = mid; else hi = mid; }
+            return Mathf.Clamp((float)((lo + hi) / 2), .05f, 1f);
         }
 
         /// Where a shot of this power (the meter's reading) comes down in still air, square on
@@ -1775,6 +1793,7 @@ namespace GolfArcade.Game
             landingMarker.position = putting ? from : HoleView.ToWorld(FullShotCarry(lie), 0.01);
             landingMarker.position += Vector3.up * 0.04f;
             landingMarker.gameObject.SetActive(!putting);
+            aimDots.LandAt(AimSee && !putting ? landingMarker.position + Vector3.up * .45f : (Vector3?)null);
             golfer.Stand(ball.position, dir);
             if (putting) hud.SetDistance(toPin * 3, "FT", "to the hole"); else hud.SetDistance(toPin, "YD", "to the pin");
             if (putting)
@@ -2193,6 +2212,16 @@ namespace GolfArcade.Game
             bool pinWanted = aimingShot && club != GolfClub.Putter && hudShowsCourse && Current != State.Menu && !hud.BadgeShowing && !GolfShotHud.Handheld;   // (handheld: the big badge instead, GolfGame.PinMarker.cs)
             hud.SetPinMarker(pinWanted ? rig.Camera : null, holeView && holeView.FlagTop is Vector3 flagTop ? flagTop : plan.Pin + Vector3.up * 3.2f, $"PIN  {ballAt.DistanceTo(hole.Pin):F0} YD");
             DriveHandheldPin();
+            {
+                // 12-04: the club and its yards over where a full swing comes down; stood above the pin's own label when the two would overlap
+                string landText = null; float landLift = 0; var pinAt = holeView && holeView.FlagTop is Vector3 top ? top : plan.Pin + Vector3.up * 3.2f;
+                if (AimSee && aimingShot && club != GolfClub.Putter && hudShowsCourse && Current != State.Menu && !hud.BadgeShowing && landingMarker.gameObject.activeSelf)
+                {
+                    var a = rig.Camera.WorldToViewportPoint(landingMarker.position); var b = rig.Camera.WorldToViewportPoint(pinAt);
+                    if (a.z > 0) { landText = $"{targetYards:F0} yd"; if (b.z > 0 && Mathf.Abs(a.x - b.x) < .13f && Mathf.Abs(a.y - b.y) < .07f) landLift = 58 + Mathf.Max(0, (b.y - a.y) * 1080); }
+                }
+                hud.SetLandingMarker(landText != null ? rig.Camera : null, landingMarker.position + Vector3.up * .5f, landText, club.DisplayName().ToUpperInvariant(), landLift);
+            }
             hud.SetCourseTargets(rig.Camera, checkpointSpots, aimingShot && club != GolfClub.Putter && hudShowsCourse);
             // the yardage riding the ball, counting through the flight and the run; with GOLF_YARDS_AT_REST=1 (map-polish 11-23)
             // nothing rides the ball in the air: the distance appears beside it once it has stopped

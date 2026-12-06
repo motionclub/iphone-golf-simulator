@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -102,7 +102,7 @@ namespace GolfArcade.Hub.Menu
         void Arrange()
         {
             foreach (var root in new List<RectTransform>(decks.Keys)) if (root) ArrangeDeck(root);
-            ArrangeChrome(); ArrangePanel(); LayoutShop();
+            ArrangeChrome(); ArrangePanel(); LayoutShop(); LayoutProgress();
             if (previewRoot) previewRoot.localScale = fitted.upright ? Vector3.zero : Vector3.one;
             if (wipe) wipe.sizeDelta = new Vector2(1180, fitted.upright ? fitted.h : 1080);
         }
@@ -138,7 +138,8 @@ namespace GolfArcade.Hub.Menu
                 {
                     case Home: lists = new Vector2(0, fitted.homeTop + 40 - HomePlayY); break;   // PLAY at the top of Home's low panel
                     case Locker: pops = new Vector2(LockerUprightX - LockerX, dy + 60); break;   // the sport row and picks beside the rail
-                    case Shop: lists = Vector2.zero; break;   // the item shop lays itself out for the tall frame (LayoutShop)
+                    case Shop: lists = Vector2.zero; break;
+                    case Progress: lists = Vector2.zero; break;   // the progression page lays itself out too (LayoutProgress)   // the item shop lays itself out for the tall frame (LayoutShop)
                     case Players: pops = new Vector2(Left - (RightEdge - 3 * 204 - 2 * 24 - 6), dy + ListTop + 130 - 308); break;   // the counts under the note
                     case Setup: pops = new Vector2(Left - RightX - 12, fitted.panelTop - 150 - (PreviewSetupY + PreviewH + 40)); break;   // the course strip just above the panel
                     default: hidePops = true; break;
@@ -173,18 +174,11 @@ namespace GolfArcade.Hub.Menu
             Put(tabBar, new Vector2(Left - 12 - tabsFrom, f.top + 116));
             Put(chrome.Find("Settings"), new Vector2(f.w - Left - 66, f.top + 22));
             if (nameChip) nameChip.anchoredPosition = new Vector2(ChipRight - 66 - 18 - nameChip.sizeDelta.x, -ChipTop);
-            // Home's PLAY (POLISH 11-24): upright, one wide gold bar across the panel, its word in the middle, for the thumb; sideways it keeps
-            // its TV size bottom left (the deck moves it to the panel's top, ArrangeDeck)
+            // Home's PLAY: bottom left at its TV size on an upright phone too (Adnan 12-06: "on phone only the play button 9:16 is messed up
+            // should just be bottom left not all of the bottom"; it was one wide bar across the panel, POLISH 11-24); the deck moves it to the panel's top
             if (homePlay)
             {
-                Put(homePlay, new Vector2(Left, HomePlayY), new Vector2(f.w - 2 * Left, HomePlayH + 16));
-                if (homePlayLabel)
-                {
-                    homePlayLabel.alignment = f.upright ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft;
-                    var lr = homePlayLabel.rectTransform;
-                    if (!homePlayPad.HasValue) homePlayPad = lr.offsetMin.x;
-                    lr.offsetMin = new Vector2(f.upright ? 0 : homePlayPad.Value, lr.offsetMin.y);
-                }
+                Put(homePlay, new Vector2(Left, HomePlayY));
                 var a = homePlay.Find("Face/Button A"); if (a) a.gameObject.SetActive(!f.upright);
             }
             Put(hint, new Vector2(Left, f.h - f.bottom - 84));

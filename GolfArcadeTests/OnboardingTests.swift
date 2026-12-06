@@ -346,13 +346,14 @@ import UIKit
         OnboardingFlow.shared.store.setLessonStation(.golf, 0)
     }
     func testFirstTutorialFillsLevelTwoAndReplayPaysNothing() {
-        let (_, store, _) = fixture(); let player = UUID()
-        _ = Progression.shared.award(player: player, stats: MatchStats(), won: false, score: "", opponent: "", practice: false, difficulty: 0)
-        let before = Progression.shared.entry(for: player)
-        XCTAssertEqual(Progression.shared.awardTutorial(player: player, sport: .golf, store: store), 200 - before.xp)
-        XCTAssertEqual(Progression.shared.entry(for: player).level, 2)
-        XCTAssertEqual(Progression.shared.awardTutorial(player: player, sport: .golf, store: store), 0)
-        XCTAssertEqual(Progression.shared.awardTutorial(player: player, sport: .bowling, store: store), 50, "bowling's lesson pays too")
+        let (d, store, _) = fixture(); let player = UUID()
+        let progression = Progression(store: ProfileStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("season-\(UUID())"), defaults: d, cloud: nil, scores: nil))
+        _ = progression.award(player: player, stats: MatchStats(), won: false, score: "", opponent: "", practice: false, difficulty: 0)
+        let before = progression.entry(for: player)
+        XCTAssertEqual(progression.awardTutorial(player: player, sport: .golf, store: store), SeasonTuning.xpPerLevel - before.xp)
+        XCTAssertEqual(progression.entry(for: player).level, 2)
+        XCTAssertEqual(progression.awardTutorial(player: player, sport: .golf, store: store), 0)
+        XCTAssertEqual(progression.awardTutorial(player: player, sport: .bowling, store: store), 50 * SeasonTuning.matchScale, "bowling's lesson pays too")
     }
     func testReplayRunsTheIntroAgainAndKeepsProgress() {
         let (defaults, store, progress) = fixture()

@@ -23,6 +23,28 @@ namespace GolfArcade.Tests {
             Assert.IsTrue(Config("tennis", "a", P("a", 0, "near"), P("b", 1, "near"), P("c", -1)).Valid, "a spectator needs no view");
             Assert.IsTrue(Config("golf", "a", P("a", 0), P("b", 1)).Valid, "golf has no views");
         }
+        /// 12-05 (TennisGame.CpuTeam): two friends on one side (seats 0 and 2) against a CPU team that seat 0's phone plays.
+        [Test] public void TwoFriendsAgainstACpuTeamIsAValidDoublesMatch() {
+            var c = Config("tennis", "a", P("a", 0, "near"), P("c", 2, "near")); c.doubles = true;
+            Assert.IsFalse(c.Valid, "without the CPU team a side with nobody on it cannot play");
+            c.cpuTeam = true;
+            Assert.IsTrue(c.Valid, "the CPU team takes the far side");
+            var withRival = Config("tennis", "a", P("a", 0, "near"), P("b", 1, "near"), P("c", 2, "near")); withRival.doubles = true; withRival.cpuTeam = true;
+            Assert.IsFalse(withRival.Valid, "a CPU team never shares its side with a person");
+            var friendLeads = Config("tennis", "c", P("a", 2, "near"), P("c", 0, "near")); friendLeads.doubles = true; friendLeads.cpuTeam = true;
+            Assert.IsTrue(friendLeads.Valid, "seat 0 plays it, whoever is the host");
+            var cfg = JsonUtility.FromJson<NetworkConfiguration>("{\"cpuTeam\":true,\"doubles\":true}");
+            Assert.IsTrue(cfg.cpuTeam, "the phone's config field reaches Unity");
+        }
+        [Test] public void BothPhonesPickTheSameCpuTeamFromTheSeed() {
+            foreach (int seed in new[] { 1, 7, 12345, int.MaxValue, -3 })
+            {
+                string key = TennisGame.CpuTeamLeadKey(seed);
+                Assert.AreEqual(key, TennisGame.CpuTeamLeadKey(seed));
+                Assert.IsNotNull(TennisRoster.Find(key), key + " is a roster rival");
+                Assert.AreNotEqual(TennisGame.VersusPartnerKey(1), key, "never the far partner's look");
+            }
+        }
         [Test] public void ContradictoryViewsAreRejected() {
             Assert.IsFalse(Config("tennis", "a", P("a", 0, "split"), P("b", 1, "split")).Valid, "two phones cannot both show the shared screen");
             Assert.IsFalse(Config("tennis", "a", P("a", 0, "split"), P("b", 1, "near")).Valid, "a split phone's partner has no screen of its own");

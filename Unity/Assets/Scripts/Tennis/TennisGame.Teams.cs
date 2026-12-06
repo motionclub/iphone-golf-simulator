@@ -30,6 +30,11 @@ namespace GolfArcade.Tennis
         /// Each seat's latest ready (its point number and score checksum), and the highest point it has been ready for.
         readonly long[] seatReadyLatest = { -2, -2, -2, -2 }, seatReadyMax = { -2, -2, -2, -2 };
         readonly int[] seatReadySum = new int[4];
+        /// What each seat's phone said it can do with its ready (VersusMessage.cap; 0 from a build before 12-04).
+        readonly int[] seatCap = new int[4];
+        /// 12-04 either partner may hit, with a phone per player: every phone still in the match plays the rule. One that does not (a
+        /// build before 12-04) keeps the whole match on one taker a shot, as that build plays it.
+        bool TeamsBothHit { get { if (!DoublesBothHit) return false; foreach (int s in PeerSeats()) if (seatCap[s] < 1) return false; return true; } }
 
         /// More than two phones in the match (some seat 2 or 3 is a person's).
         public bool TeamsLink => Versus && Doubles && (seatHuman[2] || seatHuman[3]);
@@ -92,12 +97,13 @@ namespace GolfArcade.Tennis
             for (int s = 0; s < 4; s++)
             {
                 seatHuman[s] = seatAway[s] = seatBack[s] = false; seatName[s] = null; seatHeard[s] = VersusClock; seatAwaySince[s] = 0;
-                seatReadyLatest[s] = seatReadyMax[s] = -2; seatReadySum[s] = 0;
+                seatReadyLatest[s] = seatReadyMax[s] = -2; seatReadySum[s] = 0; seatCap[s] = 0;
             }
             if (c.participants == null) return;
             foreach (var p in c.participants)
                 if (p.seat >= 0 && p.seat < 4 && !p.bot && (p.seat < 2 || c.doubles)) { seatHuman[p.seat] = true; seatName[p.seat] = p.name; }
             seatHuman[VersusSeat] = true;
+            CpuTeamReadSeats(c);   // (12-05: a CPU team, seat 0's phone speaking for it as seat 1)
         }
 
         /// Doubles online: each team's partner is the person in that seat (their hero, in their colours), or the CPU partner the
@@ -194,9 +200,11 @@ namespace GolfArcade.Tennis
         void DoublesRemoteLive(VersusMessage m)
         {
             if (!Doubles || !RemoteRival || !farTeam[0] || !farTeam[1]) return;
-            switch (m.k) { case "swing": case "confirm": case "cancel": case "toss": case "catch": case "hit": case "whiff": break; default: return; }
+            switch (m.k) { case "swing": case "confirm": case "cancel": case "toss": case "catch": case "hit": case "whiff": case "live": break; default: return; }
             var live = HeroOf(m);
             if (!live || live == Opponent || IsNear(live)) return;
+            // (12-04 "live": our shot got past the one it was going to, their other player is up for it; nothing is on the first one's strings)
+            if (m.k == "live") { if (incoming || Flow != Phase.Rally) return; holdingForRemote = false; rivalPredicted = false; }
             Opponent = live; predictedOpponentX = live.transform.position.x;
             RemoteLiveSwitches++;
         }
@@ -217,8 +225,70 @@ namespace GolfArcade.Tennis
         {
             var hero = HeroOf(m);
             if (!hero || hero == Player || !IsNear(hero) || Drives(hero)) return;
+            // (12-04: our own hero may be in a stroke of its own at this ball: it plays out as a miss)
+            if (Player.Swinging && Player.Provisional && Drives(Player)) Player.Confirm(Player.Power);
+            doublesClaimFrom = null;
             Player = hero; moveVelocity = Vector2.zero; LateralSpeed = 0; trackedAssistVelocity = 0;
             RemoteLiveSwitches++;
+        }
+
+        // ---------------------------------------------------------------- 12-04: either partner may hit, a phone per player
+
+        /// Our own hero is up for this ball here, and our teammate swings for theirs as well (their racket can reach it too): their
+        /// stroke is drawn on their hero, and ours goes on. If theirs strikes first, their shot says so (MateLiveFix, VersusHitStands).
+        /// True: the message was about that swing and is dealt with.
+        bool MateSwingBeside(VersusMessage m)
+        {
+            if (m.k != "swing" && m.k != "confirm" && m.k != "cancel") return false;
+            var hero = HeroOf(m);
+            if (!hero || hero == Player || !IsNear(hero) || Drives(hero) || !Drives(Player)) return false;
+            if (!TeamsBothHit || Flow != Phase.Rally || !incoming) return false;
+            switch (m.k)
+            {
+                case "swing": if ((TennisActor.Stroke)m.kind == TennisActor.Stroke.Serve) return false; MateSwing(m, hero); break;
+                case "confirm": if (hero.Swinging) hero.Confirm(m.power); break;
+                case "cancel": if (hero.Swinging && hero.Provisional) hero.CancelSwing(); break;
+            }
+            return true;
+        }
+
+        /// Our teammate's phone says who of our team is up for the ball now (it got past their hero: ours is the one behind it).
+        /// Our own hero's phone decides for itself when the ball is past it (DoublesHandOver), so this is only taken while their hero
+        /// is the live one here.
+        void MateLiveTold(VersusMessage m)
+        {
+            var hero = HeroOf(m);
+            if (!hero || hero == Player || !IsNear(hero) || !DoublesOpenBall || Drives(Player)) return;
+            DoublesMakeLive(hero, false, false);
+            RemoteLiveSwitches++;
+        }
+
+        // the last shot taken here: its place in the rally, when it left the strings and whose it was
+        long lastHitPoint = -9; int lastHitShot, lastHitSeat = -1; double lastHitT;
+        // the last time two of a team switched halves, and the rally shot it came with (a shot that is replaced takes its switch back)
+        TennisActor lastSwitchA, lastSwitchB; int lastSwitchShot = -1;
+        /// Shots that reached this phone for a ball its team (or the other team) had already struck (tests; expected rare).
+        public int VersusDoubleHits { get; private set; }
+        void HitRemember(VersusMessage m) { lastHitPoint = m.n; lastHitShot = m.sh; lastHitSeat = m.s; lastHitT = m.t; }
+
+        /// A shot has arrived. Both partners of a team, each on their own phone, can strike the same ball before either hears of the
+        /// other's shot; then one shot stands, the same one on every phone (TennisDoubles.HitStands: the first off the strings).
+        /// False: this one came second and is dropped. When it is the one that stands and the other was already played here, that
+        /// one's count in the rally (and the switch of halves its pick made) is taken back first, and this one is played over it.
+        bool VersusHitStands(VersusMessage m)
+        {
+            if (!Doubles || m.sh <= 0 || m.srv || m.s < 0 || m.s > 3) { HitRemember(m); return true; }
+            bool again = lastHitPoint == m.n && lastHitShot == m.sh && lastHitSeat >= 0 && lastHitSeat != m.s && lastHitSeat % 2 == m.s % 2;
+            if (again)
+            {
+                VersusDoubleHits++;
+                if (!TennisDoubles.HitStands(m.t, m.s, lastHitT, lastHitSeat)) return false;
+                if (Flow != Phase.Rally) return false;   // (the first one's ball has already been called)
+                RallyShots = Mathf.Max(0, RallyShots - 1);
+                if (lastSwitchShot == m.sh && lastSwitchA && lastSwitchB) { SwitchHalves(lastSwitchA, lastSwitchB); lastSwitchShot = -1; }
+            }
+            HitRemember(m);
+            return true;
         }
 
         // ---------------------------------------------------------------- who takes the ball
@@ -226,8 +296,12 @@ namespace GolfArcade.Tennis
         /// Our hit is going out: who of the other team takes it (the pick is made here and goes with the shot). 0: none (a serve).
         void DoublesStampPick(VersusMessage m)
         {
-            if (!Doubles || !RemoteRival || m.srv) return;
-            int slot = DoublesPickFar(false, out _, out bool swap);
+            if (!Doubles || !(RemoteRival || CpuTeamSpeaks) || m.srv) return;
+            int slot; bool swap;
+            // (12-05 a CPU team on this phone: its own pick may already have been made this shot, DoublesPick; that one goes out)
+            if (CpuTeamSpeaks && doublesPickedShot == RallyShots && !doublesPickedIncoming)
+            { slot = Opponent == farTeam[1] ? 1 : 0; swap = lastSwitchShot == RallyShots && lastSwitchA && !IsNear(lastSwitchA); }
+            else slot = DoublesPickFar(false, out _, out swap);
             if (slot < 0) return;
             m.tk = slot + 1; m.sw = swap;
         }
@@ -304,21 +378,23 @@ namespace GolfArcade.Tennis
         }
 
         /// Our teammate starts a stroke: the clip their screen shows, caught up for the trip, paced so their strings meet the ball here.
-        void MateSwing(VersusMessage m)
+        /// (`beside`, 12-04: their own hero while ours is the live one here, MateSwingBeside; else the live player, theirs)
+        void MateSwing(VersusMessage m, TennisActor beside = null)
         {
+            var hero = beside ? beside : Player;
             var kind = (TennisActor.Stroke)m.kind;
-            if (Player.Swinging && !Player.Provisional) return;
-            if (Player.Swinging) Player.CancelSwing();
-            Player.Swing(Mathf.Max(.1f, m.power), m.bh, kind, m.prov);
+            if (hero.Swinging && !hero.Provisional) return;
+            if (hero.Swinging) hero.CancelSwing();
+            hero.Swing(Mathf.Max(.1f, m.power), m.bh, kind, m.prov);
             MateSwings++;
             float late = (float)Math.Max(0, VersusClock - m.t) * SpeedScale;
-            if (late > 0) Player.AdvanceSwing(Mathf.Max(0, Mathf.Min(late, Player.TimeToContact - .02f)));
+            if (late > 0) hero.AdvanceSwing(Mathf.Max(0, Mathf.Min(late, hero.TimeToContact - .02f)));
             if (kind == TennisActor.Stroke.Serve) { if (mateTossed) PlanMateServeContact(); return; }
             if (Flow == Phase.Rally && incoming && BallVelocity.z < -.5f)
             {
-                float natural = Player.TimeToContact;
-                float lead = PlanContact(Player, natural * .6f, Mathf.Min(natural * 1.6f, .45f), out Vector3 meet);
-                Player.PaceToContact(lead); Player.GuideContact(meet, lead);
+                float natural = hero.TimeToContact;
+                float lead = PlanContact(hero, natural * .6f, Mathf.Min(natural * 1.6f, .45f), out Vector3 meet);
+                hero.PaceToContact(lead); hero.GuideContact(meet, lead);
             }
         }
 
@@ -477,7 +553,7 @@ namespace GolfArcade.Tennis
         void SeatReady(VersusMessage m)
         {
             if (m.s < 0 || m.s > 3) return;
-            seatReadyMax[m.s] = Math.Max(seatReadyMax[m.s], m.n); seatReadyLatest[m.s] = m.n; seatReadySum[m.s] = m.sum;
+            seatReadyMax[m.s] = Math.Max(seatReadyMax[m.s], m.n); seatReadyLatest[m.s] = m.n; seatReadySum[m.s] = m.sum; seatCap[m.s] = m.cap;
         }
         void ClearReadies() { for (int s = 0; s < 4; s++) { seatReadyLatest[s] = seatReadyMax[s] = -2; seatReadySum[s] = 0; } }
         /// Every other phone has finished the intro (or said so for a later point).

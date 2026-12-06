@@ -90,7 +90,7 @@ final class HubSession {
     /// This phone drives the menu: no party, or the party's leader. Guests' TVs follow the leader's.
     var menuLeader: Bool { party == nil || partyService.isOwner }
     var menuLeaderName: String { party.flatMap { p in p.participants.first { $0.id == p.ownerID }?.name } ?? "The host" }
-    var menuPlayerName: String? { session.players.indices.contains(session.playerIndex) ? session.players[session.playerIndex].name : nil }
+    var menuPlayerName: String? { session.players.indices.contains(session.playerIndex) ? MapSkin.shownName(session.players[session.playerIndex].name) : nil }
     @ObservationIgnored private var menuPhoneSent = false
     @ObservationIgnored private var menuPartySent = ""
     @ObservationIgnored private var menuStateScreen = ""
@@ -230,9 +230,14 @@ final class HubSession {
     private func goToDaily() { menuCommand("menuGo", mode: DailyHoleInOne.shared.playedToday ? MenuDaily.board : MenuDaily.screen) }
     /// Today's challenge and the world board to the TV's daily screens.
     func sendDaily() { menuCommand("menuDailyState", mode: DailyHoleInOne.shared.boardJSON()) }
+    /// The Leaderboards screen's tab, board and rows to the TV (Leaderboards.json).
+    func sendBoards() { menuCommand("menuBoardState", mode: Leaderboards.shared.json()) }
+    /// The PROGRESSION tab's level, track and Match Tickets (ProgressionMenu.json); also the level on the TV's name chip and plate.
+    func sendProgress() { menuCommand("menuProgressState", mode: ProgressionMenu.json()) }
     /// The plaza is back: the board as it stands, and straight to it after a finished challenge.
     private func syncDaily() {
         sendDaily()
+        sendProgress()
         let daily = DailyHoleInOne.shared
         if daily.boardPending { daily.boardPending = false; menuCommand("menuGo", mode: MenuDaily.board) }
         else if dailyRequested, !session.active { dailyRequested = false; goToDaily() }
@@ -300,9 +305,19 @@ final class HubSession {
             if session.haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
             MenuSetup.start(message)
         case "menuCancel": if session.active { session.end() }
-        // PLAY → Daily Challenges (MenuHud.Daily.cs): start today's Daily Hole in One; a daily screen opened, so a fresh world board
+        // PLAY → Daily Challenges (MenuHud.Daily.cs): start today's Daily Hole in One; reroll a daily quest; refresh world board
         case "menuDaily": startHoleInOne()
         case "menuDailyLoad": sendDaily(); Task { await DailyHoleInOne.shared.load() }
+        case "menuQuestReroll":
+            if ProfileStore.shared.rerollQuest(id: message) != nil { haptic(); sendDaily() }
+        // SEASONS 12-05: the Leaderboards screen (MenuHud.Boards.cs): a tab, Friends/World/Around me, the next board, or a fresh load
+        case "menuBoardLoad", "menuBoardTab", "menuBoardScope", "menuBoardNext", "menuBoardOpen":
+            Leaderboards.shared.handle(type, message); sendBoards()
+        // PROGRESSION tab (12-05): describe it; equip an unlocked Match Ticket
+        case "menuProgress": sendProgress()
+        case "menuFlairEquip":
+            if ProgressionMenu.equip(message) { haptic() }
+            sendProgress()
         case "menuState":
             // the leader's screen and cursor, for the party's TVs (≤15 a second; a screen change goes reliably)
             guard let party, partyService.isOwner, party.participants.count >= 2 else { return }
@@ -536,7 +551,16 @@ final class HubSession {
     /// The online match stopped on this phone (its lobby is back in the plaza, or it was left).
     func onlineMatchEnded() { matchOver = nil; if menu.screen != .main { menu.openFromPlaza(.main) } }
     /// A match ended. Stopped while loading or quit early: `returnBay` is forgotten.
-    func sessionEnded(finished: Bool) { if !finished { returnBay = nil }; updatePointer() }
+    func sessionEnded(finished: Bool) {
+        if !finished { returnBay = nil }; updatePointer()
+        // 12-04: a tournament match just ended (win or loss): its bracket shows once the menu is back
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { TennisBracketOverlay.matchEnded() }
+    }
+    /// Leader: stop the party's quick play search (the party stays as it was).
+    func cancelPartySearch() {
+        guard partyService.isParty, partyService.isOwner, partyService.searching else { return }
+        partyService.cancelSearch(); notice = "Search cancelled."; haptic()
+    }
     /// What a launch from the menu on the TV is made from (a party's guests too): the mode's station ("bay-…"), or "menu". Nil when
     /// the menu is not up on a TV (it is on the phone, or not loaded): a normal launch.
     func bayForLaunch() -> String? {
@@ -672,7 +696,7 @@ final class HubSession {
         case "bay-bowling-pass": Route(action: { TennisMenu.shared.passThePhone(.bowling) })
         case "bay-bowling-exhibition": Route(action: { TennisMenu.shared.openFromPlaza(.main); TennisMenu.shared.begin(MenuLaunch(sport: .bowling, mode: .exhibition)) })
         // the online benches: with your party, its bench (that sport); alone, a quick match with other players of that sport
-        case "bay-tennis-online": Route(action: { HubSession.shared.useOnlineBench(.tennis) })
+        case "bay-tennis-online": Route(action: { let hub = HubSession.shared; hub.useOnlineBench(.tennis, doubles: hub.benchDoublesPick); hub.benchDoublesPick = false })
         case "bay-golf-online": Route(action: { HubSession.shared.useOnlineBench(.golf) })
         case "bay-bowling-online": Route(action: { HubSession.shared.useOnlineBench(.bowling) })
         // two phones in one room, one TV (a menu entry, not a place to walk to): hosts a nearby tennis game; the friend's phone offers "Join …?"
@@ -765,7 +789,28 @@ final class HubSession {
     private(set) var searching = false
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     /// An online bench with no party: look for players of its sport at once.
-    func useOnlineBench(_ sport: MultiplayerSport) { onlineBench = sport; findPlayers() }
+    /// 12-05: the tennis bench searches doubles (two a side, CPU partners in the seats nobody takes) instead of singles.
+    private(set) var onlineDoubles = false
+    /// The PLAY flow's Quick Play Doubles picked the tennis bench (read once by its route, which may run after a sign-in card).
+    @ObservationIgnored var benchDoublesPick = false
+    func useOnlineBench(_ sport: MultiplayerSport, doubles: Bool = false) { onlineBench = sport; onlineDoubles = doubles && sport == .tennis; findPlayers() }
+    /// Quick Play Doubles (PLAY flow, alone): the tennis bench, searching doubles.
+    func useDoublesBench() { benchDoublesPick = true; useStation("bay-tennis-online") }
+    /// Nobody was searching doubles online (12-05: real people first, for the whole search window): doubles against CPUs right here,
+    /// you and a CPU partner against two (the exhibition's doubles, with its own rival and length).
+    func playDoublesWithCPUs() {
+        searchTask?.cancel(); searchTask = nil; searching = false; onlineBench = nil; onlineDoubles = false
+        if !partyService.isParty, partyService.lobby != nil { partyService.leave("no doubles players online: doubles against CPUs") }
+        Analytics.track("quick_doubles_cpu")
+        notice = ""   // (12-06: no "CPU" toast: the match just starts, as one found online would)
+        startFromMenu("bay-tennis-exhibition") {
+            var match = MenuLaunch(mode: .exhibition, round: menu.quickOpponent)
+            match.difficulty = TennisMenu.trainingLevels[menu.quickDifficulty].difficulty
+            let length = TennisMenu.matchLength(menu.quickLength); match.sets = length.sets; match.games = length.games
+            match.doubles = true
+            menu.openFromPlaza(.exhibition); menu.begin(match, skipMap: true)
+        }
+    }
     func findPlayers() {
         guard party == nil, let sport = onlineBench else { return }
         guard partyService.authenticated else { notice = "Sign in to Game Center to play online (Friends › Sign in)."; return }
@@ -774,14 +819,19 @@ final class HubSession {
         searchTask = Task { @MainActor [weak self] in
             guard let self else { return }
             TennisMenu.shared.online.identity(TennisMenu.shared)
-            self.partyService.setScreen(self.session.displayConnected)
+            self.partyService.setScreen(self.session.hasPlayScreen)
             // (a party of one, waiting for an invite to be answered, is given up for the quick match; never one a friend is joining)
             if self.partyService.isParty, self.partyService.joiningPeers > 0 || self.partyService.hasFriendsInLobby {
                 self.searching = false; self.notice = Self.friendJoiningMessage; return
             }
             if self.partyService.isParty { ClubHub.shared.leaveParty() } else if self.partyService.lobby != nil { self.partyService.leave() }
-            do { try await self.partyService.quickMatch(sport) }
+            let doubles = self.onlineDoubles && sport == .tennis
+            do { try await self.partyService.quickMatch(sport, doubles: doubles) }
             catch is CancellationError {}
+            catch MultiplayerError.nobodyFound where doubles {
+                guard self.searching, self.onlineBench == sport else { return }
+                self.playDoublesWithCPUs()
+            }
             catch {
                 guard self.searching, self.onlineBench == sport else { return }
                 self.searching = false; self.notice = error.localizedDescription
@@ -796,7 +846,10 @@ final class HubSession {
     /// Done, Close or Leave seat: the station's screen closes and the menu has the phone again.
     func leaveStation() {
         guard station != nil || panelOpen else { return }
-        if onlineBench != nil { stopSearching(); onlineBench = nil }
+        if onlineBench != nil { stopSearching(); onlineBench = nil; onlineDoubles = false }
+        benchDoublesPick = false
+        // 12-04: the leader closes the party's bay while it searches quick play: the search stops with it
+        if partyService.isParty, partyService.isOwner, partyService.searching { partyService.cancelSearch() }
         if station == Self.nearbyBay || Self.castSport(station) != nil { stopHostingNearby() }
         if station == Self.nearbyBay, nearbyLookingSince != nil { nearbyLookingSince = nil; endNearbyBrowse(); notice = "" }
         if station != nil { station = nil; returnBay = nil }
@@ -865,7 +918,7 @@ final class HubSession {
                        "fps": GraphicsSettings.fps, "quality": session.graphicsPreset.rawValue, "left": p.handedness == .left, "emotes": p.equippedEmotes]) { _, new in new }
         if let returnBay, !onPhone { message["bay"] = returnBay }
         lastStartSent = Date()
-        message["menu"] = true; message["leader"] = menuLeader; message["soloLocked"] = soloLocked; message["playerName"] = p.name
+        message["menu"] = true; message["leader"] = menuLeader; message["soloLocked"] = soloLocked; message["playerName"] = MapSkin.shownName(p.name)
         message["colour"] = party?.participants.firstIndex { $0.id == partyService.localID } ?? 0
         if returnBay != nil { message["screen"] = "home" }   // back from a match: straight onto the menu, no fly-in
         sendJSON(message)
@@ -1293,7 +1346,7 @@ final class HubSession {
     /// This phone's player, look and TV, on the lobby it is about to host or join.
     private func nearbyIdentity() {
         if let p = menu.player { partyService.setIdentity(name: p.name, female: p.standardFemale, left: p.handedness == .left, loadout: p.multiplayerLoadout) }
-        partyService.setScreen(session.displayConnected)
+        partyService.setScreen(session.hasPlayScreen)
         partyService.clearError()
     }
     /// The banner's ✕: not this game (a new game from the same phone is offered again).

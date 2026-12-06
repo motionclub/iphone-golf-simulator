@@ -287,7 +287,7 @@ final class ClubHub {
     /// The words Game Center puts in the invite (the player can still change them on Apple's screen).
     nonisolated static func inviteMessage(from name: String) -> String {
         let who = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(who.isEmpty ? "Your friend" : who) wants to play MotionSports with you! Tap to join the party."
+        return "\(who.isEmpty ? "Your friend" : who) wants to play MotionClub with you! Tap to join the party."
     }
 
     /// The list was opened, or Game Center just signed in: Apple's friends-list question if it was never asked, then the friends.

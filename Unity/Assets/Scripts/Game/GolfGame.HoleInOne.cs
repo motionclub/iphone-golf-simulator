@@ -64,13 +64,17 @@ namespace GolfArcade.Game
             float yards = flat.magnitude;
             if (yards < 1) return true;
             var dir = flat / yards;
-            // the camera: inside nothing, and nothing between it and the flagstick
-            var eyeAt = DailyHoleInOne.CameraAt(spot, cup);
-            var eye = new UnityEngine.Vector3((float)eyeAt.X, UnityEngine.Mathf.Max(ball.y, (float)HoleView.GroundHeight(eyeAt)) + (float)DailyHoleInOne.CameraUp, (float)eyeAt.D);
-            if (Blocked(eye, eye, .45f, root)) return false;
+            // the camera, everywhere it can really stand (DailyHoleInOne.Cameras: the TV's and the handheld's framing): inside nothing,
+            // and nothing between it and the flagstick
             var flag = pin + UnityEngine.Vector3.up * (float)DailyHoleInOne.FlagUp;
-            var sight = flag - eye;
-            if (Blocked(eye, eye + sight.normalized * (sight.magnitude - 1.5f), .3f, root)) return false;
+            for (int camera = 0; camera < DailyHoleInOne.Cameras.Length; camera++)
+            {
+                var eyeAt = DailyHoleInOne.CameraAt(spot, cup, camera);
+                var eye = new UnityEngine.Vector3((float)eyeAt.X, (float)DailyHoleInOne.CameraHeight(camera, ball.y, HoleView.GroundHeight(eyeAt)), (float)eyeAt.D);
+                if (Blocked(eye, eye, .45f, root)) return false;
+                var sight = flag - eye;
+                if (Blocked(eye, eye + sight.normalized * (sight.magnitude - 1.5f), .3f, root)) return false;
+            }
             // the ball's flight: the same low arc the line check allows (DailyHoleInOne.Arc), from just off the ground to the green,
             // short of the last stretch where it drops onto the green
             float arc = (float)DailyHoleInOne.Arc(yards);

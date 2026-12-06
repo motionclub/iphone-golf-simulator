@@ -11,10 +11,16 @@ namespace GolfArcade.Tennis {
   public MatchHeroLook look;
   Profile profile; SkinnedMeshRenderer[] targets; Transform[,] joints; int[][] shapes;
   readonly Vector3[] directions=new Vector3[8];readonly float[] features=new float[28];float[] weights;
+  // PERF 12-04: a golfer whose kit has no corrective shapes (or no profile) failed here EVERY frame: the profile's text was loaded and parsed
+  // again each LateUpdate (about 28 KB of garbage a frame per golfer). A failed try is now repeated only when the kit changes, or once a second.
+  SkinnedMeshRenderer[] triedKit; float nextTry;
   bool Init() {
    if(profile!=null)return true;if(!look)look=GetComponent<MatchHeroLook>();if(!look||!look.golfKit)return false;
+   if(ReferenceEquals(triedKit,look.kit)&&Time.unscaledTime<nextTry)return false;
+   triedKit=look.kit;nextTry=Time.unscaledTime+1;
+   targets=look.kit?.Where(r=>r&&r.sharedMesh&&r.sharedMesh.blendShapeCount>0).ToArray();if(targets==null||targets.Length==0)return false;
    var text=Resources.Load<TextAsset>("Golf/Correctives/"+(look.female?"Female":"Male"));if(!text)return false;
-   profile=JsonUtility.FromJson<Profile>(text.text);targets=look.kit?.Where(r=>r&&r.sharedMesh&&r.sharedMesh.blendShapeCount>0).ToArray();if(targets==null||targets.Length==0||profile?.anchors==null){profile=null;return false;}
+   profile=JsonUtility.FromJson<Profile>(text.text);if(profile?.anchors==null){profile=null;return false;}
    joints=new Transform[8,2];var all=look.GetComponentsInChildren<Transform>(true);
    for(int i=0;i<8;i++)for(int j=0;j<2;j++)joints[i,j]=all.First(t=>t.name==Segments[i,j]);
    shapes=new int[targets.Length][];weights=new float[profile.anchors.Length];

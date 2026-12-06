@@ -79,9 +79,14 @@ namespace GolfArcade.EditorTools
 
             string outDir = $"{Dst}/{sex}"; Directory.CreateDirectory(outDir);
             var table = new Table(); int n = 0;
+            // 60FPS 12-05: OG_ONLY=jog,... re-bakes just those clips; every other clip and its OgMoves.json row stay as they are
+            var only = System.Environment.GetEnvironmentVariable("OG_ONLY") is { Length: > 0 } onlyList ? new HashSet<string>(onlyList.Split(',')) : null;
+            var kept = only != null && File.Exists($"{outDir}/OgMoves.json") ? JsonUtility.FromJson<Table>(File.ReadAllText($"{outDir}/OgMoves.json")) : null;
+            if (only != null && kept == null) { Debug.LogError("OG_MOVES OG_ONLY needs the existing " + outDir + "/OgMoves.json"); return 0; }
             foreach (var f in Directory.GetFiles($"{Src}/{sex}", "*.fbx").OrderBy(x => x))
             {
                 string p = f.Replace('\\', '/'); string name = Path.GetFileNameWithoutExtension(p);
+                if (only != null && !only.Contains(name)) continue;
                 var src = AssetDatabase.LoadAllAssetsAtPath(p).OfType<AnimationClip>().FirstOrDefault(a => !a.name.StartsWith("__preview"));
                 var srcGo = AssetDatabase.LoadAssetAtPath<GameObject>(p);
                 if (!src || !srcGo) { Debug.LogError("OG_MOVES no clip in " + p); continue; }
@@ -89,7 +94,8 @@ namespace GolfArcade.EditorTools
                 info.name = name;
                 var proxy = Object.Instantiate(srcGo);
                 var pb = proxy.GetComponentsInChildren<Transform>(true).GroupBy(x => x.name).ToDictionary(g => g.Key, g => g.First());
-                const float fps = 30; int frames = Mathf.RoundToInt(src.length * fps) + 1;
+                // 60FPS 12-05: keys at the source FBX's own rate (the jog is exported at 60; the rest are still 30)
+                float fps = src.frameRate > 1 ? Mathf.Round(src.frameRate) : 30; int frames = Mathf.RoundToInt(src.length * fps) + 1;
                 var rot = new Dictionary<Transform, Quaternion[]>(); foreach (var b in bones) if (pb.ContainsKey(b.name)) rot[b] = new Quaternion[frames];
                 var hp = new Vector3[frames];
                 var keepRot = bones.ToDictionary(b => b, b => b.localRotation); var keepHips = hips.localPosition;
@@ -120,7 +126,7 @@ namespace GolfArcade.EditorTools
                     var keys = new Keyframe[v.Length];
                     for (int i = 0; i < v.Length; i++)
                     {
-                        // tangents from the neighbours (a loop wraps), so the 30 Hz keys play smoothly at 60 fps
+                        // tangents from the neighbours (a loop wraps), so the keys play smoothly
                         float prev = i > 0 ? v[i - 1] : info.loop && v.Length > 2 ? v[v.Length - 2] : v[i];
                         float next = i < v.Length - 1 ? v[i + 1] : info.loop && v.Length > 2 ? v[1] : v[i];
                         float slope = (next - prev) / ((i > 0 && i < v.Length - 1) || info.loop ? 2 / fps : 1 / fps);
@@ -140,7 +146,10 @@ namespace GolfArcade.EditorTools
                 var settings = AnimationUtility.GetAnimationClipSettings(clip); settings.loopTime = info.loop; AnimationUtility.SetAnimationClipSettings(clip, settings);
                 string asset = $"{outDir}/Og_{name}.anim";
                 AssetDatabase.DeleteAsset(asset); AssetDatabase.CreateAsset(clip, asset);
-                info.seconds = clip.length; table.clips.Add(info);
+                info.seconds = clip.length;
+                // OG_ONLY: the existing table keeps every other row (some clips have no source FBX here); this clip's row is replaced in place
+                int at = only != null ? kept.clips.FindIndex(c => c.name == name) : -1;
+                if (at >= 0) kept.clips[at] = info; else table.clips.Add(info);
                 foreach (var b in bones) b.localRotation = keepRot[b]; hips.localPosition = keepHips;
                 Object.DestroyImmediate(proxy); n++;
             }
@@ -154,6 +163,7 @@ namespace GolfArcade.EditorTools
                 table.facing_yaw_vs_heromoves = Vector3.SignedAngle(a, b2, Vector3.up);
                 Debug.Log($"OG_MOVES {sex} facing: OG idle vs HeroMoves Walk {table.facing_yaw_vs_heromoves:0.0} deg (hips rest y {hips.localPosition.y:0.000})");
             }
+            if (only != null) { foreach (var c in table.clips) kept.clips.Add(c); kept.facing_yaw_vs_heromoves = table.facing_yaw_vs_heromoves; table = kept; }
             File.WriteAllText($"{outDir}/OgMoves.json", JsonUtility.ToJson(table, true));
             AssetDatabase.ImportAsset($"{outDir}/OgMoves.json");
             Object.DestroyImmediate(hero);

@@ -94,6 +94,7 @@ namespace GolfArcade.Hub.Menu
             if (!keepGolfer) DisposeGolfer(); else ShowGolfer(false);
             anim = null; hooked = null; ownId = null; inEmote = false; usingGolfer = false;
             if (ball) Destroy(ball.gameObject); ball = null; holeKnown = false;
+            if (cane) Destroy(cane.gameObject); cane = null;
             keepBones.Clear();
         }
         void OnDestroy() { Teardown(keepGolfer: false); }
@@ -139,6 +140,19 @@ namespace GolfArcade.Hub.Menu
                 else { anim.Stop(); anim.HoldBall = true; }   // B: the game's own two-arm carry (OG idle_hug)
                 var bgo = BowlingArt.Ball(hooked.transform); if (local) BowlingArt.Skin(bgo, MenuGear.BowlingBall);   // LOCKER 12-04: the picked ball
                 ball = bgo.transform; ball.name = "Menu ball"; HubWorld.SetLayer(ball);
+                // LOCKER 12-04 (Adnan: "the candy cane ball shows up as a bowling ball in the locker when u equip"): in the game that ball
+                // is a J-shaped cane (CandyCaneBall), so the hero holds the cane here too, not the round ball with the 11-30 swirl skin
+                if (cane) Destroy(cane.gameObject); cane = null;
+                if (local && CaneInHand && MenuGear.BowlingBall == "bowl.candycane")
+                {
+                    var cgo = CandyCaneBall.Prop(hooked.transform);
+                    if (cgo)
+                    {
+                        cane = cgo.transform; HubWorld.SetLayer(cane); bgo.SetActive(false);
+                        // the game's bowling stance, where the whole cane hangs in front of the hero (the two-arm carry laid it across the chest)
+                        if (variant != 'A') { anim.HoldBall = false; anim.Hold("BowlStance", BowlHoldAt); ownId = anim.Has("BowlStance") ? "BowlStance" : null; }
+                    }
+                }
                 gripR = HeroBallGrip.Find(hooked.Bone, false); gripL = HeroBallGrip.Find(hooked.Bone, true);
                 if (hooked.IsHero1130 && HeroGripSeat.On)
                 {
@@ -169,7 +183,7 @@ namespace GolfArcade.Hub.Menu
         void EnterEmote()
         {
             inEmote = true;
-            Racket(false); if (ball) ball.gameObject.SetActive(false);
+            Racket(false); if (ball) ball.gameObject.SetActive(false); if (cane) cane.gameObject.SetActive(false);
             anim.NoFootPin = false; anim.HoldBall = false;
             if (usingGolfer) { ShowGolfer(false); ShowHub(true); }
         }
@@ -207,7 +221,7 @@ namespace GolfArcade.Hub.Menu
                     if (rh && lh && hooked.racketGrip) Gaps = $"R hand-grip {Vector3.Distance(rh.position, hooked.racketGrip.position):0.000} m, L hand-grip {Vector3.Distance(lh.position, hooked.racketGrip.position):0.000} m{TossClear()}";
                 }
             }
-            else if (sport == "bowling" && ball) { if (variant == 'A') BowlStance(); else BowlHug(); }
+            else if (sport == "bowling" && ball) { if (cane) BowlCane(); else if (variant == 'A') BowlStance(); else BowlHug(); }
         }
 
         /// ACTION POSES: the held frame stood on the hero's spot (the feet's midpoint over it) and turned about it.
@@ -223,6 +237,45 @@ namespace GolfArcade.Hub.Menu
             if (spec.ground && low > ToeRest) { hips.position -= Vector3.up * (low - ToeRest); low = ToeRest; }
             if (Diagnostics) ActionInfo2 = $"turned {yaw:0} deg, {FrontReport(hooked, pivot)}, centred by {off.magnitude:0.00} m, lowest foot bone {low:0.00} m";
         }
+        /// ACTION LOOK 12-05 (Adnan: "for tennis when he looks like hes about to serve hes staring at camera instead of towards where the
+        /// serve would go"): the action poses read like game shots, so the eyes follow the shot instead of the lens. The regular and
+        /// celebration poses keep the lens. MENU_ACTION_LOOK=0 = the 12-04 lens gaze.
+        ///   tennis serve : up at the toss (above the raised toss hand, where the ball would hang)
+        ///   golf finish  : the ball's flight, high and off to the lead side
+        ///   bowling      : down the lane along the release arm, eyes low on the boards
+        public static bool ActionLookOn = System.Environment.GetEnvironmentVariable("MENU_ACTION_LOOK") != "0";
+        /// The per-bone clamp for an action look (a serve looks steeply up; the neck takes part of it, the head the rest).
+        public static float ActionLookMax = 60;
+        public bool ActionLook(MatchHeroLook look, out Vector3 target)
+        {
+            target = default;
+            if (!ActionLookOn || variant != 'X' || spec.follow || inEmote || !look) return false;
+            var head = look.Bone(HumanBodyBones.Head); if (!head) return false;
+            if (sport == "tennis" && spec.toss)
+            {
+                var hand = look.Bone(HumanBodyBones.LeftHand); if (!hand) return false;
+                var f = Front(look, HumanBodyBones.Chest);
+                target = hand.position + Vector3.up * .55f + f * .15f;
+                return true;
+            }
+            if (sport == "golf")
+            {
+                var f = Front(look, HumanBodyBones.Chest); if (f.sqrMagnitude < 1e-6f) return false;
+                var dir = Quaternion.AngleAxis(-35, Vector3.up) * f;   // toward the lead (left) side: the ball is away down the target line
+                target = head.position + dir * 40 + Vector3.up * 40 * Mathf.Tan(18 * Mathf.Deg2Rad);
+                return true;
+            }
+            if (sport == "bowling")
+            {
+                var sh = look.Bone(HumanBodyBones.RightUpperArm); var hd = look.Bone(HumanBodyBones.RightHand);
+                Vector3 dir = sh && hd ? hd.position - sh.position : Front(look, HumanBodyBones.Chest); dir.y = 0;
+                if (dir.sqrMagnitude < 1e-6f) return false; dir.Normalize();
+                target = new Vector3(head.position.x, look.transform.position.y, head.position.z) + dir * 7;   // the boards a few metres down the lane
+                return true;
+            }
+            return false;
+        }
+
         /// The foot bones' height when a foot is flat on the floor (the held stances measure .08-.09 m).
         public static float ToeRest = .09f;
 
@@ -331,6 +384,30 @@ namespace GolfArcade.Hub.Menu
             ball.position = c;
             HeroBallGrip.Wrap(gripR, c, r, pad, 1); HeroBallGrip.Wrap(gripL, c, r, pad, 1);
             if (Diagnostics) BallGaps(c);
+        }
+
+        // ---------------- LOCKER 12-04: the candy cane ball is a cane in the hand, as in the game
+        /// Off = the round ball with the 11-30 swirl skin again (the old menu look; films' "before").
+        public static bool CaneInHand = true;
+        Transform cane;
+        /// The game's own hold (BowlingHero.Hold with CaneHold + CandyCaneBall's held hang): the bowling hand's fist closed round the
+        /// crook's tube, the cane hanging from it like an umbrella, the off hand a loose fist.
+        void BowlCane()
+        {
+            if (!HeroBallGrip.Valid(gripR)) return;
+            float pad = HeroBallGrip.FingerPad(hooked.female);
+            HeroBallGrip.Palm(gripR, out var pc, out var n, out _, out var across);
+            var g = pc + n * (SkinR + BowlingHero.CaneTubeR);
+            HeroBallGrip.Wrap(gripR, g, BowlingHero.CaneTubeR, pad, 1, true, 125);
+            if (HeroBallGrip.Valid(gripL))
+            {
+                HeroBallGrip.Palm(gripL, out var lc, out var ln, out _, out _);
+                HeroBallGrip.Wrap(gripL, lc + ln * (HeroBallGrip.PalmSkin(hooked.female) + .03f), .03f, pad, .7f, true, 110);
+            }
+            var sh = B(HumanBodyBones.RightUpperArm);
+            CandyCaneBall.Held(g, across, sh ? sh.position : hooked.transform.position + Vector3.up * 1.4f, out var at, out var rot);
+            cane.SetPositionAndRotation(at, rot);
+            if (Diagnostics) Gaps = $"cane grip {g} scale {cane.lossyScale.x:0.000}";
         }
 
         void BallGaps(Vector3 c)
@@ -561,7 +638,8 @@ namespace GolfArcade.Hub.Menu
             }
             if (Diagnostics && variant == 'X') ActionInfo2 = FrontReport(gLook, root.position) + (BalanceInfo != "" ? " | " + BalanceInfo : "") + $" | arms in body: {GolfArmProbe.Measure(gLook)}" + (sc != null ? " | " + sc.ElbowInfo : "");
             if (variant == 'X' && chestG) chestG.rotation = Quaternion.AngleAxis(Mathf.Sin(clock * Mathf.PI * 2 * .23f) * 1.1f, root.right) * chestG.rotation;   // a held finish still breathes
-            if (gFace != null && cam && !(variant == 'X' && spec.follow)) gFace.Aim(cam.transform.position, cam.transform, Mathf.Clamp01(clock * 2), Time.unscaledTime, variant == 'A' ? 40 : ActionGazeMax);
+            if (gFace != null && ActionLook(gLook, out var shot)) gFace.Aim(shot, null, Mathf.Clamp01(clock * 2), Time.unscaledTime, ActionLookMax, bias: false);
+            else if (gFace != null && cam && !(variant == 'X' && spec.follow)) gFace.Aim(cam.transform.position, cam.transform, Mathf.Clamp01(clock * 2), Time.unscaledTime, variant == 'A' ? 40 : ActionGazeMax);
             if (Diagnostics && club && gripOn)
             {
                 var gw = club.TransformPoint(clubGripLocal);

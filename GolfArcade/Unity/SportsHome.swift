@@ -34,9 +34,10 @@ struct SportsHome: View {
         session.active && session.multiplayerMatchID != nil && !session.showsOnlineTennisSetup && hub.matchOver == nil && session.loading.finished
     }
     @State private var playFlow = PlayFlow.shared
+    @State private var nearbyScreen = NearbyPlayScreen.shared
     /// The PLAY flow has the phone (a station's own panel, a party's game or a failed menu still come first).
     private var showsPlayFlow: Bool {
-        playFlow.open && hub.phase == .live && hub.menuLeader && !hub.panelOpen && hub.onlineBench == nil
+        playFlow.open && (hub.phase == .live || playFlow.step == .connection) && hub.menuLeader && !hub.panelOpen && hub.onlineBench == nil
             && !(hub.party != nil && (hub.partyService.partyReadyCheck || (hub.station.map { HubSession.partyBays.contains($0) } ?? false)))
     }
     // (the screen on its own: one long chain inside body is too much for the type checker in Xcode 26.2)
@@ -47,7 +48,13 @@ struct SportsHome: View {
         else if !session.active, let sport = HubSession.castSport(hub.station) { HubCastScreenPanel(hub: hub, sport: sport) }
         // no match: the menu's controller, whatever else happens (invites, a party, a friend joining, the menu loading or failing)
         // 12-04 PLAY flow (PlayFlow.swift): how you play → sport → mode, over the menu on this phone, or the remote for it on the TV
-        else if !session.active { if hub.runtimeMissing { TennisPhoneMenu() } else if showsPlayFlow { if hub.onPhone { PlayFlowScreen() } else { PlayFlowRemote() } } else { MenuControllerView() } }
+        else if !session.active {
+            if showsPlayFlow {
+                if hub.onPhone { PlayFlowScreen() } else { PlayFlowRemote() }
+            } else if hub.runtimeMissing {
+                TennisPhoneMenu()
+            } else { MenuControllerView() }
+        }
         // an online match is over: its result is on the TV, the phone takes everyone back to the Plaza
         else if session.multiplayerMatchID != nil && hub.matchOver != nil { HubMatchOverPanel(hub: hub) }
         else if session.showsOnlineTennisSetup { TennisRacketController(session: session) }
@@ -75,7 +82,7 @@ struct SportsHome: View {
         // window of its own above everything (sheets, the plaza on the phone), so it is always seen (InviteBannerWindow).
         .sheet(isPresented: $clubHub.hubOpen) { ClubHubView(dismiss: { clubHub.hubOpen = false }).presentationDetents([.large]) }
         // Record the TV, talk and chat with your party, and their settings: one row of buttons over every phone screen
-        .overlay(alignment: .top) { CaptureDock().padding(.top, 4) }
+        .overlay(alignment: .top) { if !showsPlayFlow { CaptureDock().padding(.top, 4) } }
         // a lesson after three misses at one station: move on from the phone (the TV says so)
         .overlay(alignment: .bottom) {
             if session.active && LessonCenter.shared.skipOffered {
@@ -95,7 +102,7 @@ struct SportsHome: View {
         }
         // a friend's phone nearby is hosting tennis: "Join <name>'s tennis game?", one tap joins (over any menu; never in a match)
         .overlay(alignment: .top) {
-            if !session.active {
+            if !session.active && !showsPlayFlow {
                 VStack(spacing: 8) {
                     HubNearbyBanner(hub: hub)
                     // 12-01: LOCAL PLAY on everyone's phone (and nearby tennis): who is near, to invite
@@ -112,7 +119,7 @@ struct SportsHome: View {
         }
         // two phones: the host picks which phone is the screen (no TV; a TV is the screen otherwise)
         .overlay(alignment: .bottom) {
-            if !session.active, !session.displayConnected, let sport = hub.localPlaySport, MultiplayerLobby.castSports.contains(sport),
+            if !session.active, !session.hasPlayScreen, let sport = hub.localPlaySport, MultiplayerLobby.castSports.contains(sport),
                !hub.localPlayFriends.isEmpty || hub.screenChoice == .thisPhone {
                 TwoPhoneScreenPicker(hub: hub).padding(.bottom, 18)
             }
@@ -135,7 +142,7 @@ struct SportsHome: View {
             // (nor in handheld play: the deck is the bottom of the screen, level with the game above it)
             // (nor over the menu on a phone with no TV: it fills the screen; Feedback has its own tab)
             // (11-26: nor while tennis sets up: on a small phone the hold card ran under it)
-            if (!session.active && !hub.onPhone) || (session.active && session.sport != "golf" && session.multiplayerMatchID == nil && !session.phonePlay
+            if (!session.active && !hub.onPhone && !showsPlayFlow) || (session.active && session.sport != "golf" && session.multiplayerMatchID == nil && !session.phonePlay
                 && !(session.sport == "tennis" && session.setupStage != .playing)) { BetaFeedbackBar() }
         }
         .simultaneousGesture(TapGesture().onEnded {
@@ -229,15 +236,56 @@ struct SportsHome: View {
         withLobbyWatches
         .onChange(of: hub.menuScreen) { _, screen in playFlow.menuScreenChanged(screen, onboardingDone: onboarding.step == .done, matchActive: session.active) }
         .onChange(of: session.active) { _, active in if active { playFlow.matchStarted() } else { PlayFlowTV.shared.sync() } }
-        .onChange(of: session.displayConnected) { _, _ in PlayFlowTV.shared.sync() }
+        .onChange(of: session.displayConnected) { _, _ in playFlow.screenConnectionChanged(); PlayFlowTV.shared.sync() }
+        .onChange(of: nearbyScreen.pairedName) { _, _ in playFlow.screenConnectionChanged() }
         .onChange(of: hub.onPhone) { _, _ in PlayFlowTV.shared.sync() }
-        .onChange(of: hub.phase) { _, phase in if phase != .live { playFlow.close() } }
+        .onChange(of: hub.phase) { _, phase in
+            if phase != .live {
+                playFlow.screenConnectionChanged()
+                if playFlow.step != .connection { playFlow.close() }
+            }
+        }
         .onChange(of: hub.menuLeader) { _, leader in if !leader { playFlow.close() } }
         .onChange(of: hub.station) { old, now in if old != nil, now == nil { playFlow.stationClosed(matchActive: session.active) } }
     }
 
     var body: some View {
+        Group {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                VStack(spacing: 20) {
+                    MotionWordmark(size: 42)
+                    Text("Use this iPad as your game screen")
+                        .font(MotionBrand.font(.extraBoldItalic, 32)).multilineTextAlignment(.center)
+                    Button { nearbyScreen.receive() } label: { Label("Use as a screen", systemImage: "ipad.landscape") }
+                        .buttonStyle(MotionButtonStyle(kind: .primary))
+                        .frame(maxWidth: 340)
+                }
+                .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(MotionBrand.navyInk.ignoresSafeArea()).foregroundStyle(.white)
+            } else {
+                phoneBody
+            }
+        }
+        .opacity(nearbyScreen.receiving ? 0 : 1)
+        .accessibilityHidden(nearbyScreen.receiving)
+        .overlay { if nearbyScreen.receiving { NearbyReceiverView() } }
+    }
+
+    private var phoneBody: some View {
         withPlayFlowWatches
+        .overlay(alignment: .bottomTrailing) {
+            if !session.active, onboarding.step != .done, !showsPlayFlow,
+               playSafe.request == nil, permissions.request == nil {
+                Button { nearbyScreen.receive() } label: {
+                    Label("Use as a screen", systemImage: "ipad.landscape")
+                        .font(MotionBrand.font(.semiBold, 14)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .background(MotionBrand.navyInk, in: Capsule())
+                }
+                .buttonStyle(.plain).padding(12)
+                .accessibilityIdentifier("receiver-shortcut")
+            }
+        }
         .task { await launch() }
         .background(DisplayRegistration().frame(width:0,height:0))
         .onChange(of:scenePhase) { _,phase in scenePhaseChanged(phase) }

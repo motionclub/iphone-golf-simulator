@@ -315,6 +315,7 @@ namespace GolfArcade.Majestic
             FogGlowId = Shader.PropertyToID("_MajFogGlow"), ObserverId = Shader.PropertyToID("_MajObserver"), SkyReflId = Shader.PropertyToID("_MajSkyRefl"),
             SunDirId = Shader.PropertyToID("_MajSunDir"), SunColId = Shader.PropertyToID("_MajSunCol"), MajWindId = Shader.PropertyToID("_MajWind"),
             TimeId = Shader.PropertyToID("_MajTime"), FlashId = Shader.PropertyToID("_MajFlash"), WaterId = Shader.PropertyToID("_MajWater"),
+            DriftId = Shader.PropertyToID("_MajDrift"), WavePhaseId = Shader.PropertyToID("_MajWavePhase"),
             PoolsId = Shader.PropertyToID("_MajPools"), SkyMapId = Shader.PropertyToID("_MajSkyMap");
 
         public Color FogColour { get; private set; }
@@ -326,6 +327,17 @@ namespace GolfArcade.Majestic
         {
             if (!keywordMade) { keyword = GlobalKeyword.Create("MAJESTIC_WEATHER_ON"); keywordMade = true; }
             if (Shader.IsKeywordEnabled(keyword) != on) Shader.SetKeyword(keyword, on);
+        }
+
+        float wavePhase; Vector2 cloudDrift, gustDrift;
+        /// One frame's travel of the wind-driven ground patterns: the grass waves' phase (radians, faster in a gust), the cloud
+        /// shadows' drift (faster in more wind) and the gust patches' drift, the last two in the shader's noise units.
+        public static void WaveDrift(float dt, float gust, float wind, Vector2 dir, ref float phase, ref Vector2 cloud, ref Vector2 patches)
+        {
+            dt = Mathf.Clamp(dt, 0, .1f);
+            phase = Mathf.Repeat(phase + dt * (1.4f + 1.6f * Mathf.Clamp01(gust)), Mathf.PI * 2);
+            cloud += dir * (dt * (2 + 6 * Mathf.Clamp01(wind)) * .009f);
+            patches += dir * (dt * .05f);
         }
 
         void Publish(float now)
@@ -369,6 +381,14 @@ namespace GolfArcade.Majestic
             Shader.SetGlobalVector(SunColId, sunCol);
             Shader.SetGlobalVector(MajWindId, new Vector4(WindDir.x, WindDir.y, Mathf.Clamp01(Now.Wind), GustNow));
             Shader.SetGlobalVector(TimeId, new Vector4(now % 3600f, Now.GrassWaves * (.55f + .45f * GustNow), Now.CloudShadows, Now.Whitecaps * (.6f + .4f * GustNow)));
+            // 12-04 (Adnan's playtest: "a flashing light still from the heavens when its windy"). The ground shader used to
+            // multiply the session clock by the gust (grass waves) and by the wind (cloud shadows, gust patches), so a change
+            // in the gust moved the whole pattern by clock x change: a minute into a round the waves' pale bands swept the
+            // green three times a second while a gust built or died, and faster the longer the session ran. How far each has
+            // travelled is now added up here a frame at a time (WaveDrift), and the shader only reads it.
+            WaveDrift(Time.deltaTime, GustNow, Now.Wind, WindDir, ref wavePhase, ref cloudDrift, ref gustDrift);
+            Shader.SetGlobalVector(DriftId, new Vector4(cloudDrift.x, cloudDrift.y, gustDrift.x, gustDrift.y));
+            Shader.SetGlobalFloat(WavePhaseId, wavePhase);
             var flash = (flashEruption ? new Color(1f, .45f, .18f) * .45f : new Color(.75f, .8f, 1f) * .8f) * Flash;
             Shader.SetGlobalVector(FlashId, new Vector4(flash.r, flash.g, flash.b, 0));
             Shader.SetGlobalVector(WaterId, new Vector4(waterY, hasWater ? 1 : 0, 0, 0));

@@ -69,7 +69,10 @@ namespace GolfArcade.Game
         /// back down its own fairway (else any hole with ground on the ring).
         /// 12-04 view sweep: holes where no spot 100–175 yd out sees the flag (22 Ember Causeway: a fairway crest hides the raised green;
         /// 14 Witch's Lair: the ring sits below the green) are never dealt (work/hole-in-one-1204/proof/final).
-        public static readonly int[] NoView = { 14, 22 };
+        /// 12-04 re-sweep of the holes still dealt (work/final-1204/hole-in-one): 12 Island Carry (only ever the 150–175 shot: 4 of 4
+        /// days had no spot that sees the flag, bushes on the island's rim stand across it, and the lie was rough) and 21 Obsidian Slab
+        /// (with the cup at the back of its raised slab no spot 100–175 yd out sees the flag over the lip) are never dealt either.
+        public static readonly int[] NoView = { 12, 14, 21, 22 };
         public static Course.Course CourseFor(int day)
         {
             var pool = new List<Hole>();
@@ -297,11 +300,29 @@ namespace GolfArcade.Game
         /// above the cup: the flag at the top of the stick (a raised green may hide the cup itself, as on a real course).
         public const double CameraBack = 4.2, CameraUp = 2.2, FlagUp = 2.0;
         /// Where the address camera stands for a ball at `spot` aimed at `cup`.
-        public static CoursePoint CameraAt(CoursePoint spot, CoursePoint cup)
+        public static CoursePoint CameraAt(CoursePoint spot, CoursePoint cup) => CameraAt(spot, cup, 0);
+
+        /// Every place the address camera can really stand (12-04 re-sweep: the view was checked from the middle one alone, and a spot
+        /// was dealt whose TV camera, half a yard to the right, sat inside a rock): the middle one the first checks used, then
+        /// CameraRig.FrameAddress's own two: on the TV (landscape) 3.85 yd behind the ball, .55 to the right and 2.05 up; handheld
+        /// (portrait) 4.65 behind, .2 to the left and 2.45 up. All of them must see the flag.
+        public static readonly (double Back, double Right, double Up)[] Cameras = { (CameraBack, 0, CameraUp), (3.85, .55, 2.05), (4.65, -.2, 2.45) };
+        /// The least the camera keeps over the ground under it (CameraRig.ClearGround).
+        public const double CameraFloor = .65;
+
+        /// Where camera `camera` (Cameras) stands for a ball at `spot` aimed at `cup`.
+        public static CoursePoint CameraAt(CoursePoint spot, CoursePoint cup, int camera)
         {
+            var c = Cameras[camera];
             double d = Math.Max(spot.DistanceTo(cup), 1e-6);
-            return new CoursePoint(spot.X + (spot.X - cup.X) / d * CameraBack, spot.D + (spot.D - cup.D) / d * CameraBack);
+            double ax = (cup.X - spot.X) / d, ad = (cup.D - spot.D) / d;   // the aim; its right is (ad, -ax)
+            return new CoursePoint(spot.X - ax * c.Back + ad * c.Right, spot.D - ad * c.Back - ax * c.Right);
         }
+
+        /// How high camera `camera` is, given the ground's height under the ball and under the camera: the middle one as the first
+        /// checks took it, the real two the ball's height plus their own, and never under CameraFloor over their ground.
+        public static double CameraHeight(int camera, double ballGround, double cameraGround)
+            => camera == 0 ? Math.Max(ballGround, cameraGround) + CameraUp : Math.Max(ballGround + Cameras[camera].Up, cameraGround + CameraFloor);
 
         /// The flag can be seen from the address camera (Adnan 12-04: spawns "can't obstruct view"): no tree, rock or wall of the
         /// hole's (their full height, crowns included, even ones the ball would sail over) and no rise of the ground stands across
@@ -309,8 +330,14 @@ namespace GolfArcade.Game
         public static bool ViewClear(Hole hole, CoursePoint spot, CoursePoint cup)
         {
             if (spot.DistanceTo(cup) < 1) return true;
-            var eye = CameraAt(spot, cup);
-            double eyeY = Math.Max(Height(hole, spot), Height(hole, eye)) + CameraUp, flagY = Height(hole, cup) + FlagUp;
+            for (int camera = 0; camera < Cameras.Length; camera++) if (!ViewClear(hole, spot, cup, camera)) return false;
+            return true;
+        }
+
+        static bool ViewClear(Hole hole, CoursePoint spot, CoursePoint cup, int camera)
+        {
+            var eye = CameraAt(spot, cup, camera);
+            double eyeY = CameraHeight(camera, Height(hole, spot), Height(hole, eye)), flagY = Height(hole, cup) + FlagUp;
             for (int k = 1; k < 48; k++)
             {
                 double t = k / 48.0;
@@ -356,6 +383,8 @@ namespace GolfArcade.Game
         public int day; public bool played; public int total; public int[] shots; public float[] feet;
         public string state, note; public int rank, players, percentile, top, hours, minutes;
         public HoleInOneBoardEntry[] entries;
+        /// SEASONS 12-05 (DailyQuests.swift DailyQuestRow): the day's three quests (+ yesterday's still open), the streak, the sweep, reroll & flair.
+        public DailyQuestRow[] quests; public int streak, freezes, tier; public bool sweep, canReroll; public string season, level, banner;
 
         public static HoleInOneBoard Parse(string json)
         {
@@ -368,4 +397,7 @@ namespace GolfArcade.Game
 
     [Serializable]
     public sealed class HoleInOneBoardEntry { public int rank; public string name; public int score; public bool me; }
+
+    [Serializable]
+    public sealed class DailyQuestRow { public string id, title; public int progress, target, xp; public bool done, carried; }
 }

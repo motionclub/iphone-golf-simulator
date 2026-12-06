@@ -1,4 +1,4 @@
--- MotionSports analytics table (Supabase project nbzoipxipqpeivqsfflh, migration "motionsports_events", 2026-11-30).
+-- MotionClub analytics table (Supabase project nbzoipxipqpeivqsfflh, migration "motionsports_events", 2026-11-30).
 -- The app may only INSERT, using the publishable key. Reading needs the dashboard (Supabase connector) or the SQL editor.
 create table public.motionsports_events (
   id bigint generated always as identity primary key,
@@ -10,7 +10,7 @@ create table public.motionsports_events (
   test_mode boolean not null default false,
   app_version text check (char_length(app_version) <= 40)
 );
-comment on table public.motionsports_events is 'MotionSports app analytics events (anonymous; insert-only from the app).';
+comment on table public.motionsports_events is 'MotionClub app analytics events (anonymous; insert-only from the app).';
 create index motionsports_events_received_at on public.motionsports_events (received_at desc);
 create index motionsports_events_type on public.motionsports_events (type, received_at desc);
 alter table public.motionsports_events enable row level security;

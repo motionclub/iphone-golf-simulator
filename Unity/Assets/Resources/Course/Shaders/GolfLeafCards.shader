@@ -25,6 +25,11 @@ float _FoliageDusk; float4 _FoliageDuskTint;
   float4 _GolfWind;
   half4 _GolfAerial; half _GolfAerialMax;   // map-polish meadow 11-24: aerial perspective (rgb haze, w half distance; 0 = off)
   half3 GolfAerial(half3 c,float3 w){ if(_GolfAerial.w<=0) return c; float d=distance(w,_WorldSpaceCameraPos); return lerp(c,_GolfAerial.rgb,_GolfAerialMax*(1-exp2(-d/_GolfAerial.w))); }
+  // 12-04: leaves right at the lens are cut away (dithered from y yards in to x), so a camera that ends up inside a bush
+  // (Magma hole 21's tee island: the whole screen was dark leaves for the address and the first 1.5 s of the flight) sees out.
+  // Set by GolfLeafCards.Build; y 0 = off.
+  float4 _GolfLeafNear;
+  void NearCut(float3 w,float4 pixel){ if(_GolfLeafNear.y>0){ float n=frac(52.9829189*frac(dot(pixel.xy,float2(.06711056,.00583715)))); clip((distance(w,_WorldSpaceCameraPos)-_GolfLeafNear.x)/(_GolfLeafNear.y-_GolfLeafNear.x)-n); } }
   struct A {float4 p:POSITION;float3 n:NORMAL;float2 uv:TEXCOORD0;half4 c:COLOR;};
   struct V {float4 p:SV_POSITION;float3 w:TEXCOORD0;half3 n:TEXCOORD1;float2 uv:TEXCOORD2;half3 tint:COLOR;};
   float3 Sway(float3 world,half weight) {
@@ -48,7 +53,7 @@ float _FoliageDusk; float4 _FoliageDuskTint;
    #pragma multi_compile_fragment _ MAJESTIC_WEATHER_ON
    half4 frag(V i):SV_Target {
     half4 t=SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv);
-    clip(t.a-_Cutoff);
+    clip(t.a-_Cutoff);NearCut(i.w,i.p);
     half3 n=normalize(i.n);
     half3 albedo=t.rgb*i.tint;
     Light sun=GetMainLight(TransformWorldToShadowCoord(i.w));
@@ -93,9 +98,9 @@ float _FoliageDusk; float4 _FoliageDuskTint;
    #pragma target 3.0
    #pragma vertex dvert
    #pragma fragment dcut
-   struct S {float4 p:SV_POSITION;float2 uv:TEXCOORD0;};
-   S dvert(A a){S o;o.p=TransformWorldToHClip(Sway(TransformObjectToWorld(a.p.xyz),a.c.a));o.uv=a.uv;return o;}
-   half dcut(S i):SV_Target{clip(SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv).a-_Cutoff);return 0;}
+   struct S {float4 p:SV_POSITION;float2 uv:TEXCOORD0;float3 w:TEXCOORD1;};
+   S dvert(A a){S o;o.w=Sway(TransformObjectToWorld(a.p.xyz),a.c.a);o.p=TransformWorldToHClip(o.w);o.uv=a.uv;return o;}
+   half dcut(S i):SV_Target{clip(SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv).a-_Cutoff);NearCut(i.w,i.p);return 0;}
    ENDHLSL
   }
  }

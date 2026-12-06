@@ -240,6 +240,8 @@ struct HubPartyBayPanel: View {
     private var me: String { hub.partyService.localID }
     private var leader: Bool { hub.partyService.isOwner }
     private var checking: Bool { hub.partyService.partyReadyCheck }
+    /// 12-04 party quick play: the leader's phone is looking for players online to join the party's game.
+    private var searching: Bool { leader && hub.partyService.searching && !checking }
     private var golf: Bool { party?.sport == .golf }
     private var bowling: Bool { party?.sport == .bowling }
     private var mine: MultiplayerParticipant? { party?.participants.first { $0.id == me } }
@@ -255,7 +257,7 @@ struct HubPartyBayPanel: View {
                     }
                 }
                 Text(headline).font(IslandUI.font(26, bold: true)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("hub-party-waiting")
-                if leader && !checking, let lobby = party { settings(lobby) }
+                if leader && !checking && !searching, let lobby = party { settings(lobby) }
                 if !leader || checking, let lobby = party {
                     Text(golf ? GolfCourseChoice.venueTitle(lobby.venue) : bowling ? (BowlingVenueChoice.resolve(lobby.venue)?.title ?? lobby.venue.capitalized) + " · 10 frames" : "\(lobby.venue.capitalized) · \(lobby.sets) \(lobby.sets == 1 ? "set" : "sets") · \(lobby.games) games")
                         .font(IslandUI.font(16, bold: true)).foregroundStyle(.white.opacity(0.75))
@@ -290,7 +292,9 @@ struct HubPartyBayPanel: View {
 
     @ViewBuilder private var actions: some View {
         if leader {
-            if checking {
+            if searching {
+                big("Cancel search", filled: false) { hub.cancelPartySearch() }.accessibilityIdentifier("hub-party-cancel-search")
+            } else if checking {
                 big("Cancel", filled: false) { hub.cancelPartyGame() }.accessibilityIdentifier("hub-party-cancel")
             } else {
                 big("Start game", icon: "play.fill") { hub.forcePartyStart() }
@@ -375,6 +379,7 @@ struct HubPartyBayPanel: View {
                 if lobby.doubles == true {
                     // 12-03: up to four phones, two a side, each with their own player; a team of one swings for its CPU partner too
                     Text(lobby.competitors.count > 2 ? (lobby.canPlayTeams ? "Two a side, a player each: \(lobby.competitors.filter { $0.seat % 2 == 0 }.map { lobby.displayName(of: $0) }.joined(separator: " & ")) vs \(lobby.competitors.filter { $0.seat % 2 == 1 }.map { lobby.displayName(of: $0) }.joined(separator: " & "))." : lobby.startReason)
+                         : lobby.playsCpuTeam ? "You two vs a CPU team: \(lobby.competitors.map { lobby.displayName(of: $0) }.joined(separator: " & ")) side by side."
                          : !lobby.canPlayDoubles && lobby.competitors.count >= 2 ? "A friend's app needs updating for doubles: it's played as singles."
                          : "Two a side: you swing for whichever of your team is up, like Wii Sports. Up to four can play.")
                         .font(.footnote).foregroundStyle(.white.opacity(0.7)).accessibilityIdentifier("hub-party-format-note")
@@ -394,6 +399,12 @@ struct HubPartyBayPanel: View {
 
     private var headline: String {
         guard let lobby = party else { return "Waiting for your friend…" }
+        if searching {
+            // 12-05: tennis queues the party as a doubles team
+            if lobby.sport == .tennis { return "Finding players online to play your party at doubles…" }
+            return "Finding players online for your party…"
+        }
+        if !checking, !leader, lobby.publicAdmission { return "\(hub.menuLeaderName) is finding players online…" }
         if !checking { return leader ? "Pick a game, then Start" : "\(hub.menuLeaderName) is picking a game" }
         if !leader, (mine?.seat ?? -1) < 0 { return "You're watching this one" }
         if !leader, mine?.ready != true { return "\(hub.menuLeaderName) started \(golf ? "golf" : bowling ? "bowling" : "tennis")! Tap Ready" }
@@ -429,14 +440,23 @@ struct HubOnlineBenchPanel: View {
         ScrollView(.vertical, showsIndicators: false) {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("\(sport.uppercased()) · ONLINE").font(IslandUI.font(13, bold: true)).tracking(1.4).foregroundStyle(IslandUI.lime)
+                Text("\(sport.uppercased())\(hub.onlineDoubles ? " DOUBLES" : "") · ONLINE").font(IslandUI.font(13, bold: true)).tracking(1.4).foregroundStyle(IslandUI.lime)
                 Spacer()
                 Button { hub.leaveStation() } label: { Text("Leave seat").font(IslandUI.font(15, bold: true)).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8).background(.white.opacity(0.12), in: Capsule()) }
                     .buttonStyle(.plain).accessibilityIdentifier("hub-online-leave")
             }
+            if hub.onlineDoubles {
+                // 12-05 doubles: real people first. (Adnan 12-06: "users CANNOT KNOW" empty spots get CPUs, and no timer for when the queue
+                // ends: the panel searches like any online game; the CPU fill happens without a word)
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text(Self.doublesStatus(service, found: found, searching: searching))
+                        .font(IslandUI.font(26, bold: true)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("hub-online-status")
+                }
+            } else {
             Text(found ? "Found a player · starting…" : service.checkingConnection ? "Checking the connection…"
                  : searching ? "Finding a \(sport.lowercased()) player near you…" : "Play \(sport.lowercased()) online")
                 .font(IslandUI.font(26, bold: true)).accessibilityIdentifier("hub-online-status")
+            }
             if found, let ms = Self.connectionMs(service) {
                 Text("Connection \(QuickDelayGate.label(ms))").font(IslandUI.font(15, bold: true)).foregroundStyle(.white.opacity(0.75)).accessibilityIdentifier("hub-online-connection")
             }
@@ -445,7 +465,7 @@ struct HubOnlineBenchPanel: View {
             Spacer(minLength: 0)
             if !searching && !found && !service.checkingConnection {
                 Button { hub.findPlayers() } label: {
-                    Text("Find a player").font(IslandUI.font(20, bold: true)).foregroundStyle(IslandUI.navy).frame(maxWidth: .infinity, minHeight: 58).background(IslandUI.lime, in: Capsule())
+                    Text(hub.onlineDoubles ? "Find doubles players" : "Find a player").font(IslandUI.font(20, bold: true)).foregroundStyle(IslandUI.navy).frame(maxWidth: .infinity, minHeight: 58).background(IslandUI.lime, in: Capsule())
                 }.buttonStyle(.plain).accessibilityIdentifier("hub-online-find")
             }
             Button { hub.inviteFriends() } label: {
@@ -462,6 +482,16 @@ struct HubOnlineBenchPanel: View {
 }
 
 extension HubOnlineBenchPanel {
+    /// Doubles quick play's headline: looking, how many of the four are in, starting.
+    static func doublesStatus(_ service: MultiplayerService, found: Bool, searching: Bool) -> String {
+        if service.checkingConnection { return "Checking the connection…" }
+        if found, let lobby = service.lobby {
+            let people = lobby.competitors.count
+            if lobby.phase != .lobby || people >= 4 || service.quickGatherSecondsLeft == nil { return "\(people) of 4 players · starting…" }
+            return "\(people) of 4 players in · looking for more…"
+        }
+        return searching ? "Finding doubles players near you…" : "Play tennis doubles online"
+    }
     /// The connection the panel shows once a match is found: a guest's own round trip to the owner; the owner's slowest guest's.
     static func connectionMs(_ service: MultiplayerService) -> Int? {
         guard let lobby = service.lobby else { return nil }
@@ -510,7 +540,7 @@ struct HubNearbyBenchPanel: View {
                 ProgressView().tint(IslandUI.lime).scaleEffect(1.4).frame(maxWidth: .infinity)
                 // 11-26 (casual-player run): a friend's phone looks for this game only once it has opened Local play itself (that is when
                 // iOS asks for Local Network), so the old "it pops up by itself" never happened on a new phone. Say what to tap.
-                Text("On your friend's phone: open MotionSports, then Play \u{203A} Tennis \u{203A} Local play. It finds \(me)'s game and joins.")
+                Text("On your friend's phone: open MotionClub, then Play \u{203A} Tennis \u{203A} Local play. It finds \(me)'s game and joins.")
                     .font(IslandUI.font(16)).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
                 Text("No shared Wi-Fi needed: keep the phones close, with Wi-Fi turned on.").font(.footnote).foregroundStyle(.white.opacity(0.6))
                 if let code = service.localJoinCode {
@@ -581,7 +611,7 @@ struct HubCastScreenPanel: View {
             Text(players.isEmpty ? (hub.nearbyHosting ? "Waiting for players…" : "This phone is the screen") : "\(players.count) of \(PartyLimits.maxPlayers) players in")
                 .font(IslandUI.font(26, bold: true)).accessibilityIdentifier("hub-cast-status")
             if hub.nearbyHosting {
-                Text("On each player's phone: open MotionSports, then Play \u{203A} \(game.capitalized) \u{203A} Local play. Each phone finds \(me)'s screen and becomes a controller.")
+                Text("On each player's phone: open MotionClub, then Play \u{203A} \(game.capitalized) \u{203A} Local play. Each phone finds \(me)'s screen and becomes a controller.")
                     .font(IslandUI.font(16)).foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
                 ForEach(players, id: \.id) { p in
                     HStack(spacing: 10) {

@@ -49,18 +49,82 @@ namespace GolfArcade.EnvironmentArt
             if(name!="Luminous mineral"){m.SetTexture("_BaseMap",Resources.Load<Texture2D>("Course/Resort/CoastalCliffScan_C"));m.SetTexture("_BumpMap",Resources.Load<Texture2D>("Course/Resort/CoastalCliffScan_N"));m.EnableKeyword("_NORMALMAP");m.SetTextureScale("_BaseMap",Vector2.one*.3f);m.SetColor("_BaseColor",Color.white);m.SetFloat("_Rock",1);m.SetFloat("_PaletteMode",1);m.SetColor("_LowColor",color*.72f);m.SetColor("_HighColor",color*1.08f);m.SetFloat("_PaletteDetail",0);m.SetFloat("_DetailContrast",1.2f);m.SetFloat("_GeologicalMacro",.4f);m.SetFloat("_RockScale",.055f);m.SetFloat("_NormalEnabled",1);m.SetFloat("_TriplanarNormals",1);m.SetFloat("_BumpScale",.35f);m.SetFloat("_Wrap",.35f);}
             materials.Add(m);return m;
         }
+        // 12-04 (Adnan's playtest: "One magma map is broken with a pass through mountain"). The big landmarks (spires and
+        // arches) were set 100+ yd either side of the straight line from tee to pin, which only clears a straight hole.
+        // Caldera Crown (23) curls round in a horseshoe, so one spire stood on its fairway and another in the lagoon the
+        // hole dares you to carry; Crater (10) had one dead ahead behind its first bend. They are drawn but nothing
+        // collides with them, so the ball flew through a mountain. On the Magma Open each landmark now keeps clear of the
+        // hole: its foot off the land, away from every straight line between two points of the route (the shortcuts),
+        // and out of the run-on past each leg. One that is not clear moves to the nearest open spot, or is left out.
+        // The other courses keep their spots: their spires were reworked in place and accepted (WildSpires, CliffsideRealism).
+        public const float LandmarkGap=30,LandmarkRunOn=100,LandmarkRunOnGap=10,LandmarkShotReach=270;
+        public static bool LandmarkIsArch(Hole h,int i)=>h.Theme!="magma"&&h.Number!=17&&h.Number!=18&&(i+h.Number)%2==0;
+        /// How far a landmark reaches from its middle at ground level, in yards.
+        public static float LandmarkReach(Hole h,int i)=>LandmarkIsArch(h,i)?35+5*i+5+i:24+5*i;
+        /// Where each big landmark of a hole stands (index, world point with y unset).
+        public static List<(int index,Vector3 at)> Landmarks(Hole h)
+        {
+            var list=new List<(int,Vector3)>();var tee=h.Tee;var pin=h.Pin;
+            float length=(float)tee.DistanceTo(pin),heading=(float)tee.HeadingTo(pin);var rot=Quaternion.Euler(0,heading,0);
+            var centre=new Vector3((float)(tee.X+pin.X)*.5f,0,(float)(tee.D+pin.D)*.5f);
+            bool keepClear=GolfArcade.Course.Course.Containing(h.Number)?.Key=="magma";
+            // The accepted hole12 garden remains its primary landmark. Other holes use smaller individual compositions.
+            int count=h.Number==12?2:2+h.Number%3;
+            for(int i=0;i<count;i++){
+                float side=((i+h.Number)%2==0?1:-1),along=(i-.8f)*length*.30f,wide=100+18*i+ h.Number%3*10,reach=LandmarkReach(h,i);
+                var p=centre+rot*new Vector3(side*wide,0,along);
+                if(keepClear&&!ClearOfPlay(h,p,reach)){
+                    bool found=false;var best=p;float least=float.MaxValue;
+                    for(int flip=0;flip<2;flip++)for(int step=0;step<=12;step++)for(int slide=-4;slide<=4;slide++){
+                        var q=centre+rot*new Vector3((flip==0?side:-side)*(wide+step*20),0,along+slide*30);
+                        float move=(q-p).magnitude;if(move>=least||!ClearOfPlay(h,q,reach))continue;
+                        best=q;least=move;found=true;
+                    }
+                    Debug.Log($"[DreamWorldArt] hole {h.Number} landmark {i} at ({p.x:0},{p.z:0}) stood in the line of play: "+(found?$"moved {least:0} yd to ({best.x:0},{best.z:0})":"left out, no open spot"));
+                    if(!found)continue;
+                    p=best;
+                }
+                list.Add((i,p));
+            }
+            return list;
+        }
+        /// True when a landmark reaching `reach` yards from `p` stands off the land and out of every line of play.
+        public static bool ClearOfPlay(Hole h,Vector3 p,float reach)
+        {
+            var c=new CoursePoint(p.x,p.z);
+            if(h.OnLand(c))return false;
+            for(int ring=1;ring<=2;ring++)for(int k=0;k<12;k++){
+                double a=k*System.Math.PI/6,r=(reach+6)*ring*.5;
+                if(h.OnLand(new CoursePoint(c.X+System.Math.Cos(a)*r,c.D+System.Math.Sin(a)*r)))return false;
+            }
+            var line=h.Centerline;
+            for(int a=0;a<line.Length;a++)for(int b=a+1;b<line.Length;b++){
+                double span=line[a].DistanceTo(line[b]);if(span<1)continue;
+                if(Off(c,line[a],line[b],span,0)<reach+LandmarkGap)return false;
+                // a shot hit along a leg, or from the tee at any point of the route, that runs on past it
+                if(a!=0&&b!=a+1)continue;
+                double on=System.Math.Min(LandmarkRunOn,System.Math.Max(0,LandmarkShotReach-span));
+                if(Off(c,line[a],line[b],span,on)<reach+LandmarkRunOnGap)return false;
+            }
+            return true;
+        }
+        /// Distance from c to the line from a to b, carried on `more` yards past b.
+        static double Off(CoursePoint c,CoursePoint a,CoursePoint b,double span,double more)
+        {
+            double ux=(b.X-a.X)/span,ud=(b.D-a.D)/span;
+            double t=System.Math.Min(System.Math.Max((c.X-a.X)*ux+(c.D-a.D)*ud,0),span+more);
+            return c.DistanceTo(new CoursePoint(a.X+ux*t,a.D+ud*t));
+        }
         void Golf(Hole h)
         {
             bool magma=h.Theme=="magma";var tee=h.Tee;var pin=h.Pin;
             float length=(float)tee.DistanceTo(pin),heading=(float)tee.HeadingTo(pin);var rot=Quaternion.Euler(0,heading,0);
             var centre=new Vector3((float)(tee.X+pin.X)*.5f,0,(float)(tee.D+pin.D)*.5f);
             // The accepted hole12 garden remains its primary landmark. Other holes use smaller individual compositions.
-            int count=h.Number==12?2:2+h.Number%3;
-            for(int i=0;i<count;i++){
-                float side=((i+h.Number)%2==0?1:-1),along=(i-.8f)*length*.30f;
-                var p=centre+rot*new Vector3(side*(100+18*i+ h.Number%3*10),0,along);
+            foreach(var (i,at) in Landmarks(h)){
+                var p=at;
                 p.y=(float)(h.Ground?.Invoke(new CoursePoint(p.x,p.z))??0)-25;
-                if(!magma&&h.Number!=17&&h.Number!=18 && (i+h.Number)%2==0)Arch(p,35+5*i,5+i,rot*Quaternion.Euler(0,i*23,0));
+                if(LandmarkIsArch(h,i))Arch(p,35+5*i,5+i,rot*Quaternion.Euler(0,i*23,0));
                 else Spire(p,new Vector3(24+5*i,65+12*i,24+4*i),h.Number*17+i);
             }
             // Local accents are placed beyond the conservative corridor, never over legal landing surfaces.

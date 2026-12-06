@@ -119,7 +119,7 @@ struct PartySettingsSections: View {
             else if !PartyContact.email.isEmpty { Link("Contact: \(PartyContact.email)", destination: URL(string: "mailto:\(PartyContact.email)")!) }
             else { Button("Contact support by text") { if let u = URL(string: "sms:\(PartyContact.smsNumber)") { UIApplication.shared.open(u) } } }
         } header: { Text("Safety") } footer: {
-            Text("Parents can limit multiplayer and chat for a child's Game Center account in Screen Time. MotionSports follows those limits.")
+            Text("Parents can limit multiplayer and chat for a child's Game Center account in Screen Time. MotionClub follows those limits.")
         }
         .sheet(isPresented: $showSetup) { PartySetupView(dismiss: { showSetup = false }).presentationDetents([.large]) }
     }
@@ -154,7 +154,7 @@ struct RecordingLibraryView: View {
                             .accessibilityIdentifier("recordings-open-photos")
                     }
                 } header: { Text("Recent") } footer: { Text("Recordings go to your Photos (Recents). Any that Photos could not take are kept below.") }
-                Section("Kept in MotionSports") {
+                Section("Kept in MotionClub") {
                     if files.isEmpty { Text("None").foregroundStyle(.secondary) }
                     ForEach(files, id: \.self) { url in
                         HStack {
@@ -174,7 +174,7 @@ struct RecordingLibraryView: View {
             .onAppear { files = RecordingService.library() }
         }
     }
-    static func place(_ p: RecordingEntry.Place) -> String { switch p { case .photos: "In your Photos"; case .kept: "Kept in MotionSports"; case .notSaved: "Not saved" } }
+    static func place(_ p: RecordingEntry.Place) -> String { switch p { case .photos: "In your Photos"; case .kept: "Kept in MotionClub"; case .notSaved: "Not saved" } }
     static func icon(_ p: RecordingEntry.Place) -> String { switch p { case .photos: "photo.on.rectangle"; case .kept: "film"; case .notSaved: "exclamationmark.triangle" } }
 }
 
@@ -243,7 +243,7 @@ struct CaptureDock: View {
                 Button("Record without Photos") { recording.recordWithoutPhotos() }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Photos is off for MotionSports. In Settings, tap Photos and choose Add Photos Only, then come back and tap Record.")
+                Text("Photos is off for MotionClub. In Settings, tap Photos and choose Add Photos Only, then come back and tap Record.")
             }
             .accessibilityElement(children: .contain).accessibilityIdentifier("capture-dock")
         }

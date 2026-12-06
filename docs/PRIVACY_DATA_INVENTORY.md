@@ -1,9 +1,9 @@
-# MotionSports: Party Games — privacy data inventory
+# MotionClub: Party Games — privacy data inventory
 
 Written 2026-10-28 from the source on `main` (commit cd4013188a plus the working tree). This is the source of truth for
 `site/privacy/`, `site/support/` and `docs/APP_REVIEW_NOTES_v1.0.txt`. If the code changes, update this file first.
 
-App: MotionSports: Party Games, bundle `com.adnanandrew.motionsports`, version 0.1.5. The phone is the controller and the game shows on a
+App: MotionClub: Party Games, bundle `com.adnanandrew.motionsports`, version 0.1.5. The phone is the controller and the game shows on a
 TV or Mac through AirPlay screen mirroring. Golf and bowling can also be played on the phone screen alone.
 
 ## Headline facts
@@ -97,7 +97,7 @@ because that is what will ship.
   reachable from chat, so they are off too. Keep the microphone purpose string, because the voice code is still linked.
 - Public contact email: adnanyonathanbiz@gmail.com. In-app support stays as a text message to 908-590-9023 (`BetaFeedback`, `PartyContact`);
   `ClubSupportEmail` is left empty on purpose. `ClubPrivacyPolicyURL` and `ClubSupportURL` now point at the site.
-- Visible "Motion Club" text was renamed to MotionSports (permission strings, invite texts, Friends screens, notifications, recording file names).
+- Visible "Motion Club" text was renamed to MotionClub (permission strings, invite texts, Friends screens, notifications, recording file names).
   The `motionclub://` URL scheme is unchanged, because existing invite links use it.
 
 ## App Store Connect: App Privacy answers

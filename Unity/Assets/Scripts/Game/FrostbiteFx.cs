@@ -376,7 +376,11 @@ namespace GolfArcade.Game
 
         readonly Dictionary<GameObject, float> frosted = new Dictionary<GameObject, float>();
         readonly List<GameObject> frostedOrder = new List<GameObject>();
+        // (12-04 lag fix: a pin's renderers are found once, when it frosts, and its colours are written only until the frost is full)
+        readonly Dictionary<GameObject, Renderer[]> frostedRenderers = new Dictionary<GameObject, Renderer[]>();
+        readonly HashSet<GameObject> frostedDone = new HashSet<GameObject>();
         MaterialPropertyBlock block;
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), ColorId = Shader.PropertyToID("_Color"), EmissionId = Shader.PropertyToID("_EmissionColor");
 
         /// The ball meets the first pin at `at` on the lane at `laneY`: a flash, a shockwave over the deck, a kick and candy off the pins.
         public void BallHit(Vector3 at, float laneY)
@@ -392,6 +396,7 @@ namespace GolfArcade.Game
         {
             if (!pin || frosted.ContainsKey(pin)) return;
             frosted[pin] = Time.time; frostedOrder.Add(pin);
+            if (!frostedRenderers.ContainsKey(pin)) frostedRenderers[pin] = pin.GetComponentsInChildren<Renderer>();
             for (int i = 0; i < 6; i++)
                 puffs.Emit(new ParticleSystem.EmitParams
                 {
@@ -440,7 +445,7 @@ namespace GolfArcade.Game
         {
             foreach (var pin in frostedOrder)
                 if (pin) foreach (var r in pin.GetComponentsInChildren<Renderer>(true)) r.SetPropertyBlock(null);
-            frosted.Clear(); frostedOrder.Clear();
+            frosted.Clear(); frostedOrder.Clear(); frostedDone.Clear();
         }
 
         void Update()
@@ -449,15 +454,68 @@ namespace GolfArcade.Game
             block ??= new MaterialPropertyBlock();
             foreach (var pin in frostedOrder)
             {
-                if (!pin) continue;
+                if (!pin || frostedDone.Contains(pin)) continue;
                 float u = Mathf.Clamp01((Time.time - frosted[pin]) / .25f);
                 var c = Color.Lerp(Color.white, new Color(.70f, .90f, 1.05f), u);
-                foreach (var r in pin.GetComponentsInChildren<Renderer>())
+                foreach (var r in frostedRenderers[pin])
                 {
-                    r.GetPropertyBlock(block); block.SetColor("_BaseColor", c); block.SetColor("_Color", c);
-                    block.SetColor("_EmissionColor", new Color(.10f, .22f, .30f) * u); r.SetPropertyBlock(block);
+                    if (!r) continue;
+                    r.GetPropertyBlock(block); block.SetColor(BaseColorId, c); block.SetColor(ColorId, c);
+                    block.SetColor(EmissionId, new Color(.10f, .22f, .30f) * u); r.SetPropertyBlock(block);
                 }
+                if (u >= 1) frostedDone.Add(pin);   // fully frosted: the block stays as written
             }
+        }
+
+        // ------------------------------------------------------------------ warming up (12-04, "on the collision of the pins with the candy cane it lags")
+
+        bool warmed;
+        /// Call when the match loads, not at the first hit: everything the first impact used to make or draw for the first time on
+        /// its own frame happens here instead. Measured in the editor (work/final-1204/candy-cane-lag): the first candy cane impact
+        /// cost a 631 ms and a 228 ms frame (each effect material's first draw: its shader variant and pipeline state are made then)
+        /// and the first roll 1.7 s (Build). After this: the shockwave marks exist, the camera's kick is on the camera, the present's
+        /// paper, lid and bow are built, and every effect material has been drawn once, too small to see, in front of the camera.
+        public void Prewarm()
+        {
+            if (warmed) return; warmed = true;
+            var a = Mark(ShockMark, transform.position, .0002f, .01f, Color.clear); var b = Mark(ShockMark, transform.position, .0002f, .01f, Color.clear);
+            a.on = b.on = false; a.r.enabled = b.r.enabled = false;
+            PeppermintPresent.Preload();
+            CandyShake.Ready();
+            StartCoroutine(WarmDraw());
+        }
+
+        System.Collections.IEnumerator WarmDraw()
+        {
+            Camera cam = null;
+            for (int i = 0; i < 900 && !(cam = Camera.main); i++) yield return null;
+            if (!cam) yield break;
+            // the present's pieces are plain mesh renderers on the candy shader: one of them stands in for all
+            var piece = new GameObject("Candy warm-up"); piece.transform.SetParent(transform, false); piece.transform.localScale = Vector3.one * .0003f;
+            piece.AddComponent<MeshFilter>().sharedMesh = CandyFxKit.Panel();
+            var pr = piece.AddComponent<MeshRenderer>(); pr.sharedMaterial = PeppermintPresent.SideMaterial; pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            var clear = new Color(1, 1, 1, 0); const float tiny = .0003f;
+            for (int f = 0; f < 5; f++)
+            {
+                if (Camera.main) cam = Camera.main;
+                if (!cam) break;
+                var p = cam.transform.position + cam.transform.forward * Mathf.Max(1.5f, cam.nearClipPlane * 4);
+                piece.transform.position = p;
+                if (!following)
+                {
+                    groundPlane.position = p + Vector3.down * 50;
+                    foreach (var ps in new[] { sparkles, puffs, rings, shards, glows, streamers })
+                        ps.Emit(new ParticleSystem.EmitParams { position = p, velocity = Vector3.up * .4f, startSize = tiny, startColor = clear, startLifetime = .15f }, 1);
+                    foreach (var ps in new[] { canes, mints, wraps, confetti })
+                        ps.Emit(new ParticleSystem.EmitParams { position = p, velocity = Vector3.zero, startSize = tiny, startColor = Color.white, startLifetime = .15f }, 1);
+                    foreach (var t in new[] { ribbon, helixA, helixB })
+                    { t.widthMultiplier = tiny; t.AddPosition(p); t.AddPosition(p + cam.transform.right * .002f * (f + 1)); }
+                    var m = Mark(ShockMark, p, tiny, .12f, clear); m.r.transform.rotation = cam.transform.rotation;
+                }
+                yield return null;
+            }
+            Destroy(piece);
+            if (!following) { ribbon.Clear(); helixA.Clear(); helixB.Clear(); }
         }
 
         // ------------------------------------------------------------------ building
@@ -648,6 +706,8 @@ namespace GolfArcade.Game
     public sealed class CandyShake : MonoBehaviour
     {
         float amount, until, length; Vector3 applied, placed; bool has;
+        /// The kick's component is put on the camera now (match load), not on the frame of the first hit.
+        public static void Ready() { var cam = Camera.main; if (cam && !cam.GetComponent<CandyShake>()) cam.gameObject.AddComponent<CandyShake>(); }
         public static void Add(float amount, float seconds)
         {
             var cam = Camera.main; if (!cam) return;

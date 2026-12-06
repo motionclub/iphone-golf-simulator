@@ -658,7 +658,16 @@ struct MatchFinishControls: View {
                 else { MapQuietButton(skin: skin, title: "Leave game") { session.exitGame() }.accessibilityIdentifier("postGameLeave") }
             }
         case .xp:
-            Text("+\(TennisMenu.shared.postMatch?.total ?? 0) XP").font(MapFont.bold(40)).foregroundStyle(skin.accentDeep)
+            // the phone's controller (Progression Designs 19-phone-controller): +XP in gold over the Royal badge + rail, same transaction as the TV
+            let pm = TennisMenu.shared.postMatch
+            VStack(alignment: .leading, spacing: 10) {
+                Text("+\((pm?.total ?? 0).formatted()) XP").font(MotionBrand.font(.extraBoldItalic, 38)).foregroundStyle(Color(hex: "F5C542"))
+                AnimatedXPAward(startLevel: pm?.startLevel ?? 1, startXP: pm?.startXP ?? 0, endLevel: pm?.endLevel ?? 1, endXP: pm?.endXP ?? 0,
+                                badgeSize: 54, railHeight: 10)
+            }
+            .padding(16).foregroundStyle(.white)
+            .background(Color(hex: "061A4B"), in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color(hex: "78BEFF").opacity(0.28), lineWidth: 1))
             ControllerButton(title: "Continue", icon: "chevron.right", height: 60, size: 21) { session.advancePostGame() }
                 .accessibilityIdentifier("postGameContinue")
         case .again:
@@ -931,7 +940,7 @@ struct PointHoldPanel: View {
     @Bindable var session: SportsSession
     private var skin: MapSkin { .current }
     var body: some View {
-        MapSetupCard(skin: skin, name: MapSkin.playerName(session), title: "Point at the TV", showsMap: false) {
+        MapSetupCard(skin: skin, name: MapSkin.playerName(session), title: session.usesScreenCast ? "Point at your screen" : "Point at the TV", showsMap: false) {
             PointAtTVMark(skin: skin).frame(height: 78)
             Text("Point the back of your phone at the TV, then hold the button.")
                 .font(MapFont.bold(19)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
@@ -1122,7 +1131,7 @@ struct PointHoldButton: View {
         .onChange(of: pressed) { _, down in if down { session.pressPoint() } else { session.releasePoint() } }
         .onDisappear { session.releasePoint() }
         .accessibilityElement()
-        .accessibilityLabel("Hold to point at the TV")
+        .accessibilityLabel(session.usesScreenCast ? "Hold to point at your screen" : "Hold to point at the TV")
         .accessibilityValue("\(Int(session.pointProgress * 100)) percent")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { session.pointNow() }

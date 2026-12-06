@@ -391,7 +391,8 @@ namespace GolfArcade.Tennis
             if(Flow==Phase.MatchOver) { if(pointBeatElapsed>=1.5f) { pointBeatElapsed=pointBeatDuration; resetTimer=0; } return; }
             if (ReplayPlaying) { replay.Stop(); return; }   // a swing skips the replay
             if(Flow==Phase.PointOver && resetTimer>0 && resetTimer<1e5f) { if(pointBeatElapsed>=pointSkipAfter) resetTimer=0.001f; return; }
-            if (MateLive) return;   // (four-phone doubles: your teammate's ball; you swing when yours is up)
+            // (four-phone doubles: your teammate's ball; you swing when yours is up, or, 12-04, when your own racket can reach it)
+            if (MateLive && !DoublesClaim()) return;
             if (!Player || Player.Swinging || resetTimer > 0 || ReplayPlaying) return;
             ExperienceTrace.Begin("tennis", "onset", inputAge);
             if (Flow == Phase.PlayerServeToss && !serveCommitted)
@@ -640,7 +641,7 @@ namespace GolfArcade.Tennis
             if (ReplayPlaying) { replay.Stop(); return; }   // a swing skips the replay
             if(Flow==Phase.PointOver && resetTimer>0 && resetTimer<1e5f) { if(pointBeatElapsed>=pointSkipAfter) resetTimer=0.001f; return; }
             if (juice && juice.UltimateActive) return;   // the world is frozen for the ultimate cinematic
-            if (MateLive) return;   // (four-phone doubles: your teammate's ball)
+            if (MateLive && !DoublesClaim()) return;   // (four-phone doubles: your teammate's ball, unless your own racket can reach it)
             // A finished match waits on the results card: swing to play again.
             if (!NativeControlled && Flow == Phase.MatchOver && PlayMode != Mode.Campaign && coach && coach.ShowingResults && resetTimer < ResultsHold - 1.5f) { NewMatch(); return; }
             if (!Player || resetTimer > 0 || ReplayPlaying) return;
@@ -736,6 +737,7 @@ namespace GolfArcade.Tennis
 
         void StartRallySwing(float power, float handSide, float lift, float strokeFacing, bool provisional, float inputAge = 0)
         {
+            DoublesSwingTaker(power);   // (12-04 doubles: the swing is for whichever partner's racket can reach the ball)
             catchUpLate = 0; lagApplied = -1;   // a tracked overhead keeps its own timing
             swingProven = false; StretchedSwing = false;
             if (!provisional) { LockShotAim(); if (TryTrackedOverhead(power)) return; }
@@ -1013,6 +1015,7 @@ namespace GolfArcade.Tennis
             }
             string call = Feedback;
             VersusPointCalled(toPlayer, winner, call);
+            SplitPointMoment(toPlayer, winner, call);
             if (Versus && Match.Complete) SportsMultiplayer_VersusResult();
             Feedback = (toPlayer ? "POINT YOU — " : "POINT OPPONENT — ") + Feedback;
             float excitement = Mathf.Clamp01(RallyShots / 10f + (winner ? .3f : 0) + (Match.Complete ? .5f : 0));
@@ -1484,6 +1487,7 @@ namespace GolfArcade.Tennis
             TickAbilities(dt);
             contactHitter = null;
             DoublesPick();
+            DoublesHandOver();   // (12-04: a ball that has got past the one it was going to is the other partner's)
             Player.Upright = Opponent.Upright = 0;   // only while being introduced
             // The tossing hand is only driven during a serve routine.
             if (!ServeLocked) Player.ReachTossHand(Vector3.zero, 0);
@@ -1524,7 +1528,8 @@ namespace GolfArcade.Tennis
             bool precise = Player.Swinging && incoming && !consumedStroke;
             if (precise) Player.Pose(); else posePending = true;
             if (wasSwinging && !Player.Swinging && !consumedStroke && Flow == Phase.Rally && incoming && !MateLive)
-            { if (hud) hud.ShowCause(beatenBall ? "BEATEN" : "NO CONTACT"); Feedback = beatenBall ? "BEATEN — too far off on a ball you had to run for" : "WHIFF — time the swing to the bounce"; if (coach && NativeControlled) coach.Offer(TennisCoach.Tip.Whiff); Whiffed?.Invoke(); WhiffJuice(); if (Versus) VersusSend(new VersusMessage { k = "whiff" }); }
+            { if (hud) hud.ShowCause(beatenBall ? "BEATEN" : "NO CONTACT"); Feedback = beatenBall ? "BEATEN — too far off on a ball you had to run for" : "WHIFF — time the swing to the bounce"; if (coach && NativeControlled) coach.Offer(TennisCoach.Tip.Whiff); Whiffed?.Invoke(); WhiffJuice(); if (Versus && !doublesClaimFrom) VersusSend(new VersusMessage { k = "whiff" }); }
+            DoublesClaimStep();   // (12-04, a phone per player: our own swing at our teammate's ball is over)
             if (serveLaunchPending && !MateLive && !Player.Provisional && (!Player.Swinging || Player.ContactAge >= TennisRules.SweetTime - .002f)) LaunchServe();
             if (RemoteRival) UpdateRemoteOpponent(dt); else UpdateOpponent(dt);
             DoublesStep(dt);
@@ -1862,6 +1867,7 @@ namespace GolfArcade.Tennis
                 }
                 flightGrade = Timing.Great; flightSuper = ultimateBall;
                 QueueContactPresentation(Opponent, Timing.Great, ultimateBall); sounds.Rally = RallyShots; sounds.RivalHit(ultimateBall ? .9f : .6f); contactHitter = Opponent; OpponentStruck?.Invoke(); FrostbiteOpponentStruck();
+                if (VersusCpuTeam) CpuTeamStruck();   // (12-05 online: the CPU team's shot goes to the friend's phone)
                 sinceStrike = 0;
                 Player.SplitStep();
                 RallyShots++;
@@ -2435,6 +2441,7 @@ namespace GolfArcade.Tennis
             serveInFlight=true; serveFromNearSide=false;
             RallyShots = 1;
             QueueContactPresentation(Opponent, Timing.Great, false); sounds.RivalHit(.8f); contactHitter = Opponent; OpponentStruck?.Invoke(); FrostbiteOpponentStruck();
+            if (VersusCpuTeam) CpuTeamStruck();   // (12-05 online: the CPU team's serve)
             Player.SplitStep();
         }
 
@@ -2645,16 +2652,35 @@ namespace GolfArcade.Tennis
                 && TennisRules.PredictLanding(BallPosition, BallVelocity, out var predicted, BallSpin, ballCurve)
                 && RallyBounceIn(predicted) ? predicted : null;
             var framed = CameraActor;
-            TennisShoulderCamera.Frame(framed.transform.position, framed.LeftHanded, viewBall,
-                Flow == Phase.Rally && incoming && TrackingOverhead, camera.aspect, out Vector3 target, out Vector3 look, out float fov,
+            Vector3 target, look; float fov;
+            // 12-04 doubles: the court view behind the whole team (TennisDoublesCamera); singles keeps its chase camera
+            bool courtView = DoublesCourtView;
+            // 12-05: Wii Sports' camera is tennis's camera everywhere (TennisWiiCamera): whole screen, every split half, the intro
+            // landing on it. Replays keep their own chase of the ball.
+            bool wii = TennisWiiCamera.On && !ReplayPlaying;
+            if (wii) {
+                StepWii(immediate);
+                var p = TennisWiiCamera.For(0, wiiNear, camera.aspect);
+                target = p.position; look = p.look; fov = p.fov;
+            }
+            else if (courtView) TennisDoublesCamera.Frame(nearTeam[0].transform.position, nearTeam[1].transform.position, viewBall, camera.aspect, out target, out look, out fov);
+            else TennisShoulderCamera.Frame(framed.transform.position, framed.LeftHanded, viewBall,
+                Flow == Phase.Rally && incoming && TrackingOverhead, camera.aspect, out target, out look, out fov,
                 ElevatedCamera, cameraLanding);
             if (IntroPlaying && presentation.Drive(camera, target, look, fov, calibration != null ? 0 : Time.deltaTime)) { cameraFramed = false; return; }
             if (presentation && presentation.Playing) presentation.Finish();
             if (juice) { juice.BallLive = Flow == Phase.Rally; juice.NoteBallVelocity(BallVelocity); juice.EndLiveShot(); }
-            float rate = 1 - Mathf.Exp(-Time.deltaTime * 9);
+            // 12-05 one shared TV: the left half's whole-court camera, locked (TennisGame.Split, SplitCourtCamera)
+            // 12-05 step 3: a game / set / match on the whole TV, or an ace / winner cut in on this half, on the winners
+            if (SplitMomentShot(0, camera.aspect, out var moment)) { Place(camera, moment); cameraFramed = false; return; }
+            if (wii) { camera.transform.position = target; camera.transform.LookAt(look); camera.fieldOfView = fov; cameraLook = look; cameraFramed = true; return; }
+            if (SplitCourtView) { StepSplitDrift(); Place(camera, TennisSplitCamera.For(0, camera.aspect, splitDriftNear)); cameraFramed = false; return; }
+            splitDriftSet = false;
+            float rate = 1 - Mathf.Exp(-Time.deltaTime * (courtView ? DoublesCameraRate : 9));
             bool snap = immediate || !cameraFramed;
             camera.transform.position = snap ? target : Vector3.Lerp(camera.transform.position, target, rate);
             cameraLook = snap ? look : Vector3.Lerp(cameraLook, look, rate);
+            if (courtView) fov = doublesFov = snap ? fov : Mathf.Lerp(doublesFov, fov, rate);   // (the lens widens smoothly, never in a step)
             camera.fieldOfView = fov;
             camera.transform.LookAt(cameraLook);
             cameraFramed = true;

@@ -3,9 +3,9 @@ using GolfArcade.Tennis;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace MotionSports.Brand
+namespace MotionClub.Brand
 {
-    /// Code-built uGUI pieces in the MotionSports brand (Brand Guide v1.0 §4–§8), at the 1920×1080 reference: Kanit text, the gold
+    /// Code-built uGUI pieces in the MotionClub brand (Brand Guide v1.0 §4–§8), at the 1920×1080 reference: Kanit text, the gold
     /// primary pill with its Gold Deep lip, the Deep Navy secondary with a white border, navy panels with a white border and a Shadow
     /// Ink drop shadow, the two-line white + gold headline and the wordmark. Legacy Text (no TextMeshPro in this project yet).
     public static class BrandUi
@@ -183,11 +183,11 @@ namespace MotionSports.Brand
             return t;
         }
 
-        /// The wordmark: "Motion" white + "Sports" Wordmark Gold, Kanit ExtraBold Italic, with its shadow (required over a 3D scene).
+        /// The wordmark: "Motion" white + "Club" Wordmark Gold, Kanit ExtraBold Italic, with its shadow (required over a 3D scene).
         public static Text Wordmark(Transform parent, float x, float y, float size = 64)
         {
             var box = Box(parent, "Wordmark", x, y, size * 7f, size * 1.25f);
-            var t = Label(box, "Text", "Motion<color=#F1B120>Sports</color>", ExtraBoldItalic, size, BrandColors.White);
+            var t = Label(box, "Text", "Motion<color=#F1B120>Club</color>", ExtraBoldItalic, size, BrandColors.White);
             return Ink(Underlay(t));
         }
 

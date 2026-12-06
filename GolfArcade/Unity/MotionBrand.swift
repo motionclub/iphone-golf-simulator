@@ -1,7 +1,7 @@
 import CoreText
 import SwiftUI
 
-/// MotionSports brand tokens for the phone (Brand Guide v1.0; Unity's BrandColors has the same values). The phone controller uses
+/// MotionClub brand tokens for the phone (Brand Guide v1.0; Unity's BrandColors has the same values). The phone controller uses
 /// the TV's styles at 0.6x. Kanit (OFL, Fonts/Kanit-*.ttf) is registered once.
 enum MotionBrand {
     static let navyInk = Color(hex: "061A4B"), navyDeep = Color(hex: "0B2878"), royal = Color(hex: "003EB8"), bright = Color(hex: "1F62D6")
@@ -34,14 +34,14 @@ enum MotionBrand {
     }
 }
 
-/// The wordmark: "Motion" white + "Sports" Wordmark Gold, Kanit ExtraBold Italic, with its shadow.
+/// The wordmark: "Motion" white + "Club" Wordmark Gold, Kanit ExtraBold Italic, with its shadow.
 struct MotionWordmark: View {
     var size: CGFloat = 30
     var body: some View {
-        (Text("Motion").foregroundColor(.white) + Text("Sports").foregroundColor(MotionBrand.goldWordmark))
+        (Text("Motion").foregroundColor(.white) + Text("Club").foregroundColor(MotionBrand.goldWordmark))
             .font(MotionBrand.font(.extraBoldItalic, size))
             .shadow(color: MotionBrand.textShadow.opacity(0.55), radius: size / 60, y: size / 40)
-            .accessibilityLabel("MotionSports")
+            .accessibilityLabel("MotionClub")
     }
 }
 

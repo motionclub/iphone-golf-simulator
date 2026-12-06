@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 // THE FRIEND CHALLENGE (Adnan's pick, 2026-11-21): ArtDir/ui/daily-challenge-ui-mockups/concepts/03-friend-challenge.html
-// (proof/03-friend-challenge.png). After the Daily Hole in One the player opens "Challenge a friend": an invite card (MotionSports,
+// (proof/03-friend-challenge.png). After the Daily Hole in One the player opens "Challenge a friend": an invite card (MotionClub,
 // the date, "Beat my score.", the score out of 3,000, a golf ball, and a gold "Play the Nov 15 challenge ↗" footer), the message
 // that goes with it, Share challenge and Copy challenge link. A friend gets the message and the card in their messages.
 // Colours and type are the mockup's (concepts.css): Royal / Deep Navy, gold, Kanit ExtraBold Italic and Inter.
@@ -58,7 +58,7 @@ struct FriendChallengeCard: View {
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: bubble ? 14 : 0, bottomLeadingRadius: bubble ? 4 : 0,
                                           bottomTrailingRadius: bubble ? 14 : 0, topTrailingRadius: bubble ? 14 : 0, style: .continuous))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("MotionSports, \(info.longDate). Daily Hole in One. Beat my score: \(info.score) out of 3,000 points. Play the \(info.shortDate) challenge.")
+        .accessibilityLabel("MotionClub, \(info.longDate). Daily Hole in One. Beat my score: \(info.score) out of 3,000 points. Play the \(info.shortDate) challenge.")
     }
 
     private var hero: some View {
@@ -70,7 +70,7 @@ struct FriendChallengeCard: View {
                 .padding(.trailing, 20).offset(y: 22)
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    (Text("Motion").foregroundStyle(.white) + Text("Sports").foregroundStyle(S.gold)).font(S.kanit(23))
+                    (Text("Motion").foregroundStyle(.white) + Text("Club").foregroundStyle(S.gold)).font(S.kanit(23))
                     Spacer()
                     Text(info.longDate).font(S.inter(12, .semibold)).foregroundStyle(S.pale)
                 }
@@ -89,7 +89,7 @@ struct FriendChallengeCard: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Play the \(info.shortDate) challenge ↗").font(S.inter(20, .bold)).foregroundStyle(S.ink)
-            Text("MotionSports · \(DailyShareText.closes)").font(S.inter(13)).foregroundStyle(S.footerInk)
+            Text("MotionClub · \(DailyShareText.closes)").font(S.inter(13)).foregroundStyle(S.footerInk)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 25).padding(.top, 19).padding(.bottom, 21)

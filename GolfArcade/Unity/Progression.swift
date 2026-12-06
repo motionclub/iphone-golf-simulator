@@ -31,26 +31,29 @@ struct MatchStats: Equatable {
     }
 }
 
-/// How much XP each level asks for, and what each stretch of levels is called.
+/// How much XP each level asks for (PLAN_Season_Progression_1205.md §3.2): a flat 10,000 a level, 1 to 100 each season, then
+/// stars. The tier names follow the badge tiers (§7.1).
 enum LevelCurve {
-    static let maxLevel = 99
-    /// XP to climb from `level` to the next one: 200, 266, 344, 434 ...
-    static func needed(_ level: Int) -> Int {
-        let l = max(1, level) - 1
-        return 200 + 60 * l + 6 * l * l
-    }
+    static let maxLevel = SeasonTuning.maxLevel
+    /// XP to climb from `level` to the next one: the same every level.
+    static func needed(_ level: Int) -> Int { SeasonTuning.xpPerLevel }
     static func rank(_ level: Int) -> String {
         switch level {
-        case ..<5: "Rookie"
-        case 5..<10: "Club Player"
-        case 10..<20: "Regular"
-        case 20..<30: "Contender"
-        case 30..<40: "Semi-Pro"
-        case 40..<60: "Pro"
-        default: "Legend"
+        case ..<10: "Rookie"
+        case 10..<20: "Club Player"
+        case 20..<30: "Regular"
+        case 30..<40: "Contender"
+        case 40..<50: "Semi-Pro"
+        case 50..<60: "Pro"
+        case 60..<70: "All-Star"
+        case 70..<80: "Elite"
+        case 80..<90: "Legend"
+        case 90..<100: "Icon"
+        default: "Champion"
         }
     }
 }
+
 
 /// One line of the post-match XP breakdown.
 struct XPLine: Identifiable, Equatable {
@@ -84,6 +87,7 @@ struct PostMatchSummary: Equatable {
 struct GolfRoundStats: Equatable {
     var toPar = 0, strokes = 0, par = 0, holes = 0
     var aces = 0, eagles = 0, birdies = 0, pars = 0
+    var albatrosses = 0
     var coins = 0, rings = 0, bounties = 0, bountyHoles = 0
     /// Holes played in a storm or fog, twists dealt, and the day's forecast round (yyyymmdd) or 0.
     var rough = 0, twists = 0, daily = 0
@@ -104,6 +108,7 @@ struct GolfRoundStats: Equatable {
             case "coins": coins = v; case "rings": rings = v; case "bounties": bounties = v; case "bountyHoles": bountyHoles = v
             case "rough": rough = v; case "twists": twists = v; case "daily": daily = v
             case "holeInOne": holeInOne = v
+            case "albatrosses": albatrosses = v
             default: break
             }
         }
@@ -146,9 +151,18 @@ struct BowlingGameStats: Equatable {
     }
 }
 
+
 @MainActor @Observable
 final class Progression {
-    static let shared = Progression()
+    static let shared = Progression(store: .shared)
+
+    /// Where progress lives (the Game Center player's season profile: phone + iCloud + Game Center).
+    @ObservationIgnored let store: ProfileStore
+
+    init(store: ProfileStore) {
+        self.store = store
+        if store === ProfileStore.shared { store.start(); Rivals.shared.install() }
+    }
 
     /// How a bowling game went, in XP: the game, the score's band, every strike and spare, the best strike run, splits picked up,
     /// clean frames and beating friends. Every line is a reason the player can see and chase.
@@ -166,46 +180,6 @@ final class Progression {
         if b.opens == 0 { rows.append(("Clean game", "No open frames", 80)) }
         if b.players > 1 && b.rank == 1 { rows.append(("Top of the sheet", "Beat \(b.players - 1)", 60)) }
         return rows.filter { $0.2 > 0 }.enumerated().map { XPLine(id: $0.offset, title: $0.element.0, detail: $0.element.1, xp: $0.element.2) }
-    }
-
-    func awardBowling(player: UUID, stats: BowlingGameStats) -> PostMatchSummary {
-        let lines = Self.bowlingBreakdown(stats)
-        let total = max(0, lines.reduce(0) { $0 + $1.xp })
-        var entry = entry(for: player)
-        let startLevel = entry.level, startXP = entry.xp
-        entry.xp += total; entry.totalXP += total; entry.matches += 1; if stats.won { entry.wins += 1 }
-        while entry.level < LevelCurve.maxLevel && entry.xp >= LevelCurve.needed(entry.level) {
-            entry.xp -= LevelCurve.needed(entry.level); entry.level += 1
-        }
-        if entry.level >= LevelCurve.maxLevel { entry.xp = min(entry.xp, LevelCurve.needed(entry.level) - 1) }
-        entries[player.uuidString] = entry
-        save()
-        return PostMatchSummary(won: stats.won, score: "\(stats.score)  \u{00B7}  \(stats.strikes) strike\(stats.strikes == 1 ? "" : "s")", opponent: stats.venueTitle,
-                                stats: MatchStats(won: stats.won), lines: lines, total: total, practice: false,
-                                startLevel: startLevel, startXP: startXP, endLevel: entry.level, endXP: entry.xp, bowling: stats)
-    }
-
-    struct Entry: Codable, Equatable {
-        var level = 1
-        var xp = 0          // into the current level
-        var totalXP = 0
-        var matches = 0
-        var wins = 0
-    }
-
-    private static let key = "sports.progression.v1"
-    private(set) var entries: [String: Entry]
-
-    private init() {
-        if let data = UserDefaults.standard.data(forKey: Self.key), let decoded = try? JSONDecoder().decode([String: Entry].self, from: data) {
-            entries = decoded
-        } else { entries = [:] }
-    }
-
-    func entry(for player: UUID) -> Entry { entries[player.uuidString] ?? Entry() }
-
-    private func save() {
-        if let data = try? JSONEncoder().encode(entries) { UserDefaults.standard.set(data, forKey: Self.key) }
     }
 
     /// How a match went, in XP. Every line is a reason the player can see and chase.
@@ -257,73 +231,171 @@ final class Progression {
         return rows.filter { $0.2 > 0 }.enumerated().map { XPLine(id: $0.offset, title: $0.element.0, detail: $0.element.1, xp: $0.element.2) }
     }
 
-    func awardGolf(player: UUID, stats: GolfRoundStats, dailyFirst: Bool, streak: Int) -> PostMatchSummary {
-        let lines = Self.golfBreakdown(stats, dailyFirst: dailyFirst, streak: streak)
-        let total = max(0, lines.reduce(0) { $0 + $1.xp })
-        var entry = entry(for: player)
-        let startLevel = entry.level, startXP = entry.xp
-        entry.xp += total; entry.totalXP += total; entry.matches += 1; if stats.toPar <= 0 { entry.wins += 1 }
-        while entry.level < LevelCurve.maxLevel && entry.xp >= LevelCurve.needed(entry.level) {
-            entry.xp -= LevelCurve.needed(entry.level); entry.level += 1
-        }
-        if entry.level >= LevelCurve.maxLevel { entry.xp = min(entry.xp, LevelCurve.needed(entry.level) - 1) }
-        entries[player.uuidString] = entry
-        save()
-        return PostMatchSummary(won: stats.toPar <= 0, score: "\(stats.toParText)  \u{00B7}  \(stats.strokes) strokes", opponent: stats.courseTitle,
-                                stats: MatchStats(won: stats.toPar <= 0), lines: lines, total: total, practice: false,
-                                startLevel: startLevel, startXP: startXP, endLevel: entry.level, endXP: entry.xp, golf: stats, streak: streak)
+    /// The season level as the old screens read it. Progress belongs to this phone's Game Center player, so every local profile
+    /// on the phone shows (and adds to) the same season (Adnan 12-05: each phone earns for its own Game Center player).
+    struct Entry: Codable, Equatable {
+        var level = 1
+        var xp = 0          // into the current level (or the next star at 100)
+        var totalXP = 0     // this season
+        var matches = 0
+        var wins = 0
+        var stars = 0
     }
 
-    /// Bank a finished match: add its XP, level up as far as it goes, and describe it for the screen.
-    @discardableResult
-    func awardTutorial(player: UUID, sport: Sport, store: OnboardingStore = OnboardingFlow.shared.store) -> Int {
-        guard sport.playable, !store.rewardClaimed(sport) else { return 0 }
-        let pendingKey = "ftue.pendingReward.\(sport.rawValue).v1"
-        let amountKey = pendingKey + ".xp", itemKey = pendingKey + ".item"
-        var entry: Entry
-        let amount: Int
-        let item: String?
-        // A durable target entry lets a launch interrupted between XP and claim writes finish once.
-        if let data = store.defaults.data(forKey: pendingKey), let saved = try? JSONDecoder().decode(Entry.self, from: data) {
-            entry = saved; amount = store.defaults.integer(forKey: amountKey); item = store.defaults.string(forKey: itemKey)
-        } else {
-            entry = self.entry(for: player)
-            let first = !store.anyRewardClaimed
-            amount = first ? (entry.level < 2 ? max(0, LevelCurve.needed(1) - entry.xp) : 0) : 50
-            item = first ? "white-headband" : nil
-            entry.xp += amount; entry.totalXP += amount
-            while entry.level < LevelCurve.maxLevel && entry.xp >= LevelCurve.needed(entry.level) {
-                entry.xp -= LevelCurve.needed(entry.level); entry.level += 1
+    func entry(for player: UUID) -> Entry {
+        let s = store.seasonState, lp = s.progress
+        return Entry(level: lp.level, xp: lp.into, totalXP: lp.total, matches: s.matches, wins: s.wins, stars: lp.stars)
+    }
+
+    // MARK: banking a game
+
+    /// Bank a finished game: its match lines (times SeasonTuning.matchScale), rested XP, first win of the day, the Daily Hole in One,
+    /// daily quests moved or finished, the day's streak and the sweep. Returns every line, and the level before and after.
+    private func bank(base: [XPLine], event: QuestEvent?, won: Bool, holeInOne: Int? = nil, countsAsMatch: Bool = true,
+                      career: (inout CareerStats) -> Void = { _ in }) -> (lines: [XPLine], total: Int, start: LevelProgress, end: LevelProgress) {
+        let scaled = base.map { XPLine(id: $0.id, title: $0.title, detail: $0.detail, xp: $0.xp * SeasonTuning.matchScale) }
+        let matchXP = scaled.reduce(0) { $0 + $1.xp }
+        let rested = countsAsMatch ? store.takeRested(matchXP: matchXP) : 0
+        let season = store.season, day = store.today, device = store.deviceID
+        let store = self.store
+        return store.change { p in
+            var s = p.season(season)
+            let start = s.progress
+            var extra: [(String, String, Int)] = []
+            var dailyDone = false
+            if rested > 0 { extra.append(("Rested XP", "2\u{00D7} match XP", rested)) }
+            if won && countsAsMatch && !s.firstWinDays.contains(day) {
+                s.firstWinDays.insert(day); extra.append(("First win of the day", "", SeasonTuning.firstWinOfDay))
             }
-            store.defaults.set(amount, forKey: amountKey); store.defaults.set(item, forKey: itemKey)
-            guard let data = try? JSONEncoder().encode(entry) else { return 0 }
-            store.defaults.set(data, forKey: pendingKey)
+            if let score = holeInOne, !s.holeInOneDays.contains(day) {
+                s.holeInOneDays.insert(day); dailyDone = true
+                extra.append(("Daily Hole in One", "Today's challenge", SeasonTuning.holeInOnePlay))
+                let bonus = SeasonTuning.holeInOneScoreMax * max(0, min(DailyHoleInOne.maxTotal, score)) / DailyHoleInOne.maxTotal
+                if bonus > 0 { extra.append(("Score bonus", "\(score.formatted()) / 3,000", bonus)) }
+            }
+            if let event {
+                for (d, q) in DailyQuests.active(on: day, state: s) {
+                    let k = DailyQuests.key(d, q.id)
+                    guard !s.questsDone.contains(k) else { continue }
+                    let moved = q.measure(event)
+                    guard moved > 0 else { continue }
+                    let reached = min(q.target, (s.quests[k] ?? 0) + moved)
+                    s.quests[k] = reached
+                    if reached >= q.target {
+                        s.questsDone.insert(k); dailyDone = true
+                        extra.append(("Daily: " + q.title, d == day ? "Done" : "Done (yesterday's)", SeasonTuning.dailyQuest))
+                    }
+                }
+            }
+            if dailyDone && p.streak.mark(day) {
+                let days = p.streak.days
+                if days > 1 { extra.append(("Day streak", "\(days) days", SeasonTuning.streakPerDay * min(days, SeasonTuning.streakDaysCap))) }
+            }
+            if !s.sweepDays.contains(day) && s.holeInOneDays.contains(day) && DailyQuests.allDone(on: day, state: s) {
+                s.sweepDays.insert(day); extra.append(("Daily sweep", "All of today's challenges", SeasonTuning.sweep))
+            }
+            let raw = matchXP + extra.reduce(0) { $0 + $1.2 }
+            let total = store.capped(raw)
+            s.xpByDevice[device, default: 0] += total
+            // the day's and week's XP boards, and the daily XP board (what the dailies paid: not match XP, rested or first win)
+            s.dayXP[day, default: 0] += total
+            let fromDailies = extra.filter { !["Rested XP", "First win of the day"].contains($0.0) }.reduce(0) { $0 + $1.2 }
+            if fromDailies > 0 { s.dailyXP[day, default: 0] += min(fromDailies, total) }
+            if let score = holeInOne { s.holeInOneScores[day] = max(s.holeInOneScores[day] ?? 0, score) }
+            s.prune(today: day)
+            p.career.xpByDevice[device, default: 0] += total
+            if countsAsMatch {
+                s.matches += 1; p.career.matches += 1
+                if won { s.wins += 1; p.career.wins += 1 }
+            }
+            career(&p.career)
+            p.career.bestLevel = max(p.career.bestLevel, s.progress.score)
+            p.seasons[season.key] = s
+            let all = scaled + extra.map { XPLine(id: 0, title: $0.0, detail: $0.1, xp: $0.2) }
+            let lines = all.enumerated().map { XPLine(id: $0.offset, title: $0.element.title, detail: $0.element.detail, xp: $0.element.xp) }
+            return (lines, total, start, s.progress)
         }
-        entries[player.uuidString] = entry; save()
-        store.markReward(sport, xp: amount, item: item)
-        store.defaults.removeObject(forKey: pendingKey)
-        Analytics.track("reward_claimed", ["sport": sport.rawValue, "item": item ?? "none", "level": String(entry.level)])
+    }
+
+    private func track(_ total: Int, won: Bool, sport: String, start: LevelProgress, end: LevelProgress) {
+        Analytics.track("xp_awarded", ["xp": String(total), "won": String(won), "sport": sport, "level": String(end.level)])
+        // a record may have changed hands once the stats are up (ProfileStore pushes 2 s after a change)
+        if store === ProfileStore.shared {
+            Task { try? await Task.sleep(for: .seconds(6)); Leaderboards.shared.checkRecords() }
+        }
+        if end.level > start.level || end.stars > start.stars { Analytics.track("level_up", ["level": end.text]) }
+        // the TV's Daily Challenges screen shows quest progress: tell it
+        if store === ProfileStore.shared { DailyHoleInOne.shared.changed() }
+    }
+
+    func awardBowling(player: UUID, stats: BowlingGameStats) -> PostMatchSummary {
+        let r = bank(base: Self.bowlingBreakdown(stats), event: .bowling(stats), won: stats.won) { c in
+            c.bowlingHigh = max(c.bowlingHigh, stats.score); c.bowlingStrikes = max(c.bowlingStrikes, stats.strikes)
+        }
+        track(r.total, won: stats.won, sport: "bowling", start: r.start, end: r.end)
+        return PostMatchSummary(won: stats.won, score: "\(stats.score)  \u{00B7}  \(stats.strikes) strike\(stats.strikes == 1 ? "" : "s")", opponent: stats.venueTitle,
+                                stats: MatchStats(won: stats.won), lines: r.lines, total: r.total, practice: false,
+                                startLevel: r.start.level, startXP: r.start.into, endLevel: r.end.level, endXP: r.end.into, bowling: stats)
+    }
+
+    /// A golf round. The day's forecast round no longer pays its own line ("Finish today's forecast round" is a daily quest). The
+    /// Daily Hole in One pays its daily XP (play + score bonus) on the day's first finish.
+    func awardGolf(player: UUID, stats: GolfRoundStats, dailyFirst: Bool, streak: Int) -> PostMatchSummary {
+        let hio = stats.course == "holeinone"
+        let firstHIO = hio && !store.seasonState.holeInOneDays.contains(store.today)
+        var base = Self.golfBreakdown(stats, dailyFirst: false, streak: 0)
+        if firstHIO { base.removeAll { $0.title == "Daily Hole in One" } }
+        let won = !hio && stats.toPar <= 0
+        let r = bank(base: base, event: .golf(stats), won: won, holeInOne: firstHIO ? stats.holeInOne : nil) { c in
+            c.golfAces += stats.aces
+            c.albatrosses += stats.albatrosses
+            if hio { c.dailyBest = max(c.dailyBest, stats.holeInOne) }
+            else if stats.holes > 0, let course = GolfCourseChoice(rawValue: MultiplayerLobby.currentGolfVenue(MultiplayerLobby.golfRoundParts(stats.course).course)) {
+                c.golfBest[course.rawValue] = min(c.golfBest[course.rawValue] ?? .max, stats.toPar)
+            }
+        }
+        track(r.total, won: won, sport: "golf", start: r.start, end: r.end)
+        return PostMatchSummary(won: hio ? stats.holeInOne > 0 : stats.toPar <= 0,
+                                score: hio ? "\(stats.holeInOne.formatted()) / 3,000" : "\(stats.toParText)  \u{00B7}  \(stats.strokes) strokes",
+                                opponent: stats.courseTitle, stats: MatchStats(won: won), lines: r.lines, total: r.total, practice: false,
+                                startLevel: r.start.level, startXP: r.start.into, endLevel: r.end.level, endXP: r.end.into, golf: stats,
+                                streak: store.profile.streak.current(on: store.today))
+    }
+
+    /// A tutorial's reward, once per sport: the first fills level 2 (and the white headband), the others pay a little.
+    @discardableResult
+    func awardTutorial(player: UUID, sport: Sport, store onboarding: OnboardingStore = OnboardingFlow.shared.store) -> Int {
+        guard sport.playable, !onboarding.rewardClaimed(sport) else { return 0 }
+        let first = !onboarding.anyRewardClaimed
+        let lp = store.level
+        let amount = first ? (lp.level < 2 ? max(0, SeasonTuning.xpPerLevel - lp.into) : 0) : 50 * SeasonTuning.matchScale
+        let item = first ? "white-headband" : nil
+        // claimed first: a launch cut between the two writes can lose this small reward, never pay it twice
+        onboarding.markReward(sport, xp: amount, item: item)
+        let device = store.deviceID, season = store.season
+        store.change { p in
+            var s = p.season(season)
+            s.xpByDevice[device, default: 0] += amount
+            p.career.xpByDevice[device, default: 0] += amount
+            p.seasons[season.key] = s
+        }
+        Analytics.track("reward_claimed", ["sport": sport.rawValue, "item": item ?? "none", "level": String(store.level.level)])
         return amount
     }
 
     func award(player: UUID, stats: MatchStats, won: Bool, score: String, opponent: String, practice: Bool, difficulty: Double) -> PostMatchSummary {
-        let lines = Self.breakdown(stats: stats, won: won, practice: practice, difficulty: difficulty)
-        let total = max(0, lines.reduce(0) { $0 + $1.xp })
-        var entry = entry(for: player)
-        let startLevel = entry.level, startXP = entry.xp
-        entry.xp += total; entry.totalXP += total; entry.matches += 1; if won { entry.wins += 1 }
-        while entry.level < LevelCurve.maxLevel && entry.xp >= LevelCurve.needed(entry.level) {
-            entry.xp -= LevelCurve.needed(entry.level); entry.level += 1
+        let r = bank(base: Self.breakdown(stats: stats, won: won, practice: practice, difficulty: difficulty), event: .tennis(stats, won: won), won: won) { c in
+            c.tennisLongestRally = max(c.tennisLongestRally, stats.longest); c.tennisAces = max(c.tennisAces, stats.aces)
+            if won && !practice { c.tennisWins += 1 }
+            // Golden Set ticket: a set won without dropping a game
+            if won && !practice && stats.gamesLost == 0 && stats.gamesWon >= 6 { c.goldenSets += 1 }
         }
-        if entry.level >= LevelCurve.maxLevel { entry.xp = min(entry.xp, LevelCurve.needed(entry.level) - 1) }
-        entries[player.uuidString] = entry
-        save()
-        Analytics.track("xp_awarded", ["xp": String(total), "won": String(won), "practice": String(practice), "level": String(entry.level)])
-        if entry.level > startLevel { Analytics.track("level_up", ["level": String(entry.level), "matches": String(entry.matches)]) }
-        return PostMatchSummary(won: won, score: score, opponent: opponent, stats: stats, lines: lines, total: total, practice: practice,
-                                startLevel: startLevel, startXP: startXP, endLevel: entry.level, endXP: entry.xp)
+        track(r.total, won: won, sport: "tennis", start: r.start, end: r.end)
+        return PostMatchSummary(won: won, score: score, opponent: opponent, stats: stats, lines: r.lines, total: r.total, practice: practice,
+                                startLevel: r.start.level, startXP: r.start.into, endLevel: r.end.level, endXP: r.end.into)
     }
 }
+
 
 
 // MARK: - The day's forecast round

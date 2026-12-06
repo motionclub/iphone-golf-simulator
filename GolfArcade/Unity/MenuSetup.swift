@@ -128,6 +128,7 @@ enum MenuSetup {
 
     /// START on the TV: the match the mode's own phone screen would have started, with the court / course already picked.
     static func start(_ mode: String) {
+        guard PlayFlow.shared.ensureSelectedScreenForLaunch() else { return }
         let menu = TennisMenu.shared
         // Everyone's phone with nobody in yet: say how friends join, and wait (it never turns into a one-phone game by itself)
         if (mode == "bay-golf-pass" || mode == "bay-bowling-pass"), everyonesPhone, !HubSession.shared.localPlayHasFriends {

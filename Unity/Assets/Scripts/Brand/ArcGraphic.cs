@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace MotionSports.Brand
+namespace MotionClub.Brand
 {
     /// The swing arc (Brand Guide §7) as a UI graphic: part of an ellipse in this RectTransform, swept from `start` through `sweep`
     /// degrees (counter-clockwise, 0 = right), its width tapering from `tail` × `width` to `width` at the head, coloured from

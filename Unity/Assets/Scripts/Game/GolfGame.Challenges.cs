@@ -198,18 +198,19 @@ namespace GolfArcade.Game
         {
             if (Match == null || !Match.IsSolo || Card == null) return;
             if (HoleInOne) { RoundSummary?.Invoke(HoleInOneSummary()); return; }
-            int birdies = 0, eagles = 0, pars = 0, aces = 0, strokes = 0, par = 0;
+            int birdies = 0, eagles = 0, pars = 0, aces = 0, strokes = 0, par = 0, albatrosses = 0; // SEASONS 12-05: albatross ticket
             for (int i = 0; i < course.Holes.Length; i++)
             {
                 int s = Card.StrokesOn(i) ?? 0, p = course.Holes[i].Par;
                 strokes += s; par += p;
+                if (s > 0 && s - p <= -3) albatrosses++;
                 if (s == 1) aces++; else if (s - p <= -2) eagles++; else if (s - p == -1) birdies++; else if (s == p) pars++;
             }
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             string line = string.Join(";",
                 "toPar=" + (strokes - par).ToString(inv), "strokes=" + strokes.ToString(inv), "par=" + par.ToString(inv),
                 "holes=" + course.Holes.Length.ToString(inv), "aces=" + aces.ToString(inv), "eagles=" + eagles.ToString(inv),
-                "birdies=" + birdies.ToString(inv), "pars=" + pars.ToString(inv),
+                "birdies=" + birdies.ToString(inv), "pars=" + pars.ToString(inv), "albatrosses=" + albatrosses.ToString(inv),
                 "coins=" + roundCoins.ToString(inv), "rings=" + roundRings.ToString(inv),
                 "bounties=" + roundBounties.ToString(inv), "bountyHoles=" + roundBountyHoles.ToString(inv),
                 "rough=" + roughHoles.ToString(inv), "twists=" + events.Dealt.Length.ToString(inv),

@@ -5,26 +5,35 @@ import SwiftUI
 
 // MARK: - Profile
 
-/// The player's name with a level ring: top of Home.
+/// The player's name with the Royal Blue season badge and 10-segment XP meter (work/Progression Designs): top of Home.
+/// The meter reveals over 460 ms when it appears (Reduced Motion: shown filled).
 struct IslandProfilePill: View {
     let player: Player?
     var compact = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealed = false
     var body: some View {
-        let entry = player.map { Progression.shared.entry(for: $0.id) }
-        let level = entry?.level ?? 1
-        let fraction = entry.map { min(1, Double($0.xp) / Double(max(1, LevelCurve.needed($0.level)))) } ?? 0
-        HStack(spacing: 10) {
-            ZStack {
-                Circle().stroke(IslandUI.ink.opacity(0.15), lineWidth: 4)
-                Circle().trim(from: 0, to: fraction).stroke(IslandUI.lime, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
-                Text("\(level)").font(IslandUI.font(compact ? 12 : 15, bold: true))
-            }.frame(width: compact ? 30 : 40, height: compact ? 30 : 40)
-            Text(player?.name ?? "Player 1").font(IslandUI.font(compact ? 15 : 20, bold: true))
+        let lp = ProfileStore.shared.level
+        let fraction = Double(lp.into) / Double(SeasonTuning.xpPerLevel)
+        HStack(spacing: compact ? 8 : 10) {
+            LevelBadgeView(level: lp.level, stars: lp.stars, size: compact ? 34 : 46)
+            VStack(alignment: .leading, spacing: compact ? 3 : 4) {
+                HStack(spacing: 6) {
+                    Text(player?.name ?? "Player 1").font(MotionBrand.font(.extraBoldItalic, compact ? 15 : 19))
+                    Text(FlairTier.title(level: lp.level, stars: lp.stars).uppercased())
+                        .font(MotionBrand.font(.extraBold, compact ? 9 : 11)).tracking(0.5).foregroundStyle(Color(hex: "78BEFF"))
+                }
+                RoyalXPRail(fraction: revealed ? fraction : 0, height: compact ? 5 : 7).frame(width: compact ? 104 : 140)
+            }
         }
-        .foregroundStyle(IslandUI.ink)
-        .padding(.leading, 8).padding(.trailing, 16).padding(.vertical, 7)
-        .background(IslandUI.paper.opacity(0.94), in: Capsule()).shadow(color: .black.opacity(0.18), radius: 3, y: 2)
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(player?.name ?? "Player 1"), level \(level)")
+        .foregroundStyle(.white)
+        .padding(.leading, 6).padding(.trailing, 16).padding(.vertical, 6)
+        .background(Color(hex: "061A4B").opacity(0.92), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color(hex: "78BEFF").opacity(0.3), lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 3, y: 2)
+        .onAppear { if reduceMotion { revealed = true } else { withAnimation(.easeOut(duration: 0.46)) { revealed = true } } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(player?.name ?? "Player 1"), level \(lp.level), \(FlairTier.title(level: lp.level, stars: lp.stars)), \(lp.into) of \(SeasonTuning.xpPerLevel) XP")
     }
 }
 

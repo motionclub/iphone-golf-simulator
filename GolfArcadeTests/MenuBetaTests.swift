@@ -11,8 +11,8 @@ import SwiftUI
         menu.tap("play"); XCTAssertEqual(menu.screen, .party)
         menu.tap("partySolo"); XCTAssertEqual(menu.screen, .gameSelect)
         menu.back(); XCTAssertEqual(menu.screen, .party)
-        // every way to play is on the one Play list: alone, in the same room, or online
-        XCTAssertEqual(menu.rows(.party), [["partySolo"], ["partyNearbyTennis"], ["partyLocal"], ["partyOnline"], ["calibration"], ["back"]])
+        // every way to play is on the one Play list: alone, in the same room, this phone as the screen, or online
+        XCTAssertEqual(menu.rows(.party), [["partySolo"], ["partyNearbyTennis"], ["partyCastGolf"], ["partyCastBowling"], ["partyLocal"], ["partyOnline"], ["back"]])
         menu.tap("partyOnline"); XCTAssertEqual(menu.screen, .onlineChoice)
         menu.tap("onlineQuick"); XCTAssertEqual(menu.screen, .online(.entry))
         menu.back(); XCTAssertEqual(menu.screen, .onlineChoice)
@@ -21,14 +21,11 @@ import SwiftUI
         menu.debugShow(.online(.nearby)); menu.goHome()
         XCTAssertEqual(menu.screen, .main, "Browsing without joining must return home directly")
     }
-    func testCalibrationIsOnThePlayListAndLaunchesTheAimPracticeCourt() {
+    func testCalibrationIsNoLongerOnThePlayList() {
+        // Calibration mode was removed on 11-16 (aim follows the swing direction; c16cd2154).
         let menu = TennisMenu()
         menu.tap("start"); menu.tap("play")
-        XCTAssertTrue(menu.rows(.party).flatMap { $0 }.contains("calibration"))
-        XCTAssertEqual(TennisMenu.label(for: "calibration"), "Calibration")
-        menu.tap("calibration")
-        XCTAssertEqual(menu.launch?.mode, .calibration)
-        XCTAssertEqual(menu.launch?.sport, .tennis)
+        XCTAssertFalse(menu.rows(.party).flatMap { $0 }.contains("calibration"))
         menu.debugShow(.main)
     }
     func testLocalPlayIsTwoTapsFromPlayAndGolfOnlyAsksHowManyAreSharingThePhone() {
@@ -101,7 +98,7 @@ import SwiftUI
         for name in ["gameplay-golf-cliffside", "gameplay-tennis-skyscraper"] {
             XCTAssertNotNil(Bundle.main.url(forResource: name, withExtension: "mp4"), name)
         }
-        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "MotionSports")
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "MotionClub")
     }
 }
 

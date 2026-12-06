@@ -163,29 +163,20 @@ struct ClubVictorySummary: View {
                 if let summary { Text(golf != nil ? "at \(summary.opponent)" : "vs. \(summary.opponent)").font(IslandUI.font(compact ? 16 : 20)).foregroundStyle(IslandUI.muted) }
             }
             if let summary {
+                // Royal Blue season progress card (work/Progression Designs 18-phone-results): the level-up transaction plays here
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(progress.level > summary.startLevel ? "LEVEL UP" : "CLUB PROGRESS")
-                                .font(IslandUI.font(12, bold: true)).tracking(2)
-                            Text("Level \(progress.level)").font(IslandUI.font(compact ? 24 : 30, bold: true))
-                        }
+                        Text(summary.endLevel > summary.startLevel ? "LEVEL UP" : "SEASON PROGRESS")
+                            .font(MotionBrand.font(.extraBold, 12)).tracking(2).foregroundStyle(Color(hex: "78BEFF"))
                         Spacer()
-                        Text("+\(earned) XP").font(IslandUI.font(compact ? 28 : 36, bold: true)).monospacedDigit()
+                        Text("+\(earned.formatted()) XP").font(MotionBrand.font(.extraBoldItalic, compact ? 26 : 34))
+                            .foregroundStyle(Color(hex: "F5C542")).monospacedDigit()
                     }
-                    GeometryReader { g in
-                        Capsule().fill(.white.opacity(0.2))
-                        Capsule().fill(IslandUI.lime)
-                            .frame(width: max(0, g.size.width * CGFloat(progress.xp) / CGFloat(LevelCurve.needed(progress.level))))
-                    }.frame(height: 10)
-                    HStack {
-                        Text(LevelCurve.rank(progress.level))
-                        Spacer()
-                        Text(progress.level >= LevelCurve.maxLevel ? "Max level" : "\(progress.xp) / \(LevelCurve.needed(progress.level)) XP")
-                            .monospacedDigit()
-                    }.font(IslandUI.font(13))
+                    AnimatedXPAward(startLevel: summary.startLevel, startXP: summary.startXP, endLevel: summary.endLevel, endXP: summary.endXP,
+                                    badgeSize: compact ? 58 : 76, railHeight: compact ? 11 : 13)
                 }.padding(compact ? 18 : 24).foregroundStyle(.white)
-                    .background(IslandUI.selected, in: RoundedRectangle(cornerRadius: 20))
+                    .background(Color(hex: "061A4B"), in: RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color(hex: "78BEFF").opacity(0.28), lineWidth: 1))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Earned \(summary.total) XP. Level \(summary.endLevel), \(summary.endXP) XP.")
                 if let golf {

@@ -70,6 +70,8 @@ float4 _MajSunDir;    // xyz toward the sun, w sun-glint strength on wet ground
 float4 _MajSunCol;    // rgb sun colour x intensity
 float4 _MajWind;      // xy wind direction (xz), z strength 0..1, w gust 0..1 now
 float4 _MajTime;      // x seconds, y grass waves, z cloud shadows, w whitecaps
+float4 _MajDrift;     // xy how far the cloud shadows have drifted, zw the gust patches (noise units, added up on the CPU)
+float _MajWavePhase;  // how far the grass waves have rolled, radians (added up on the CPU: see MajesticWeather.Publish, 12-04)
 float4 _MajFlash;     // rgb flash light (lightning / eruption), a -
 float4 _MajWater;     // x water level (world y), y 1 = whitecaps apply to flat water at that level
 float4 _WxReflPano;   // map-polish weather: x panorama rotation (deg), y 1 = _MajSkyMap is the photographed sky (Panoramic mapping), z exposure
@@ -169,18 +171,19 @@ half3 MajesticWeatherSurface(half3 c, float3 w)
     // wind: soft cloud shadows drifting over the land, grass waves rolling over the turf
     // (10-18 phone report "insane shadows going everywhere": these were hard-edged 50 m blobs at up to 20 m/s; now
     // ~110 m soft patches at 2-8 m/s, like real cumulus shadows)
-    float speed = 2 + 6 * _MajWind.z;
+    // (12-04: the travel is _MajDrift / _MajWavePhase, added up a frame at a time. It was clock x speed here, so when the
+    // gust or the wind changed the whole pattern leapt by clock x change: bands of light strobing over the green.)
     if (_MajTime.z > 0)
     {
-        float2 q = wm * .009 - wd * t * speed * .009;
+        float2 q = wm * .009 - _MajDrift.xy;
         float s = MajNoise(q) * .7 + MajNoise(q * 2.3 + 3.1) * .3;
         c *= 1 - _MajTime.z * smoothstep(.4, .68, s);
     }
     if (turf > 0 && _MajTime.y > 0)
     {
         float along = dot(wm, wd);
-        float wave = sin(along * .35 - t * (1.4 + 1.6 * _MajWind.w) + MajNoise(wm * .06) * 5.0) * .5 + .5;   // ~18 m apart, ~4-9 m/s
-        float gustBand = smoothstep(.35, .75, MajNoise(wm * .025 - wd * t * .05));   // gusts arrive in patches
+        float wave = sin(along * .35 - _MajWavePhase + MajNoise(wm * .06) * 5.0) * .5 + .5;   // ~18 m apart, ~4-9 m/s
+        float gustBand = smoothstep(.35, .75, MajNoise(wm * .025 - _MajDrift.zw));   // gusts arrive in patches
         float fade = 1 - smoothstep(90, 200, metres);
         half lift = (pow(wave, 3) * .35 - .05) * (.4 + .6 * gustBand);   // a sheen, never a dark stripe
         c = c * (1 + _MajTime.y * fade * lift) + half3(.07, .1, .03) * _MajTime.y * fade * pow(wave, 5) * gustBand;   // bent grass shows its pale side

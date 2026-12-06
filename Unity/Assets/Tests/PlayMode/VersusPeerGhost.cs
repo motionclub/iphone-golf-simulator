@@ -42,7 +42,7 @@ namespace GolfArcade.PlayTests
 
             public Ghost(int seat, NetworkConfiguration config, Link link, Func<double> clock, float pace)
             {
-                Seat = seat; Team = seat % 2; Slot = seat / 2; c = config; id = config.participants[seat].id; this.link = link; this.clock = clock; this.pace = pace;
+                Seat = seat; Team = seat % 2; Slot = seat / 2; c = config; id = System.Linq.Enumerable.First(config.participants, p => p.seat == seat).id; this.link = link; this.clock = clock; this.pace = pace;
                 rng = new System.Random(500 + seat);
                 Sum = new GhostSummary { seat = seat };
                 foreach (var p in config.participants) if (p.seat >= 0 && p.seat < 4) human[p.seat] = true;

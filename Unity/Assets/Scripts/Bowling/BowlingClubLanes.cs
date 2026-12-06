@@ -1,4 +1,4 @@
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -6,7 +6,7 @@ using UnityEngine.Rendering.Universal;
 namespace GolfArcade.Bowling
 {
     /// Club Lanes, the bowling venue (PLAN_Bowling.md §7.1), lit the way the best modern alleys are
-    /// (boutique lanes, cosmic/night bowling, TV bowling sets), in the MotionSports brand palette:
+    /// (boutique lanes, cosmic/night bowling, TV bowling sets), in the MotionClub brand palette:
     ///   * a dark navy room, so the light lives on the lanes: the pin deck is the brightest thing
     ///     in view, the lanes glow and reflect, everything else falls off into navy;
     ///   * glossy maple lanes that mirror the lights, pins and masking (reflection probe);

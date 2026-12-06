@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// MotionSports brand tokens for SwiftUI (MotionSports_Brand_Guide.pdf §3, §5; the same values as
-/// Unity's MotionSports.Brand.BrandColors). Kanit is used when its TTFs are in the app bundle and
+/// MotionClub brand tokens for SwiftUI (MotionClub_Brand_Guide.pdf §3, §5; the same values as
+/// Unity's MotionClub.Brand.BrandColors). Kanit is used when its TTFs are in the app bundle and
 /// registered; until then the club fonts stand in (the brand kit's fonts are not in the project yet).
 enum MSBrand {
     static let navyInk = Color(hex: "061A4B"), navyDeep = Color(hex: "0B2878"), royal = Color(hex: "003EB8")

@@ -59,6 +59,33 @@ namespace GolfArcade.Bowling
             return material;
         }
 
+        /// LOCKER 12-04 (Adnan: "the candy cane ball shows up as a bowling ball in the locker when u equip"): the cane on its own, the same
+        /// mesh and material, with no ball to follow: the menu hero's hand (MenuSportPose.BowlCane places it with Held). Null when the
+        /// mesh is missing. The game's cane (Make / LateUpdate) is untouched.
+        public static GameObject Prop(Transform parent)
+        {
+            var mesh = GolfArcade.Game.PartyCosmetics.CosmeticMesh(MeshPath);
+            if (!mesh) { Debug.LogError("[CandyCaneBall] BowlCane mesh missing"); return null; }
+            var go = new GameObject("Candy cane ball (menu)");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = Material();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            return go;
+        }
+        /// The held cane's place (LateUpdate's held hang, for Prop): the crook's top through the fist at `grip` (its tube along the
+        /// knuckle line), the cane hanging from it, swung out along the arm away from `shoulder`.
+        public static void Held(Vector3 grip, Vector3 knuckles, Vector3 shoulder, out Vector3 origin, out Quaternion rotation)
+        {
+            var up = Vector3.up; var z = -knuckles;
+            var arm = grip - shoulder; arm = arm.sqrMagnitude > 1e-4f ? arm.normalized : -up;
+            var hang = (arm * .65f - up * .35f).normalized;
+            var y = Vector3.ProjectOnPlane(-hang, z);
+            if (y.sqrMagnitude < 1e-4f) y = Vector3.ProjectOnPlane(up, z);
+            rotation = Quaternion.LookRotation(z.normalized, y.normalized);
+            origin = grip - rotation * CrookTop;
+        }
+
         /// On: the ball's own renderers hide and the cane shows wherever the ball does. Off: the ball comes back.
         public void Wear(bool on)
         {

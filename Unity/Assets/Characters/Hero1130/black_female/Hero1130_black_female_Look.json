@@ -1,0 +1,36 @@
+{
+ "id": "black_female",
+ "rollout": true,
+ "specTintMix": 0.55,
+ "scatterWeight": 0.17,
+ "scatterRadius": [
+  1.0,
+  0.62,
+  0.45
+ ],
+ "roughMult": 1.08,
+ "specLevel": 0.32,
+ "hairSpec": 0.5,
+ "rimAO": 1,
+ "val": 1.0,
+ "sat": 0.91,
+ "eyes": {
+  "Eye_L": {
+   "iris_uv": 0.172973404352425,
+   "pupil_uv": 0.0726488298280185,
+   "radius_m": 0.018957993015646935,
+   "texels_front": 204676
+  },
+  "Eye_R": {
+   "iris_uv": 0.172973404352425,
+   "pupil_uv": 0.0726488298280185,
+   "radius_m": 0.018958328291773796,
+   "texels_front": 204676
+  }
+ },
+ "hairRGB": [
+  0.0009958316959912058,
+  0.0009923743624850676,
+  0.0008835999584380173
+ ]
+}

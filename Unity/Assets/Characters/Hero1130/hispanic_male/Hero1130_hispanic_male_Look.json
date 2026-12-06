@@ -1,0 +1,36 @@
+{
+ "id": "hispanic_male",
+ "rollout": true,
+ "specTintMix": 0.35,
+ "scatterWeight": 0.23,
+ "scatterRadius": [
+  1.0,
+  0.52,
+  0.34
+ ],
+ "roughMult": 1.0,
+ "specLevel": 0.5,
+ "hairSpec": 0.32,
+ "rimAO": 1,
+ "val": 0.89,
+ "sat": 1.0,
+ "eyes": {
+  "Eye_L": {
+   "iris_uv": 0.2030039028174366,
+   "pupil_uv": 0.08526163918332336,
+   "radius_m": 0.01700015924870968,
+   "texels_front": 204676
+  },
+  "Eye_R": {
+   "iris_uv": 0.2030039028174366,
+   "pupil_uv": 0.08526163918332336,
+   "radius_m": 0.017000630497932434,
+   "texels_front": 204676
+  }
+ },
+ "hairRGB": [
+  0.014310520731572908,
+  0.004559755190911315,
+  0.002670223846289048
+ ]
+}

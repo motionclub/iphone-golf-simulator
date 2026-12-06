@@ -37,6 +37,11 @@ namespace GolfArcade.Tennis
         // doubles hit (12-03): who of the other team takes it, as the hitter picked (its slot + 1; 0: nobody named, a serve), and whether
         // that team's two swap halves (the back player ran across)
         public int tk; public bool sw;
+        // doubles, either partner may hit (12-04): a hit's place in the rally (the shots played with it; 0 from a build before 12-04),
+        // so the same ball struck by both partners on two phones is one shot everywhere; a ready's `cap`: 1 = the sender plays this rule
+        // (a build before 12-04 sends none, and the match keeps one taker a shot). New kind "live": who of the sender's team (`who`) is
+        // up for the ball now, after it got past the other; older builds do not know it and ignore it.
+        public int sh, cap;
         // sync: the score as the sender has it (their side first), after the CPU played for the receiver while it was away
         public string score;
         // ready / resync: the sender's score checksum as seat 0 sees it (VersusWire.ScoreChecksum; 0 = not sent)
@@ -182,10 +187,11 @@ namespace GolfArcade.Tennis
             ReadSeats(c);
             NetworkParticipant me = null, them = null;
             foreach (var p in c.participants) { if (p.seat == VersusSeat) me = p; else if (p.seat == 1 - VersusTeam) them = p; }
-            VersusRivalName = them?.name ?? "Rival";
+            VersusRivalName = them?.name ?? (CpuTeamMatch ? CpuTeamLeadKey(c.seed) : "Rival");
             rivalEmotes = TennisEmotes.Normalize(them?.loadout?.emotes);
             rivalIntroClip = null;   // (the rival emotes in their introduction only if their player picks one)
             if (them != null) RebuildRival(them);
+            else if (CpuTeamMatch) RebuildCpuRival(TennisRoster.Find(CpuTeamLeadKey(c.seed)));   // (12-05: the same CPU lead on both phones)
             if (hud) { if (me != null) hud.PlayerName = me.name.ToUpperInvariant(); hud.OpponentName = VersusRivalName.ToUpperInvariant(); hud.EventLabel = VersusLabel(c.sets); }
             MatchSets = Mathf.Clamp(c.sets, 1, 3); MatchGames = Mathf.Clamp(c.games, 1, 6);
             // seat 0 serves first, as the lobby has always had it
@@ -247,9 +253,11 @@ namespace GolfArcade.Tennis
             if (VersusRivalByCpu && m.k != "sync" && m.k != "pose") return;
             if (VersusRejoining && m.k != "syncRequest") return;
             m.s = VersusSeat; if (m.k != "ready" && m.k != "resync" && m.k != "sync") m.n = versusPoint; if (m.t == 0) m.t = VersusClock;
+            if (m.k == "ready") m.cap = DoublesBothHit ? 1 : 0;
             DoublesStamp(m, about);
             // the pose is the one unreliable message: compact, so it is never too big to go unreliably
             net.SendPeer(m.k == "pose" ? VersusWire.EncodePose(m) : JsonUtility.ToJson(m), reliable); VersusSent++;
+            CpuTeamReady(m);   // (12-05: this phone's CPU team is ready with it)
         }
 
         // ---------------------------------------------------------------- each frame
@@ -288,15 +296,17 @@ namespace GolfArcade.Tennis
                 // the ball leaves the strings once the hit-stop is over (the simulation stands still until then)
                 var shot = new VersusMessage { k = "hit", reason = lastGradeLine, p = BallPosition, v = BallVelocity, spin = BallSpin, curve = ballCurve, rest = bounceRestitution,
                     srv = serveInFlight, ult = ultimateBall, sup = LastWasSupercharged, grade = (int)LastGrade, smash = Player.Kind == TennisActor.Stroke.Smash,
-                    power = Player.Power, t = VersusClock + Mathf.Max(0, hitStop) };
+                    power = Player.Power, t = VersusClock + Mathf.Max(0, hitStop), sh = RallyShots };
                 DoublesStampPick(shot);   // (doubles: who of theirs takes it, picked here for every phone)
                 VersusSend(shot);
+                HitRemember(shot);
             }
             if (VersusClock >= nextPoseSend)
             {
                 nextPoseSend = VersusClock + 1 / 30.0;
                 VersusSend(PoseMessage(), false);
             }
+            CpuTeamFrameEnd();   // (12-05: the CPU team this phone plays, as seat 1's phone)
         }
 
         /// One line of the link's state (tests, diagnostics).
@@ -379,7 +389,9 @@ namespace GolfArcade.Tennis
             double age = VersusClock - m.t;
             if (m.k != "hit" && age >= 0 && age < 1) peerDelay += (age - peerDelay) * .05;   // (a hit's time is when the ball leaves, ahead of sending)
             // our teammate's phone (four-phone doubles): its hero is on our side of the net, unmirrored, and its calls are our team's
+            if (m.k == "hit" && !VersusHitStands(m)) return;   // (12-04: the same ball struck by both partners: the first shot stands)
             bool mate = FromMate(m);
+            if (mate && MateSwingBeside(m)) return;            // (12-04: our teammate swings for their own hero while ours is up)
             if (mate) { if (m.k == "swing" || m.k == "toss" || m.k == "hit") MateLiveFix(m); }
             else DoublesRemoteLive(m);
             var actor = mate ? Player : Opponent;
@@ -416,6 +428,7 @@ namespace GolfArcade.Tennis
                     if (fx) fx.Whiff(actor.transform.position, actor.SweetSpot.position);
                     if (sounds) sounds.Gasp();
                     break;
+                case "live": if (mate) MateLiveTold(m); break;   // (12-04: the ball got past one of a team; the other team's: DoublesRemoteLive)
                 case "point": RemotePoint(m); break;
                 case "fault": RemoteFault(m); break;
                 // the other phone asked to skip its intro's flyover (or saw it through): `kind` is its intro number
@@ -662,7 +675,8 @@ namespace GolfArcade.Tennis
         /// May this phone call the ball now? Only the ball's receiver calls it, plus a server who missed their own toss (and every
         /// ball while the CPU plays the rival).
         /// (doubles: a ball coming to our teammate's hero is theirs to call, on their phone)
-        bool VersusJudges => !Versus || VersusRivalByCpu || applyingRemote || (incoming && !MateLive) || judgingOwnMiss;
+        /// (12-04: nor while our own hero swings at a ball that was going to our teammate's, DoublesClaim: a miss leaves it theirs)
+        bool VersusJudges => !Versus || VersusRivalByCpu || applyingRemote || (incoming && !MateLive && !doublesClaimFrom) || judgingOwnMiss || CpuTeamJudges;
 
         /// After AwardPoint ran here as the ball's receiver: tell the other phone.
         void VersusPointCalled(bool toPlayer, bool winner, string call)
@@ -837,7 +851,7 @@ namespace GolfArcade.Tennis
         bool rivalBackPending; double cpuSince, rejoinSince, nextSyncRequest, handedBackAt = double.NegativeInfinity;
         DateTime appPausedAt; bool appPaused;
         /// The far end is the other person (false: the AI, as in single player).
-        bool RemoteRival => Versus && !VersusRivalByCpu;
+        bool RemoteRival => Versus && !VersusRivalByCpu && !VersusCpuTeam;   // (12-05: nor a CPU team this phone plays)
 
         /// Unity pauses with the app (the phone forwards leaving the app): back after a real absence, this phone's point is stale.
         void OnApplicationPause(bool paused)
@@ -882,7 +896,7 @@ namespace GolfArcade.Tennis
         /// (the link itself is alive, or the CPU would have the rival). The host's score goes out and the point starts again on both phones.
         void VersusStallWatch()
         {
-            if (VersusRivalByCpu || Flow != Phase.Rally || (incoming && !MateLive) || VersusSuspended) { rallyWaitSince = VersusClock; return; }
+            if (VersusRivalByCpu || Flow != Phase.Rally || (incoming && !MateLive) || CpuTeamJudges || VersusSuspended) { rallyWaitSince = VersusClock; return; }
             if (VersusClock - rallyWaitSince < VersusStallAfter || VersusClock < nextResync) return;
             nextResync = VersusClock + 1; VersusStalls++;
             Debug.LogWarning($"[Versus] point {versusPoint}: no shot or call from the other phone for {VersusClock - rallyWaitSince:0.0} s; " + (VersusScoreAuthority ? "starting it again" : "asking the host to start it again"));

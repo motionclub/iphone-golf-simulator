@@ -57,6 +57,8 @@ struct MultiplayerParticipant: Codable, Equatable, Sendable {
     var doublesOK: Bool? = nil
     /// This build plays four-phone doubles (12-03): two people a side, each with their own hero (nil from builds before).
     var doublesTeamsOK: Bool? = nil
+    /// This build plays two friends side by side against a CPU team online (12-05: seat 0's phone plays the CPU team; nil from builds before).
+    var doublesCpuOK: Bool? = nil
     /// This build plays the 12-04 party modes (elimination golf/bowling: PartyModes) and online tennis's best of 3 games (games 2);
     /// nil from builds before, which would refuse a 2-game match and play an elimination match as a plain game.
     var partyModesOK: Bool? = nil
@@ -87,6 +89,11 @@ struct MultiplayerParticipant: Codable, Equatable, Sendable {
     /// Golf and bowling only (nil from older builds).
     var bot: Bool? = nil
     var isBot: Bool { bot == true }
+    /// SEASONS 12-05: this player's Game Center teamPlayerID, for head-to-head (Rivals.swift). The transports' own ids differ (a launch
+    /// UUID nearby, the gamePlayerID online), so each phone says it in its hello. Nil when signed out and from older builds.
+    var gcID: String? = nil
+    /// Season level, for Giant Slayer (beat a player 30+ levels higher) and versus cards.
+    var level: Int? = nil
 
 }
 /// Cosmetic data only. Never transmits a saved profile, calibration, mesh, or image.
@@ -167,6 +174,15 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
         sport == .tennis && (3...4).contains(competitors.count) && competitors.allSatisfy { $0.doublesTeamsOK == true }
         && competitors.contains { $0.seat == 0 } && competitors.contains { $0.seat == 1 }
     }
+    /// 12-05: the far team is the CPU (seat 0's phone plays it): two friends side by side, seats 0 and 2, when their doubles queue found
+    /// nobody (`seatTeams`). Nil otherwise.
+    var cpuTeam: Bool? = nil
+    /// The match being set up is two friends (seats 0 and 2) against a CPU team, and both builds can play it.
+    var playsCpuTeam: Bool {
+        cpuTeam == true && sport == .tennis && doubles == true && competitors.count == 2
+            && competitors.allSatisfy { $0.seat % 2 == 0 && $0.doublesCpuOK == true && $0.doublesOK == true && $0.hasScreen }   // (a TV each: each draws its own end)
+            && competitors.contains { $0.seat == 0 }
+    }
     /// The match being set up is tennis doubles.
     var playsDoubles: Bool { doubles == true && canPlayDoubles }   // (12-03: one shared TV too, each half of the split behind its team)
     var phase: MultiplayerPhase = .lobby
@@ -195,7 +211,8 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     /// How many seated players a match needs: two, or one when a phone is the screen (one controller and its screen is a game).
     var minimumCompetitors: Int { hasCastScreen ? 1 : 2 }
     var canStart: Bool {
-        phase == .lobby && competitors.count >= minimumCompetitors && (sport != .tennis || competitors.count == 2 || playsDoubles && canPlayTeams)
+        phase == .lobby && competitors.count >= minimumCompetitors
+        && (sport != .tennis || competitors.count == 2 && (competitors.contains { $0.seat % 2 == 1 } || playsCpuTeam) || playsDoubles && canPlayTeams)
         && participants.filter { $0.seat >= 0 }.allSatisfy(\.connected)
         && competitors.allSatisfy(\.ready)
         && hasScreenForSport
@@ -254,7 +271,7 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     }
     /// Tennis doubles on or off (12-03): off, the third and fourth players watch; on, people watching take the free seats (two a side).
     mutating func setDoubles(_ on: Bool) {
-        doubles = on ? true : nil
+        doubles = on ? true : nil; cpuTeam = nil
         if on {
             for i in participants.indices where participants[i].seat < 0 && participants[i].connected && !participants[i].isCastScreen && !participants[i].isBot {
                 guard let seat = freeSeat else { break }
@@ -264,6 +281,32 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
             for i in participants.indices where participants[i].seat >= 2 { participants[i].seat = -1; participants[i].ready = false }
         }
         readyCheck = nil; revision += 1
+    }
+    /// 12-05 doubles queue with friends: tennis doubles with `team` (the party, leader first) on one side, seats 0 and 2, and everyone
+    /// else (players found online) on the other, seats 1 and 3, in the order they came. A party of three puts its third on the other
+    /// side; anyone past four watches. A side with nobody on it cannot play online yet (each side needs a phone: TennisGame.Teams), so
+    /// with nobody else in, a party of two plays each other instead (seats 0 and 1, a CPU partner each). `collapse` false (while the
+    /// search runs): the party keeps its side, so a player found comes in on the other (`add` takes the lowest free seat, 1).
+    /// 12-05: with nobody else in, a party of two whose builds can (`doublesCpuOK`) stays on its side against a CPU team (`cpuTeam`).
+    mutating func seatTeams(_ team: [String], collapse: Bool = true) {
+        doubles = true; cpuTeam = nil
+        let people = participants.filter { !$0.isGuest && !$0.isBot && !$0.isCastScreen && $0.connected }.map(\.id)
+        let ours = team.filter { people.contains($0) }
+        var near = Array(ours.prefix(2)), far = Array(ours.dropFirst(2))
+        far += people.filter { !ours.contains($0) }
+        if collapse, far.isEmpty, near.count == 2 {
+            // (nobody else: side by side against a CPU team; with a build that cannot, the two play each other)
+            let cpuOK = near.allSatisfy { id in participants.first { $0.id == id }?.doublesCpuOK == true }
+            if cpuOK { cpuTeam = true } else { far = [near.removeLast()] }
+        }
+        var seats: [String: Int] = [:]
+        for (i, id) in near.enumerated() { seats[id] = 2 * i }
+        for (i, id) in far.prefix(2).enumerated() { seats[id] = 2 * i + 1 }
+        for i in participants.indices where !participants[i].isGuest && !participants[i].isCastScreen {
+            let seat = seats[participants[i].id] ?? -1
+            if participants[i].seat != seat { participants[i].seat = seat; if seat < 0 { participants[i].ready = false } }
+        }
+        queue.removeAll(); readyCheck = nil; revision += 1
     }
     /// The lowest seat nobody holds (nil: every seat of the sport is taken).
     var freeSeat: Int? { (0..<capacity).first { n in !participants.contains { $0.seat == n } } }
@@ -371,6 +414,11 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
         if let p = participants.first(where: { $0.seat >= 0 && !$0.connected }) { return "Waiting for \(displayName(of: p)) to reconnect" }
         if hasCastScreen && competitors.isEmpty { return "Join from a phone to play: this phone is the screen" }
         if competitors.count < minimumCompetitors { return "Invite another player to play" }
+        // (12-05: two friends on one side need the CPU team; a build before cannot play it)
+        if sport == .tennis && competitors.count == 2 && !competitors.contains(where: { $0.seat % 2 == 1 }) && !playsCpuTeam {
+            if let old = competitors.first(where: { $0.doublesCpuOK != true }) { return "\(displayName(of: old)) must update the app to play this" }   // (12-06: no "CPU" in quick play's words)
+            if cpuTeam != true || competitors.allSatisfy(\.hasScreen) { return "Waiting for a player on the other team" }   // (else: a TV each, below)
+        }
         if sport == .tennis && competitors.count > 2 && !(playsDoubles && canPlayTeams) {
             if doubles != true { return "Tennis singles is for two: pick Doubles to play four" }
             if let old = competitors.first(where: { $0.doublesTeamsOK != true }) { return "\(displayName(of: old)) must update the app to play four-player doubles" }
@@ -404,6 +452,8 @@ struct MultiplayerMatchConfiguration: Codable, Sendable {
     var doubles: Bool? = nil
     /// 12-04 party mode (Unity's NetworkConfiguration.mode: "eliminationGolf" / "eliminationBowling"). Nil: the usual game.
     var mode: String? = nil
+    /// 12-05 tennis doubles: the far team is the CPU, played on seat 0's phone (Unity's NetworkConfiguration.cpuTeam). Nil: people.
+    var cpuTeam: Bool? = nil
     var environmentVersion: Int = 5
     var environmentUtc: Double = Date().timeIntervalSince1970
     var usesHostGolfDisplay: Bool { sport == "golf" && localID != hostID }
@@ -425,6 +475,7 @@ struct MultiplayerMatchConfiguration: Codable, Sendable {
               participants.contains(where: { $0.id == localID }), participants.filter({ $0.seat >= 0 }).count >= (hasCastScreen ? 1 : 2) else { return false }
         var lobby = MultiplayerLobby(id: lobbyID, ownerID: hostID, sport: mode, venue: venue, sets: sets, games: games, participants: participants)
         lobby.doubles = doubles   // (12-03: four-phone doubles seats 2 and 3)
+        lobby.cpuTeam = cpuTeam
         return lobby.valid()
     }
 }
@@ -542,6 +593,9 @@ enum MultiplayerTuning {
     static let heartbeatInterval = 0.1
     /// Seconds after the shared start before silence is judged: the first frames of a freshly loaded scene can stall the app.
     static let silenceGrace = 1.0
+    /// 12-04: this phone's own tick coming later than this (a long frame, a hitch) is its own stall, not the others gone quiet: the
+    /// packets that came meanwhile are still waiting to be read, so nobody is judged silent for that gap (MultiplayerService.forgiveOwnStall).
+    static let ownStallSeconds = 0.5
     /// Apple limits how big an "unreliable" message may be and does not say by how much. Only a refusal of a message bigger
     /// than this makes us send that kind reliably instead; a small one that fails is some other problem and is rethrown.
     static let unreliableSafeBytes = 900
@@ -643,8 +697,10 @@ struct QuickRegion: Equatable, Sendable {
     /// The Game Center group for `sport`: this phone's band within its country (`near`), or the whole country. 0x30000000–0x3FFFFFFF:
     /// apart from the friends' party groups (0x60000000–0x6FFFFFFF) and the older builds' quick play groups (0x4d5002xx), which
     /// paired anyone anywhere.
-    func group(_ sport: MultiplayerSport, near: Bool) -> UInt32 {
-        let key = "motionclub-quick-v3|\(sport.rawValue)|\(country)" + (near ? "|\(band)" : "")
+    /// `doubles` (12-05, tennis only): the 2 v 2 queue, apart from singles, so a singles search never lands in a doubles match (and
+    /// builds before it, which only know singles, never find it).
+    func group(_ sport: MultiplayerSport, near: Bool, doubles: Bool = false) -> UInt32 {
+        let key = "motionclub-quick-v3|\(sport.rawValue)\(doubles && sport == .tennis ? "-2v2" : "")|\(country)" + (near ? "|\(band)" : "")
         var hash: UInt32 = 2_166_136_261   // FNV-1a: the same number on every phone and every launch (Hasher is seeded per launch)
         for byte in key.utf8 { hash = (hash ^ UInt32(byte)) &* 16_777_619 }
         return 0x3000_0000 | (hash & 0x0FFF_FFFF)
@@ -663,11 +719,14 @@ struct QuickSearchPlan: Equatable, Sendable {
     /// Seconds spent looking near before the whole country: tennis waits for its one opponent; golf and bowling fill with bots after
     /// `flexible` seconds in all, so their near stage is a third of that.
     static let nearTennis = 10.0
-    static func make(_ sport: MultiplayerSport, region: QuickRegion, flexible: Double?) -> QuickSearchPlan {
-        let near: Double = flexible.map { max(2, min(6, $0 / 3)) } ?? nearTennis
+    /// `doubles` (12-05): tennis doubles' own queue; it looks near as long as singles does (a live game wants the nearest players),
+    /// then the whole country for the rest of its `flexible` window.
+    static func make(_ sport: MultiplayerSport, region: QuickRegion, flexible: Double?, doubles: Bool = false) -> QuickSearchPlan {
+        let doubles = doubles && sport == .tennis
+        let near: Double = doubles ? min(nearTennis, max(2, (flexible ?? nearTennis) / 2)) : flexible.map { max(2, min(6, $0 / 3)) } ?? nearTennis
         return QuickSearchPlan(stages: [
-            Stage(group: region.group(sport, near: true), seconds: near, near: true),
-            Stage(group: region.group(sport, near: false), seconds: flexible.map { max(2, $0 - near) }, near: false),
+            Stage(group: region.group(sport, near: true, doubles: doubles), seconds: near, near: true),
+            Stage(group: region.group(sport, near: false, doubles: doubles), seconds: flexible.map { max(2, $0 - near) }, near: false),
         ])
     }
 }

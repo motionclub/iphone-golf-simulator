@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using MotionSports.Brand;
+using MotionClub.Brand;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -81,7 +81,7 @@ namespace GolfArcade.Hub.Menu
             BuildScreen(Home, BuildHome); BuildScreen(Sport, BuildSport); BuildScreen(TennisModes, r => BuildModes(r, "tennis"));
             BuildScreen(GolfModes, r => BuildModes(r, "golf")); BuildScreen(BowlingModes, r => BuildModes(r, "bowling")); BuildScreen(Locker, BuildLocker); BuildScreen(Shop, BuildShop);
             BuildScreen(Loading, BuildLoading); BuildScreen(Setup, BuildSetup); BuildScreen(Players, BuildPlayers);
-            BuildScreen(Daily, BuildDaily); BuildScreen(DailyBoard, BuildDailyBoard);   // PLAY → Daily Challenges (MenuHud.Daily.cs)
+            BuildScreen(Daily, BuildDaily); BuildScreen(DailyBoard, BuildDailyBoard); BuildScreen(Boards, BuildBoards); BuildScreen(Progress, BuildProgress);   // PROGRESSION tab (MenuHud.Progress.cs)   // PLAY → Daily Challenges (MenuHud.Daily.cs) → Leaderboards (MenuHud.Boards.cs)
             BuildScreen(Tutorial, BuildTutorial);   // PLAY → Training → Tutorial (MenuHud.Tutorial.cs)
             BuildScreen(Training, BuildTraining); BuildScreen(Feedback, BuildFeedback);   // PLAY → Training; the FEEDBACK tab (MenuHud.Feedback.cs)
             BuildPhoneModal(); BuildCoach(); BuildPlates(); BuildCursor(); BuildWipe();   // BuildCoach: first-launch tips (MenuHud.Coach.cs)
@@ -138,11 +138,12 @@ namespace GolfArcade.Hub.Menu
         {
             // the bar (mock .bar, 5.6cqw): wordmark, PLAZA · LOCKER · SHOP · FEEDBACK as words (the active one white on a gold skewed underline),
             // the player's name and settings as small skewed chips top right
-            var mark = BrandUi.Wordmark(chrome, Left, 12, WordmarkSize);   // 11-13: "make the MotionSports logo bigger" (46 -> 72)
+            var mark = BrandUi.Wordmark(chrome, Left, 12, WordmarkSize);   // 11-13: "make the MotionClub logo bigger" (46 -> 72)
             tabBar = BrandUi.Box(chrome, "Tabs", 0, 0, 1920, 108);
             // 12-02 (Adnan: "remove the clubhouse tab completely and replace it with a shop"): its Invite is the + on each empty spot of
             // the Plaza's squad, How to Play is in Settings (its How to Play tab), Trophies went (progression is coming)
-            string[] names = { "PLAZA", "LOCKER", "SHOP", "FEEDBACK" }; string[] go = { Home, Locker, Shop, Feedback };
+            // 12-05 (Adnan: "make sure theres a progression/achievements tab at the top of the menu"): PROGRESSION after PLAZA
+            string[] names = { "PLAZA", "PROGRESSION", "LOCKER", "SHOP", "FEEDBACK" }; string[] go = { Home, Progress, Locker, Shop, Feedback };
             float x = Left + mark.preferredWidth + 50; tabsFrom = x;
             for (int i = 0; i < names.Length; i++)
             {
@@ -193,11 +194,12 @@ namespace GolfArcade.Hub.Menu
                 joinSeats.Add((seat, item));
             }
         }
-        bool Active(string tab) => tab == (Screen == Locker ? Locker : Screen == Shop ? Shop : Screen == Feedback ? Feedback : Home);
+        bool Active(string tab) => tab == (Screen == Locker ? Locker : Screen == Shop ? Shop : Screen == Feedback ? Feedback : Screen == Progress || (Screen == Boards && boardsBack == Progress) ? Progress : Home);
         void SetChipName(string name)
         {
             if (!nameChipText) return;
             name = (name ?? "").ToUpperInvariant();
+            if (MyLevel > 0) name = "LV " + MyLevel + "  ·  " + name;   // 12-05: your level beside your name
             if (nameChipText.text == name) return;
             nameChipText.text = name;
             float w = nameChipText.preferredWidth + 44;
@@ -208,14 +210,14 @@ namespace GolfArcade.Hub.Menu
         // one gold button bottom left ("we still need the play button on the left"), lit when Home opens, so one press of Select goes to the
         // sports; inviting is the + on each empty spot in the squad. Home has no hover hint: PLAY sits where it was.
         const float HomePlayY = 924, HomePlayH = 104;
-        RectTransform homePlay; Text homePlayLabel; float? homePlayPad;
+        RectTransform homePlay;
         void BuildHome(RectTransform r)
         {
             homePlay = BrandUi.Box(r, "Play", Left, HomePlayY, 300, HomePlayH);
-            var (face, label) = BrandUi.GoButton(homePlay, "PLAY");
-            homePlayLabel = label;
+            var (face, _) = BrandUi.GoButton(homePlay, "PLAY");
             var play = Item(homePlay, face, "play", "Play", () => Go(Sport), 0);
             play.glow = k => face.anchoredPosition = new Vector2(Nudge * .6f * k, 0);
+            BuildHomeQuests(r);   // TODAY'S QUESTS, right of the squad (MenuHud.Daily.cs)
         }
 
         // ---- Sport (11-13): the sports as a word list left of your hero, the lit sport's venue on the card right of it (the full-width
@@ -356,8 +358,10 @@ namespace GolfArcade.Hub.Menu
 
         // ---- name plates over the heroes (screen space, so they stay crisp)
         readonly List<(RectTransform root, Text name, Text tag, Image dot)> plateViews = new List<(RectTransform, Text, Text, Image)>();
+        (RectTransform root, RawImage plate, Text num) myPlateBadge;   // 12-05: your level on your plate
         string localName = "You"; Color localColour = GolfArcade.Hub.HubRemotes.PartyColours[0]; string localTag = "";
         readonly Dictionary<string, string> friendTags = new Dictionary<string, string>();
+        const float PlateNameX = 24;
         void BuildPlates()
         {
             for (int i = 0; i < 4; i++)
@@ -368,10 +372,12 @@ namespace GolfArcade.Hub.Menu
                 BrandUi.Slant(pill, "Fill", BrandUi.Ink(.74f));
                 var ul = BrandUi.Slant(pill, "Gold", BrandColors.Gold); ul.rectTransform.offsetMin = new Vector2(-6.5f, 0); ul.rectTransform.offsetMax = new Vector2(-6.5f, -51);
                 var dotBox = BrandUi.Box(pill, "Dot", 8, 8, 40, 40); var dot = BrandUi.Layer(dotBox, "Fill", Color.white, 0, 20);
+                dotBox.gameObject.SetActive(false);   // 12-06: the plate is the name and the ticket only (no player-number circle)
                 var num = BrandUi.Label(dotBox, "Num", (i + 1).ToString(), BrandUi.ExtraBold, 24, BrandColors.NavyInk, TextAnchor.MiddleCenter);
-                var name = BrandUi.Label(BrandUi.Box(pill, "Name", 58, 0, 160, 56), "Text", "", BrandUi.SemiBold, 26, BrandColors.White, TextAnchor.MiddleLeft);
+                var name = BrandUi.Label(BrandUi.Box(pill, "Name", PlateNameX, 0, 160, 56), "Text", "", BrandUi.SemiBold, 26, BrandColors.White, TextAnchor.MiddleLeft);
                 var tag = BrandUi.Label(BrandUi.Box(pill, "Tag", 200, 0, 84, 56), "Text", "", BrandUi.ExtraBold, 18, BrandColors.Gold, TextAnchor.MiddleRight);
                 plateViews.Add((root, name, tag, dot)); root.gameObject.SetActive(false);
+                if (i == 0) myPlateBadge = BuildFlairMiniBadge(root, -112, -36, 128);   // 12-06 (Adnan: "make the ticket level bigger"): 64 -> 128, centred on the plate
             }
         }
         /// Your name, party colour and tag on your plate (the phone sends them; "HOST" for a party's leader).
@@ -379,6 +385,7 @@ namespace GolfArcade.Hub.Menu
         {
             localName = string.IsNullOrEmpty(name) ? "You" : name; localColour = GolfArcade.Hub.HubRemotes.PartyColours[Mathf.Abs(colour) % 4]; localTag = tag ?? "";
             SetChipName(localName);
+            Send("menuProgress", "");   // your level for the chip and your plate (ProgressionMenu.swift)
         }
         public void SetFriendTag(string id, string tag) { if (string.IsNullOrEmpty(tag)) friendTags.Remove(id); else friendTags[id] = tag; }
         void UpdatePlates()
@@ -400,7 +407,12 @@ namespace GolfArcade.Hub.Menu
                 if (HubWorld.PhoneOnly) at.y = Mathf.Min(at.y, h - PlateCeiling);   // the phone's camera sits closer: the tag stays under the tabs
                 if ((root.anchoredPosition - at).sqrMagnitude > .01f) root.anchoredPosition = at;
                 string wantName = name.text, wantTag = tag.text; Color wantDot = dot.color;
-                if (i == 0) { wantName = localName; wantTag = localTag; wantDot = localColour; }
+                if (i == 0)
+                {
+                    wantName = localName; wantTag = localTag; wantDot = localColour;
+                    int lv = MyLevel;
+                    if (myPlateBadge.root && myPlateBadge.num.text != (lv > 0 ? lv.ToString() : "")) PaintFlairMiniBadge(myPlateBadge.root, myPlateBadge.plate, myPlateBadge.num, lv, TierForLevel(lv));
+                }
                 else if (remotes && i - 1 < stage.Friends.Count && remotes.TryGetIdentity(stage.Friends[i - 1], out var n, out var c))
                 { wantName = n; wantDot = c; wantTag = friendTags.TryGetValue(stage.Friends[i - 1], out var t) ? t : ""; }
                 if (dot.color != wantDot) dot.color = wantDot;
@@ -409,9 +421,9 @@ namespace GolfArcade.Hub.Menu
                 {
                     name.text = wantName; tag.text = wantTag;
                     float nw = name.preferredWidth, tw = tag.preferredWidth;
-                    root.sizeDelta = new Vector2(58 + nw + (wantTag.Length > 0 ? tw + 14 : 0) + 24, 56);
+                    root.sizeDelta = new Vector2(PlateNameX + nw + (wantTag.Length > 0 ? tw + 14 : 0) + 24, 56);
                     ((RectTransform)name.transform.parent).sizeDelta = new Vector2(nw + 4, 56);
-                    var tr = (RectTransform)tag.transform.parent; tr.anchoredPosition = new Vector2(58 + nw + 12, 0); tr.sizeDelta = new Vector2(tw + 4, 56);
+                    var tr = (RectTransform)tag.transform.parent; tr.anchoredPosition = new Vector2(PlateNameX + nw + 12, 0); tr.sizeDelta = new Vector2(tw + 4, 56);
                 }
             }
             // a + on each empty spot (the leader's TV only; a guest cannot invite for the party); a spot further back gets a smaller +
@@ -435,6 +447,7 @@ namespace GolfArcade.Hub.Menu
         static string ShotOf(string screen) => screen == Home ? MenuShots.Low : screen == Locker ? MenuShots.Solo : screen == Loading ? MenuShots.Mid : MenuShots.Close;
         string ParentOf(string screen) => screen == Sport ? Home : screen == TennisModes || screen == GolfModes || screen == BowlingModes || screen == Daily || screen == Training ? Sport
             : screen == Tutorial ? Training
+            : screen == Boards ? boardsBack
             : screen == DailyBoard ? Daily
             : screen == Setup || screen == Players ? (setupMode == "bay-tennis-training" ? Training : setupSport == "golf" ? GolfModes : setupSport == "bowling" ? BowlingModes : TennisModes) : screen == Loading ? null : Home;
 
@@ -467,10 +480,12 @@ namespace GolfArcade.Hub.Menu
             // (the locker's kit is for editing: back in tennis whites off it; MENU POSES 12-04: off it the hero wears the locker sport's kit and holds its pose)
             if (screen == Locker) OpenLocker(); else if (world) world.ShowKit(MenuPoses.On ? lockerSport : "tennis");
             if (screen == Training) PreviewSport("tutorial");
-            if (screen == Sport) Send("menuDailyLoad", "");   // (today's done / not done, for the Daily Challenges entry)
+            if (screen == Sport || screen == Home) Send("menuDailyLoad", "");   // (today's done / not done, for the Daily Challenges entry)
             if (screen == Feedback) ResetFeedback();
             if (screen == Shop) OpenShop();   // (which free items are claimed, from the phone: MenuHud.Shop)
             if (screen == Daily || screen == DailyBoard) EnterDaily();
+            if (screen == Boards) EnterBoards();
+            if (screen == Progress) EnterProgress();
             if (stage) stage.GoTo(ShotOf(screen), snap);
             var r = screens[screen];
             entered = Time.unscaledTime; enterRoot = r; enterGroup = groups[screen];
@@ -489,6 +504,7 @@ namespace GolfArcade.Hub.Menu
             if (CoachHolds) return;   // a first-launch tip is waiting for its own button
             if (Screen == Loading) { Send("menuCancel", ""); return; }
             if (Screen == Shop && ShopDetailOpen) { CloseShopDetail(); return; }   // ITEM SHOP: an item's page closes back to the tiles
+            if (Screen == Home && questsOpen) { SetQuestsOpen(false); return; }   // the quest drawer closes first (MenuHud.Daily.cs)
             var parent = ParentOf(Screen);
             if (parent != null && Screen != Home) Go(parent);
         }
@@ -789,9 +805,10 @@ namespace GolfArcade.Hub.Menu
                 cursor.localScale = Vector3.one * (held ? .86f : 1f + .15f * pulse);
             }
             // hover: the face grows 4 %, a white + glow ring settles round it; pressed: scales to 0.94 (Brand Guide button press)
+            TickQuestDrawer(dt);   // the quest drawer at the right edge (MenuHud.Daily.cs)
             PlaceFocus(now);
             UpdatePlates();
-            UpdateHeroEmotes();
+            UpdateHeroEmotes(); UpdateProgress();
             // the leader's screen + cursor for the party's TVs (≤15 Hz)
             if (Leader && now >= nextState && (live || hovered != null))
             {
@@ -855,7 +872,7 @@ namespace GolfArcade.Hub.Menu
             // every (weight, size) the slash screens draw at; headlines best-fit, so theirs are the likely sizes
             BrandUi.Prewarm(new (Font, int, string)[]
             {
-                (BrandUi.ExtraBoldItalic, 96, upper + lower), (BrandUi.ExtraBoldItalic, 80, upper + lower), (BrandUi.ExtraBoldItalic, WordmarkSize, "MotionSports"), (BrandUi.ExtraBoldItalic, 138, "PLAY"),
+                (BrandUi.ExtraBoldItalic, 96, upper + lower), (BrandUi.ExtraBoldItalic, 80, upper + lower), (BrandUi.ExtraBoldItalic, WordmarkSize, "MotionClub"), (BrandUi.ExtraBoldItalic, 138, "PLAY"),
                 (BrandUi.ExtraBoldItalic, 58, upper), (BrandUi.ExtraBoldItalic, 44, upper), (BrandUi.ExtraBoldItalic, 116, "TennisGolfBowling"), (BrandUi.ExtraBoldItalic, 168, "READY!"),
                 (BrandUi.ExtraBoldItalic, 108, upper + lower), (BrandUi.ExtraBoldItalic, 56, upper + lower), (BrandUi.ExtraBoldItalic, 54, upper + lower), (BrandUi.ExtraBoldItalic, 44, upper + lower),
                 (BrandUi.ExtraBoldItalic, 42, upper), (BrandUi.ExtraBoldItalic, 36, upper + lower), (BrandUi.ExtraBoldItalic, 22, upper), (BrandUi.ExtraBoldItalic, 20, upper),

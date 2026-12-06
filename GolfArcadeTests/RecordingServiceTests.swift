@@ -37,7 +37,7 @@ import XCTest
     }
     private func tempVideo() -> URL {
         let dir = RecordingService.tempFolder; try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("MotionSports-test-\(UUID().uuidString).mp4"); FileManager.default.createFile(atPath: url.path, contents: Data([0, 0, 0, 24]))
+        let url = dir.appendingPathComponent("MotionClub-test-\(UUID().uuidString).mp4"); FileManager.default.createFile(atPath: url.path, contents: Data([0, 0, 0, 24]))
         return url
     }
     private func settle(_ what: String = "state", _ done: @MainActor () -> Bool) async {
@@ -178,7 +178,7 @@ import XCTest
     }
     func testAFinishedEventWithoutItsFileIsNotReportedAsSaved() async {
         let (svc, rt, photos) = recorder()
-        await svc.start(); rt.finish("/nonexistent/MotionSports-gone.mp4")
+        await svc.start(); rt.finish("/nonexistent/MotionClub-gone.mp4")
         await settle("failed") { svc.state == .failed }
         XCTAssertTrue(photos.saved.isEmpty); XCTAssertTrue(svc.message.contains("missing"), svc.message); XCTAssertEqual(svc.history.first?.place, .notSaved)
     }

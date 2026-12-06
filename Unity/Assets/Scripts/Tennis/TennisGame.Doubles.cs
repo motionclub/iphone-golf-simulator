@@ -190,7 +190,11 @@ namespace GolfArcade.Tennis
             return taker == farTeam[0] ? 0 : 1;
         }
         /// The back player has gone across for a ball deep on the net player's half: they swap halves (the net player moves over).
-        void SwitchHalves(TennisActor a, TennisActor b) { int h = HalfOf(a); half[a] = HalfOf(b); half[b] = h; Switches++; }
+        void SwitchHalves(TennisActor a, TennisActor b)
+        {
+            int h = HalfOf(a); half[a] = HalfOf(b); half[b] = h; Switches++;
+            lastSwitchA = a; lastSwitchB = b; lastSwitchShot = RallyShots;   // (12-04: a shot that is replaced takes its switch back, VersusHitStands)
+        }
         /// Times a team switched halves (tests).
         public int Switches { get; private set; }
 
@@ -238,6 +242,14 @@ namespace GolfArcade.Tennis
                 // one up, one back, each on its own half, shifting across with the ball
                 bool front = a == (near ? nearFront : farFront);
                 goal = front ? TennisDoubles.NetPosition(HalfOf(a), ballX) : TennisDoubles.BackPosition(HalfOf(a), ballX);
+                // 12-04: it goes for a ball coming by within its reach on its own half too, clear of where the live one is heading
+                if (near && DoublesOpenBall && Drives(a))
+                {
+                    var p = Player.transform.position;
+                    Vector2 liveGoal = Drives(Player) ? MoveGoal : new Vector2(p.x, p.z);
+                    if (TennisDoubles.CoverSpot(BallPosition, BallVelocity, BallSpin, new Vector2(at.x, at.z), HalfOf(a), liveGoal,
+                        TennisRules.RunSpeed * .85f, out Vector2 cover)) { goal = cover; CoverSteps++; }
+                }
             }
             else goal = new Vector2(at.x * s, at.z * s);
             Vector3 target = new Vector3(goal.x * s, at.y, goal.y * s);
@@ -272,6 +284,135 @@ namespace GolfArcade.Tennis
             if (NearIdle) NearIdle.React(toNear, moment);
             if (FarIdle) FarIdle.React(!toNear, moment);
         }
+
+        // ---------------------------------------------------------------- 12-04: either partner may hit
+
+        /// 12-04 (Adnan: "both characters should go after the ball if possible and be able to swing at it, if its directed towards one
+        /// character and the other goes for it the one in the back can't swing"). The pick (DoublesPick) was a permission: each ball
+        /// went to one partner and only that one could swing at it, even after it had got past them. The pick now only says who is
+        /// best placed (the swing cue is timed for them), and:
+        ///   - the partner who is not live goes for a ball coming by within its reach on its own half (StepPartner,
+        ///     TennisDoubles.CoverSpot), keeping clear of where the live one is heading;
+        ///   - a swing is for whichever partner's racket can reach the ball as it is swung (DoublesSwingTaker: the single player's
+        ///     own reach and timing rule for each of the two, TennisDoubles.SwingReaches; the first to the ball has it, a tie is your
+        ///     own hero's); the other one swings and misses, and nothing more comes of that;
+        ///   - a ball that gets past the one it was going to is at once the other's to play (DoublesHandOver);
+        ///   - with a phone per player (TennisGame.Teams) each person swings for their own hero whenever it can reach the ball
+        ///     (DoublesClaim); if both strike it, the first shot stands on every phone (VersusHitStands).
+        /// One ball, one hit: there is still one live player and one stroke that can strike at any moment.
+        /// (kill switch: TENNIS_DOUBLES_BOTH=0 is one taker a shot, as before 12-04)
+        public static bool DoublesBothHit = System.Environment.GetEnvironmentVariable("TENNIS_DOUBLES_BOTH") != "0";
+        /// Times the live role moved to the other partner: for a swing only they could reach, when a ball got past, and (a phone per
+        /// player) for a person's own swing; partners' swings that were only a miss; steps a partner spent going for a ball (tests).
+        public int SwingTakeovers { get; private set; }
+        public int HandOvers { get; private set; }
+        public int Claims { get; private set; }
+        public int PartnerMissSwings { get; private set; }
+        public int CoverSteps { get; private set; }
+        /// The ball in play is a rally ball coming to our team that either partner may take. (A serve is the receiver's alone until
+        /// it has been returned; with more than two phones every phone in the match must know the rule, TeamsBothHit.)
+        bool DoublesOpenBall => DoublesBothHit && Doubles && Flow == Phase.Rally && incoming && !serveInFlight && RallyShots > 1
+            && faultDelay <= 0 && nearTeam[0] && nearTeam[1] && (!TeamsLink || TeamsBothHit);
+
+        /// The live role goes to the other partner while the ball is coming. It was watching the ball: no fresh reaction pause.
+        /// `cross`: the back player going over for a ball on the net player's half takes that half (as the pick has them do; one
+        /// phone's game only: online the halves change only with a shot's pick, the same on every phone).
+        void DoublesMakeLive(TennisActor to, bool cross, bool tell)
+        {
+            var from = Player; if (!to || to == from) return;
+            // (a stroke the old one had begun is only a miss now)
+            if (from.Swinging && from.Provisional && Drives(from)) from.Confirm(from.Power);
+            if (cross && !Versus && from == nearFront && BallPosition.x * HalfOf(to) < -TennisDoubles.MiddleBand) SwitchHalves(from, to);
+            Player = to;
+            moveVelocity = Vector2.zero; LateralSpeed = 0; trackedAssistVelocity = 0;
+            reactionLeft = 0; GoodJump = false; dashing = false; replanIn = 0; plan = default;
+            stretchLeft = 0; StretchedSwing = false; TrackingOverhead = false; overheadAttempted = false; queuedOverheadPower = -1;
+            swingProven = false; beatenBall = false; catchUpLate = 0; lagApplied = -1;
+            partnerSpeed[from] = 0;
+            // the other phones: who is up for this ball now (builds before 12-04 do not know the message and go on as they did)
+            if (tell && Versus && (Drives(from) || Drives(to))) VersusSend(new VersusMessage { k = "live" }, true, to);
+        }
+
+        /// The ball has got past the one it was going to, un-hit, and the other partner is still ahead of it: it is theirs now.
+        void DoublesHandOver()
+        {
+            if (!DoublesOpenBall || pending.Active || BallVelocity.z > -.5f || bounces > 1) return;
+            var other = NearIdle; if (!other) return;
+            if (!TennisDoubles.PassedTo(BallPosition.z, Player.transform.position.z, other.transform.position.z)) return;
+            doublesClaimFrom = null;
+            DoublesMakeLive(other, true, true);
+            HandOvers++;
+        }
+
+        /// A rally swing is starting, on a phone that swings for both partners: it is for whichever one's racket can reach the ball
+        /// (TennisDoubles.PartnerTakes). The other goes for it too when the ball is coming by: a swing and a miss.
+        void DoublesSwingTaker(float power)
+        {
+            if (!DoublesOpenBall || pending.Active || TrackingOverhead || BallVelocity.z > -.5f) return;
+            var other = NearIdle; if (!other || !Drives(other) || !Drives(Player)) return;
+            if (!other.Swinging)
+            {
+                Vector3 me = Player.transform.position, them = other.transform.position;
+                bool mine = TennisDoubles.SwingReaches(BallPosition, BallVelocity, BallSpin, bounceRestitution, bounces, me, MoveGoal, moveVelocity.magnitude, out float myWhen);
+                bool theirs = TennisDoubles.SwingReaches(BallPosition, BallVelocity, BallSpin, bounceRestitution, bounces, them, new Vector2(them.x, them.z), 0, out float theirWhen);
+                if (TennisDoubles.PartnerTakes(mine, myWhen, theirs, theirWhen, other == OwnHero)) { DoublesMakeLive(other, false, true); SwingTakeovers++; }
+            }
+            DoublesMissSwing(NearIdle, power);
+        }
+
+        /// The partner who is not taking this ball swings at it as well when it is coming by: the swing only, it strikes nothing.
+        void DoublesMissSwing(TennisActor a, float power)
+        {
+            if (!a || a.Swinging || !Drives(a)) return;
+            Vector3 at = a.transform.position;
+            if (BallPosition.z < at.z - TennisDoubles.PastPlayer) return;
+            // (a ball already level with them is there now)
+            Vector3 there = BallPosition;
+            float until = BallPosition.z <= at.z + .65f ? 0 : TennisDoubles.TimeToDepth(BallPosition, BallVelocity, BallSpin, at.z + .65f, out there, out _);
+            if (until < 0 || until > PartnerMissWithin || Mathf.Abs(there.x - at.x) > PartnerMissReach || there.y > 3.2f) return;
+            string kind = TennisRules.StrokeFor(there.y, there.z, at.z, Mathf.Abs(there.x - at.x), false);
+            if (kind == "LowPickup" || kind == "Running") kind = "Drive";
+            a.Swing(Mathf.Max(.3f, power), (there.x < at.x) != a.LeftHanded, StrokeKind(kind), false);
+            PartnerMissSwings++;
+        }
+        /// The partner goes for a ball that will pass within this long (game seconds), this near (metres across).
+        const float PartnerMissWithin = .6f, PartnerMissReach = 3.2f;
+
+        /// A phone per player: our teammate's hero is the one the ball is going to, but our own hero's racket can reach it now. This
+        /// swing is ours; if it misses, the ball goes on being our teammate's (and theirs to call).
+        TennisActor doublesClaimFrom;
+        bool DoublesClaim()
+        {
+            if (!DoublesOpenBall || !TeamsLink || holdingForRemote || BallVelocity.z > -.5f) return false;
+            var own = OwnHero; if (!own || own == Player || !Drives(own) || own.Swinging) return false;
+            Vector3 at = own.transform.position;
+            if (!TennisDoubles.SwingReaches(BallPosition, BallVelocity, BallSpin, bounceRestitution, bounces, at, new Vector2(at.x, at.z), 0, out _)) return false;
+            var from = Player;
+            DoublesMakeLive(own, false, false);
+            doublesClaimFrom = from; Claims++;
+            return true;
+        }
+        /// Our own swing at our teammate's ball is over (DoublesClaim): struck, it is our shot; missed, the ball is our teammate's again.
+        void DoublesClaimStep()
+        {
+            if (!doublesClaimFrom) return;
+            if (Player != OwnHero || !incoming || Flow != Phase.Rally) { doublesClaimFrom = null; return; }
+            if (pending.Active) return;
+            if (Player.Swinging && BallPosition.z >= Player.transform.position.z - TennisDoubles.PastPlayer) return;
+            var back = doublesClaimFrom; doublesClaimFrom = null;
+            if (back && back != Player && !Drives(back)) DoublesMakeLive(back, false, false);
+        }
+
+        /// 12-04 (Adnan: "tennis doubles needs a new camera angle, it is a close 3rd person on the character in the back"): doubles
+        /// has its own court view behind the whole team (TennisDoublesCamera), on a TV of its own and on each half of a shared one.
+        /// 12-05: three versions of it for Adnan to pick from, TennisDoublesCamera.Version (TENNIS_DOUBLES_CAM=1|2|3; 0 goes back to
+        /// singles' chase camera on the back player, as shipped before 12-04).
+        public static bool DoublesCourtCamera => TennisDoublesCamera.Version > 0;
+        /// The near team is framed by the doubles court view this frame.
+        public bool DoublesCourtView => DoublesCourtCamera && Doubles && nearTeam[0] && nearTeam[1];
+        /// How quickly the court view follows (per second; the chase camera's is 9): it drifts and widens, it never darts.
+        const float DoublesCameraRate = 3.2f;
+        float doublesFov, doublesRightFov;
 
         /// The camera's man: in doubles whichever of your team is further back, so the view stays behind the team when the net
         /// player takes a volley (Wii Sports' court view).

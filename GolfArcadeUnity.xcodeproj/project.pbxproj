@@ -391,6 +391,8 @@
 		FE5BF0E8650F7DAFFE1099EB /* skin-event-tennis-volcano.png in Resources */ = {isa = PBXBuildFile; fileRef = 6359AC7F70408CC174BA0992 /* skin-event-tennis-volcano.png */; };
 		FEFD0FFD2666234B952D90DB /* MatchHero_Acc_Male_golf_bag_Bag_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 1B70A45B708CD33913EB6A52 /* MatchHero_Acc_Male_golf_bag_Bag_N.ktx */; };
 		FF392E63588C9D84C16EB01B /* MatchHero_Acc_Male_tennis_cap_Cap_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 215EB53EA27423559D57D930 /* MatchHero_Acc_Male_tennis_cap_Cap_M.ktx */; };
+		72F1C752C8FC52B88C4F9437 /* NearbyPlayScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFD4D207DFCD57E19E19C57F /* NearbyPlayScreen.swift */; };
+		F44BD40C1B6AC59B861D30B6 /* PlayFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 562CD9D42C75F448F99F8958 /* PlayFlow.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -829,6 +831,8 @@
 		FE3E2824DBB0D971F395E2B1 /* OFL-Inter.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-Inter.txt"; sourceTree = "<group>"; };
 		FF57251F1A686B7F7B7F2F9D /* MatchHero_Acc_Female_golf_cap_Cap_M.ktx */ = {isa = PBXFileReference; path = MatchHero_Acc_Female_golf_cap_Cap_M.ktx; sourceTree = "<group>"; };
 		FFD0F1482F0E8423BA602B19 /* TennisCampaign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TennisCampaign.swift; sourceTree = "<group>"; };
+		AFD4D207DFCD57E19E19C57F /* NearbyPlayScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyPlayScreen.swift; sourceTree = "<group>"; };
+		562CD9D42C75F448F99F8958 /* PlayFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayFlow.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -900,6 +904,8 @@
 				8968FB31B46969109EC3FADC /* SportsDisplays.swift */,
 				90524C9B838CA9D17C0884ED /* SportsGlow.swift */,
 				83C50E1D85DCC9260E91F4FE /* SportsHome.swift */,
+				AFD4D207DFCD57E19E19C57F /* NearbyPlayScreen.swift */,
+				562CD9D42C75F448F99F8958 /* PlayFlow.swift */,
 				A0C03272F4EF46A3244558E6 /* SportsMotion.swift */,
 				DBC7144ACC2B50895EE56BA5 /* SportsPreview.swift */,
 				2E5B530CB2E70FB33FD26011 /* SportsRuntime.h */,
@@ -1870,6 +1876,8 @@
 				744DBEE1AC0D8CD69C694CAA /* SportsDisplays.swift in Sources */,
 				ACB9C863437C8354B38513F5 /* SportsGlow.swift in Sources */,
 				A1C4DDBD0FEC0A810F87684D /* SportsHome.swift in Sources */,
+				72F1C752C8FC52B88C4F9437 /* NearbyPlayScreen.swift in Sources */,
+				F44BD40C1B6AC59B861D30B6 /* PlayFlow.swift in Sources */,
 				80632788338F7A38301BEAC3 /* SportsMotion.swift in Sources */,
 				D3B15BA8DAB1FB0347497628 /* SportsPreview.swift in Sources */,
 				353BBD926EF5A3E9105C4D7E /* SportsRuntime.mm in Sources */,
@@ -2024,9 +2032,9 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GolfArcade/Unity/SportsInfo.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "The rear camera finds your TV when a tennis match starts and times its picture delay. Images are processed on your phone, not recorded or uploaded.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MotionSports uses the microphone for party voice chat, only after you turn it on. Only the people in your party can hear you, and your voice can be heard in a TV recording you or a friend makes.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MotionClub uses the microphone for party voice chat, only after you turn it on. Only the people in your party can hear you, and your voice can be heard in a TV recording you or a friend makes.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "Phone motion controls your sports swings.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "MotionSports saves your gameplay recordings to Photos. It never reads your photo library.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "MotionClub saves your gameplay recordings to Photos. It never reads your photo library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -2044,7 +2052,7 @@
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_OBJC_BRIDGING_HEADER = "GolfArcade/Unity/GolfArcade-Bridging-Header.h";
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -2078,9 +2086,9 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GolfArcade/Unity/SportsInfo.plist;
 				INFOPLIST_KEY_NSCameraUsageDescription = "The rear camera finds your TV when a tennis match starts and times its picture delay. Images are processed on your phone, not recorded or uploaded.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MotionSports uses the microphone for party voice chat, only after you turn it on. Only the people in your party can hear you, and your voice can be heard in a TV recording you or a friend makes.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "MotionClub uses the microphone for party voice chat, only after you turn it on. Only the people in your party can hear you, and your voice can be heard in a TV recording you or a friend makes.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "Phone motion controls your sports swings.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "MotionSports saves your gameplay recordings to Photos. It never reads your photo library.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "MotionClub saves your gameplay recordings to Photos. It never reads your photo library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -2098,7 +2106,7 @@
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_OBJC_BRIDGING_HEADER = "GolfArcade/Unity/GolfArcade-Bridging-Header.h";
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};

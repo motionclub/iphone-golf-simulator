@@ -250,6 +250,10 @@ final class TennisTournamentPlay: ObservableObject {
     @Published private(set) var current: TennisTournament?
     /// The party match running now (friends/online): its tournament match and who sat in seat 0 / 1.
     private(set) var partyMatch: (id: Int, a: String, b: String)?
+    /// 12-04: `partyMatch` is a local two-phones-one-TV match: `a` is this phone's player and `b` the friend, whichever seat each has.
+    private(set) var pairLocal = false
+    /// 12-04: a tournament match just ended (win or loss): the bracket shows once the menu is back (TennisBracketOverlay.matchEnded).
+    var bracketDue = false
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -265,30 +269,38 @@ final class TennisTournamentPlay: ObservableObject {
     }
 
     /// Starts (and saves) a tournament: CPU-vs-CPU matches are already settled.
-    func begin(_ t: TennisTournament) { current = t; partyMatch = nil; save() }
-    func abandon() { current = nil; partyMatch = nil; save() }
+    func begin(_ t: TennisTournament) { current = t; partyMatch = nil; pairLocal = false; bracketDue = false; save() }
+    func abandon() { current = nil; partyMatch = nil; pairLocal = false; bracketDue = false; save() }
+    /// Another game was picked from the menu: a two-phone tournament match that never started is not waiting any more (an ordinary
+    /// nearby match played next must not count for the draw).
+    func disarmPair() { if pairLocal { partyMatch = nil; pairLocal = false } }
     func nextLaunch() -> TennisTournament.Launch? { current?.nextLaunch }
 
     /// Friends/online: seat the two for the next match (everyone else watches) and start the party's ready check.
     func launchPartyMatch() throws {
         guard let m = current?.nextMatch, let a = m.a, let b = m.b else { return }
         try MultiplayerService.shared.seatTournamentMatch(a, b)
-        partyMatch = (m.id, a, b)
+        partyMatch = (m.id, a, b); pairLocal = false
     }
     /// Local, two people on one TV (`.localPair`): the two-phones-one-TV nearby tennis lobby (TennisMenu "partyLocalTennis") at the
     /// tournament's length. This phone hosts in seat 0 (`a`), the friend's phone joins in seat 1 (`b`); the result comes back like a
     /// party match's (`partyResult`). The nearby lobby takes 1, 3 or 6 games: best of 3 games is played as first to 3.
-    func launchLocalPair() throws {
+    /// 12-04 fix: the lobby itself is the menu's own nearby tennis bench (HubSession.useNearbyBench: its panel, Cancel, the friend's
+    /// Join banner), opened by the caller. This only remembers which match it is for and who is who: this phone's player is "me",
+    /// on whichever side of the bracket; the result is read by this phone's seat (`partyResult`), so it is right whoever hosts.
+    func launchLocalPair() {
         guard let t = current, let m = t.nextMatch, case let .localPair(a, b)? = t.nextLaunch else { return }
+        let mine = b == "me" ? b : a, friend = mine == a ? b : a
+        partyMatch = (m.id, mine, friend); pairLocal = true
         let service = MultiplayerService.shared
-        try service.hostLocal(name: t.entrant(a)?.name ?? "Friends", quick: .tennis)
-        try? service.configure(.tennis, sets: t.length.sets, games: t.length.games == 2 ? 3 : t.length.games)
-        partyMatch = (m.id, a, b)
+        if service.nearbyPhones, service.isOwner, service.lobby?.phase == .lobby, service.lobby?.sport == .tennis {
+            try? service.configure(.tennis, venue: service.lobby?.venue, sets: t.length.sets, games: t.length.games == 2 ? 3 : t.length.games)
+        }
     }
     /// A local match's result (TennisMenu's MatchResult, for the person-vs-CPU match that was launched).
     func record(_ result: MatchResult) {
         guard current != nil else { return }
-        current?.reportLocal(won: result.won, score: result.score); save()
+        current?.reportLocal(won: result.won, score: result.score); bracketDue = true; save()
     }
     /// A local two-person match: who won.
     func recordLocalPair(winnerID: String, score: String) {
@@ -300,9 +312,24 @@ final class TennisTournamentPlay: ObservableObject {
         guard let pm = partyMatch, let data = payload.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], (json["sport"] as? String ?? "tennis") == "tennis",
               let winner = json["winner"] as? Int, winner == 0 || winner == 1 else { return }
-        current?.report(matchID: pm.id, winnerID: winner == 0 ? pm.a : pm.b, score: json["score"] as? String ?? "")
-        partyMatch = nil; save()
+        var winnerID = winner == 0 ? pm.a : pm.b
+        if pairLocal {
+            // two phones, one TV: only the nearby singles match this was set up for, and by this phone's own seat (it may host or join)
+            let service = MultiplayerService.shared, seat = service.localSeat
+            guard service.nearbyPhones, let lobby = service.lobby, lobby.doubles != true, seat == 0 || seat == 1 else { return }
+            winnerID = Self.pairWinner(winnerSeat: winner, localSeat: seat, mine: pm.a, friend: pm.b)
+            // the friend's own name in the draw from now on (it was "Player 2")
+            if let friend = lobby.participants.first(where: { $0.id != service.localID && !$0.isGuest && $0.seat >= 0 }),
+               let i = current?.entrants.firstIndex(where: { $0.id == pm.b }) {
+                let name = String(lobby.displayName(of: friend).prefix(20))
+                if !name.isEmpty, current?.entrants.contains(where: { $0.name == name }) == false { current?.entrants[i].name = name }
+            }
+        }
+        current?.report(matchID: pm.id, winnerID: winnerID, score: json["score"] as? String ?? "")
+        partyMatch = nil; pairLocal = false; bracketDue = true; save()
     }
+    /// Two phones, one TV: the winning seat as an entrant: this phone's player when it is this phone's seat, the friend otherwise.
+    nonisolated static func pairWinner(winnerSeat: Int, localSeat: Int, mine: String, friend: String) -> String { winnerSeat == localSeat ? mine : friend }
 }
 
 /// The bracket, drawn: a column per round, a box per match (winner bold, the score, BYE / CPU marks), the champion at the end.

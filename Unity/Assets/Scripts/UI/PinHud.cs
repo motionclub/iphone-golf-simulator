@@ -42,7 +42,10 @@ namespace GolfArcade.UI
         }
 
         /// `view` null hides it. `pin` is the top of the flag in the world.
-        public void Set(Camera view, Vector3 pin, string text)
+        /// `captionOverride`: the small word before the value (the landing's club) instead of reading "PIN" off the text.
+        /// `edge` false: hidden when out of the picture (or in fog) instead of waiting at the edge with an arrow.
+        /// `lift`: the pill stands this much higher on a longer stem (the landing's, when it would sit on the pin's).
+        public void Set(Camera view, Vector3 pin, string text, string captionOverride = null, bool edge = true, float lift = 0)
         {
             bool on = view && text != null;
             gameObject.SetActive(on);
@@ -52,6 +55,8 @@ namespace GolfArcade.UI
             // "PIN  416 YD" reads as the caption PIN over a big 416 yd
             string value = obscured ? "Hole bearing" : text.Trim(), cap = "";
             if (!obscured && value.StartsWith("PIN")) { cap = "PIN"; value = value.Substring(3).Trim().Replace(" YD", " yd").Replace(" FT", " ft"); }
+            if (captionOverride != null) cap = captionOverride;
+            if (!edge && obscured) { gameObject.SetActive(false); return; }
             caption.text = cap; label.text = value;
             float capW = cap.Length > 0 ? caption.preferredWidth + 18 : 0;
             caption.rectTransform.anchoredPosition = new Vector2(26, 0); label.rectTransform.anchoredPosition = new Vector2(26 + capW, 0);
@@ -72,6 +77,7 @@ namespace GolfArcade.UI
             float mx = Mathf.Min(0.45f, (pill.sizeDelta.x / 2 + 70) / Mathf.Max(1, canvas.x));
             const float bottom = 0.14f, top = 0.8f;
             bool inView = !obscured && !behind && vp.x > mx && vp.x < 1 - mx && vp.y > bottom && vp.y < top;
+            if (!edge && !inView) { gameObject.SetActive(false); return; }
             Vector2 at;
             if (inView) at = new Vector2(vp.x, vp.y);
             else
@@ -84,7 +90,8 @@ namespace GolfArcade.UI
             root.anchorMin = root.anchorMax = at;
             root.anchoredPosition = Vector2.zero;
             // over the pin, the pill stands on it; at the edge, the arrow points out past it
-            pill.anchoredPosition = inView ? new Vector2(0, 44) : Vector2.zero;
+            pill.anchoredPosition = inView ? new Vector2(0, 44 + lift) : Vector2.zero;
+            stem.anchoredPosition = new Vector2(0, 19 + lift); stem.sizeDelta = new Vector2(3, 20 + lift);
             stem.gameObject.SetActive(inView); foot.gameObject.SetActive(inView);
             arrow.gameObject.SetActive(!inView);
             if (!inView)

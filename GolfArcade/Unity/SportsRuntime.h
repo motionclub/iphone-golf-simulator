@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <CoreVideo/CoreVideo.h>
 NS_ASSUME_NONNULL_BEGIN
 /// One motion sample, passed to Unity as plain memory. It used to travel as JSON text at
 /// 100Hz, which made Unity allocate a string and an object for every sample -- steady
@@ -67,5 +68,9 @@ enum { SportsSampleVersion = 3, SportsSampleValid = 1, SportsSampleDegraded = 2,
 /// Receives each capture event as JSON on the main queue. Pass nil to stop receiving.
 /// May be set before Unity has loaded; it is registered as soon as the symbols resolve.
 - (void)setCaptureHandler:(nullable void (^)(NSString *eventJSON))handler;
+/// Sends only Unity's resolved game surface, before the native controller UI is drawn.
+- (BOOL)screenCastAvailable;
+- (BOOL)startScreenCast:(void (^)(CVPixelBufferRef pixel, double timestamp))handler;
+- (void)stopScreenCast;
 @end
 NS_ASSUME_NONNULL_END

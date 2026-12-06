@@ -362,6 +362,83 @@ namespace GolfArcade.Tests {
             var outPath=Environment.GetEnvironmentVariable("CAST_DATA_OUT");
             if(!string.IsNullOrEmpty(outPath)) System.IO.File.WriteAllText(outPath,lines.ToString());
         }
+        /// 12-04 (perf audit, section 6): what the host sends each guest in a full table, as it was (the whole state 30 times a second)
+        /// and as it is (NetworkTuning.GolfSnapshotHz a second without the golfers' shots, and at once when the round moves on,
+        /// SportsMultiplayer.GolfMark / GolfJson), counted from simulated holes of eight bots, by turns and all at once; and that a
+        /// guest reading the new updates always holds every golfer's latest shot. Written to NET_DATA_OUT when set.
+        [Test] public void GolfUpdatesForEightGolfersAreMeasured(){
+            var lines=new System.Text.StringBuilder();
+            int Packet(string state)=>System.Text.Encoding.UTF8.GetByteCount(UnityEngine.JsonUtility.ToJson(new NetworkPacket{lobbyID="0123456789abcdef0123456789abcdef0123",matchID="0123456789abcdef0123456789abcdef0123",sender="G:1234567890123456789",kind="snapshot",payload=state,sentAt=1e9}));
+            foreach(bool together in new[]{false,true}){
+                var seats=Enumerable.Range(0,8).ToArray();
+                var m=new NetworkGolfRound(seats,7,together:together);m.SetBots(seats,7);
+                var kept=new System.Collections.Generic.Dictionary<int,NetworkGolfShot>();
+                m.Shot=x=>{ if(!kept.TryGetValue(x.seat,out var had)||x.id>had.id)kept[x.seat]=x; };
+                double seconds=0,oldBytes=0,newBytes=0,nextSend=0;int oldMax=0,slimMax=0,movedMax=0,sends=0,movedSends=0,steps=0;long slimSum=0,slimCount=0,movedSum=0,mark=0;
+                NetworkGolfState guest=null;
+                for(int i=0;i<30*90&&!m.State.complete&&m.State.hole<2;i++){
+                    m.Step(1/30.0);seconds+=1/30.0;steps++;
+                    int old=Packet(SportsMultiplayer.GolfJson(m.State,false,false));oldBytes+=old;oldMax=Math.Max(oldMax,old);
+                    long now=SportsMultiplayer.GolfMark(m.State);bool moved=now!=mark;
+                    if(m.State.time<nextSend&&!moved)continue;
+                    bool slim=!moved||!m.State.together;
+                    string json=SportsMultiplayer.GolfJson(m.State,false,slim);int size=Packet(json);
+                    newBytes+=size;sends++;nextSend=m.State.time+1/NetworkTuning.GolfSnapshotHz;mark=now;
+                    if(slim){slimMax=Math.Max(slimMax,size);slimSum+=size;slimCount++;}else{movedMax=Math.Max(movedMax,size);movedSum+=size;movedSends++;}
+                    // the guest reads it as the game does (SportsMultiplayer.Receive)
+                    var read=UnityEngine.JsonUtility.FromJson<NetworkGolfState>(json);
+                    if(read.shots==null||read.shots.Length!=read.golfers.Length)SportsMultiplayer.FillShots(read,guest,kept);
+                    guest=read;
+                    Assert.AreEqual(m.State.golfers.Length,guest.shots.Length);
+                    for(int g=0;g<guest.golfers.Length;g++){
+                        Assert.AreEqual(guest.golfers[g].seat,guest.shots[g].seat);
+                        if(together&&guest.golfers[g].shot>=0)Assert.AreEqual(guest.golfers[g].shot,guest.shots[g].id,"each golfer's latest shot is in hand");
+                    }
+                }
+                Assert.AreSame(m.State.shots,m.State.shots);Assert.AreEqual(8,m.State.shots.Length,"the host's own state keeps its shots");
+                Assert.True(m.State.shots.All(x=>x!=null));
+                lines.AppendLine($"golf 8 golfers {(together?"all at once":"by turns")}: was {oldBytes/steps:0} bytes a packet (max {oldMax}) x 30 a second = {oldBytes/seconds/1000:0.0} KB/s to each guest; "
+                    +$"now {sends/seconds:0.0} a second = {newBytes/seconds/1000:0.0} KB/s: timed updates {(slimCount>0?slimSum/slimCount:0)} bytes (max {slimMax})"
+                    +(movedSends>0?$", {movedSends/seconds:0.0} a second with the shots {movedSum/movedSends} bytes (max {movedMax})":"")
+                    +$" ({seconds:0} simulated seconds, {kept.Count} golfers struck)");
+                Assert.Greater(kept.Count,0);
+                Assert.Less(newBytes,oldBytes/3,"well under a third of the data it was");
+            }
+            UnityEngine.Debug.Log("[NetData]\n"+lines);
+            var outPath=Environment.GetEnvironmentVariable("NET_DATA_OUT");
+            if(!string.IsNullOrEmpty(outPath)) System.IO.File.WriteAllText(outPath,lines.ToString());
+        }
+        /// 12-04: a bot's 22 trial shots are tried a few a Step ahead of its swing and never change the round: the same seed played with
+        /// the trials ahead, and with all of them in the swing's own frame (as it was), makes the same shots at the same moments.
+        [Test] public void BotTrialsAheadOfTheSwingLeaveTheRoundUnchanged(){
+            try{
+                foreach(bool together in new[]{false,true}){
+                    string Round(bool ahead,out int late,out int swings){
+                        NetworkGolfRound.PrepareSwings=ahead;
+                        var seats=Enumerable.Range(0,4).ToArray();var m=new NetworkGolfRound(seats,11,together:together);m.SetBots(seats,11);
+                        var log=new System.Text.StringBuilder();int lateTrials=0,count=0;
+                        m.Shot=x=>{count++;lateTrials+=m.LastSwingTrials;log.Append($"{x.id}:{x.seat}:{x.club}:{x.start:R}:{x.heading:R}:{x.impact.power:R}:{x.impact.startLine:R}:{x.impact.curve:R}:{x.restX:R}:{x.restD:R}|");};
+                        for(int i=0;i<60*240&&!m.State.complete&&m.State.hole<2;i++)m.Step(1/60.0);
+                        late=lateTrials;swings=count;return log.ToString();
+                    }
+                    string before=Round(false,out int allLate,out int swingsBefore),after=Round(true,out int late,out int swingsAfter);
+                    Assert.Greater(swingsBefore,8);Assert.AreEqual(swingsBefore,swingsAfter);
+                    Assert.AreEqual(before,after,together?"all at once":"by turns");
+                    Assert.AreEqual(22*swingsBefore,allLate,"as it was: every trial in the swing's frame");
+                    if(!together)Assert.AreEqual(0,late,"by turns a bot has all its trials behind it when it swings");
+                    else Assert.Less(late,allLate/2,"all at once most are (another golfer's strike moves the hole's clock, and a search begins again)");
+                }
+            } finally { NetworkGolfRound.PrepareSwings=true; }
+        }
+        /// 12-04: the line as it turns is sent without the wait for certain, so one may come late: an older one never overwrites a newer.
+        [Test] public void AnOlderLineNeverOverwritesANewerOne(){
+            var m=new NetworkGolfRound(new[]{0,1},20);int seat=m.State.turn;
+            Assert.True(m.Input(seat,new NetworkInput{action="golfAimHeading",value=40,value2=10,eventID=5,time=m.State.time},m.State.time));
+            Assert.False(m.Input(seat,new NetworkInput{action="golfAimHeading",value=10,value2=10,eventID=4,time=m.State.time},m.State.time));
+            Assert.AreEqual(40,m.State.golfers.First(g=>g.seat==seat).heading,1e-6);
+            Assert.True(m.Input(seat,new NetworkInput{action="golfAimHeading",value=41,value2=0,eventID=6,time=m.State.time},m.State.time),"where it comes to rest");
+            Assert.AreEqual(0,m.State.aimRate);
+        }
         /// With a phone as the screen, a pass-the-phone guest plays on a player's phone (never the screen's): that phone controls its
         /// seat, and the phone's seats are its own and its guests' (away and drop take them together). Without a screen, guests stay the host's.
         [Test] public void WithAScreenAGuestPlaysOnAPlayersPhone(){

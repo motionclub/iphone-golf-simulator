@@ -10,8 +10,8 @@ import UIKit
 //
 // PLAY on the menu (Unity's MenuHud, on the TV or on the phone's own screen) still goes to its Sport screen; the phone sees that screen
 // come up (menuScreen "sport") and opens this flow over it instead: step 1 how you play, step 2 the sport, step 3 the modes. The flow is
-// drawn here, in SwiftUI: over the whole phone with no TV (upright or sideways), and with a TV in a window over the TV's picture while
-// the phone shows an arrow pad + Select + Back (PlayFlowRemote). A picked mode hands over to what already plays it: the TV's own match
+// drawn here in SwiftUI. With a TV, the choices appear on both screens and the phone handles touch. A picked mode hands
+// over to the existing match
 // setup (MenuSetup: exhibition, local play), a station (quick play, a party game, phone casting, tennis nearby), or a new party mode.
 // The first PLAY of all (the onboarding's Tutorial) is left to the menu as before: the flow only opens once onboarding is done.
 
@@ -20,20 +20,19 @@ enum PlayDevice: String, CaseIterable, Identifiable {
     case phoneOnly, phoneToPhone, phoneToScreen
     var id: String { rawValue }
     var title: String {
-        switch self { case .phoneOnly: "Phone only"; case .phoneToPhone: "Phone to phone"; case .phoneToScreen: "Phone to screen" }
+        switch self { case .phoneOnly: "Phone only"; case .phoneToPhone: "Phone to phone or iPad"; case .phoneToScreen: "Phone to TV or Mac" }
     }
     var line: String {
         switch self {
-        case .phoneOnly: "No TV. Play right here in your hand"
-        case .phoneToPhone: "Friends' phones together, one can be the screen"
-        case .phoneToScreen: "Your TV or laptop is the screen"
+        case .phoneOnly: "Play on this iPhone"
+        case .phoneToPhone: "Play with this iPhone. Watch on a second device."
+        case .phoneToScreen: "Use this iPhone as the controller"
         }
     }
     var icon: String {
-        switch self { case .phoneOnly: "iphone"; case .phoneToPhone: "iphone.gen3.radiowaves.left.and.right"; case .phoneToScreen: "tv" }
+        switch self { case .phoneOnly: "iphone"; case .phoneToPhone: "ipad.landscape"; case .phoneToScreen: "tv" }
     }
-    /// Tennis needs a bigger screen (11-20: not phone only, not phone casting).
-    var playsTennis: Bool { self == .phoneToScreen }
+    var playsTennis: Bool { self != .phoneOnly }
 }
 
 /// One entry on a step: what it is, and why it is locked (nil = open).
@@ -48,8 +47,10 @@ struct PlayOption: Identifiable, Equatable {
         case local(MultiplayerSport, everyonesPhone: Bool?)
         /// A station: an online bench (quick match alone, the party's game with friends), phone casting, tennis nearby.
         case station(String)
-        /// Quick match with the friends in your party against other players online.
+        /// Quick match with the friends in your party against other players online (tennis: your party on one side of doubles).
         case partyQuick(MultiplayerSport)
+        /// 12-05: tennis doubles quick play alone: players online first, CPU partners in the spots nobody takes.
+        case quickDoubles
         case elimination(MultiplayerSport)
         case tournament
         /// 12-04: you + a friend (two phones, one TV) in a local draw of 8 with CPUs
@@ -72,6 +73,15 @@ struct PlayContext: Equatable {
     /// This phone drives the menu (no party, or the party's leader).
     var leader = true
     var displayConnected = false
+    var pairedScreen: String?
+
+    func screenReady(for device: PlayDevice) -> Bool {
+        switch device {
+        case .phoneOnly: true
+        case .phoneToPhone: pairedScreen != nil
+        case .phoneToScreen: displayConnected
+        }
+    }
     /// A sport's games wait for its lesson (or a skip) first.
     var lessonFirst: Set<Sport> = []
     /// Party modes another chat builds (PlayFlowModes): false = not in this build yet.
@@ -84,6 +94,7 @@ struct PlayContext: Equatable {
         let hub = HubSession.shared, service = hub.partyService
         let friends = service.lobby?.participants.filter { !$0.isGuest && $0.id != service.localID }.count ?? 0
         return PlayContext(partyFriends: service.isParty || friends > 0 ? friends : 0, leader: hub.menuLeader, displayConnected: SportsSession.shared.displayConnected,
+                           pairedScreen: NearbyPlayScreen.shared.pairedName,
                            lessonFirst: Set([Sport.golf, .tennis, .bowling].filter { OnboardingFlow.shared.needsLesson($0) }),
                            partyQuickMatch: PlayFlowModes.partyQuickMatch != nil, elimination: PlayFlowModes.elimination != nil,
                            tournament: PlayFlowModes.tournament != nil)
@@ -103,7 +114,13 @@ enum PlayFlowModes {
         hub.useStation("bay-\(sport.rawValue)-online")   // (sets the party's sport first, as elimination does)
         if HubSession.partyBays.contains("bay-\(sport.rawValue)-online"), PartyModes.lobbyMode != nil { try? PartyModes.setLobbyMode(nil) }
         Task { @MainActor in
-            do { try await service.partyQuickMatch(sport) }
+            do {
+                let line = try await service.partyQuickMatch(sport)
+                // players found: the party's game starts by itself (friends tap Ready; the players found are ready already)
+                // (12-05 tennis doubles with nobody found: two friends team up against a CPU team, three play two against one; it says so)
+                try service.startPartyGame(); hub.notice = line ?? ""
+                if let line { hub.toast(line) }
+            }
             catch is CancellationError {}
             catch { hub.notice = error.localizedDescription; hub.toast(hub.notice) }
         }
@@ -127,38 +144,49 @@ enum PlayFlowModes {
     /// A tennis tournament (TennisTournament.swift, agent D): alone, a draw of 8 with CPUs, played match by match (PLAY → Tennis →
     /// Tournament again carries on with the next round); with your party, the party's people in a draw of 4, 8 or 16 (byes fill it),
     /// each match seated in the party's game bay.
-    static var tournament: (@MainActor () -> Void)? = { TennisBracketOverlay.showThen { startTournament() } }   // 12-04: the bracket first
+    static var tournament: (@MainActor () -> Void)? = { try? ensureDraw(); TennisBracketOverlay.showThen { startTournament() } }   // 12-04: the bracket first
+
+    /// The draw the entry plays: the one under way, or a new one. Made before the bracket shows, so a new draw's bracket is seen
+    /// before its first match too (12-04).
+    static func ensureDraw(pair: Bool = false) throws {
+        let hub = HubSession.shared, play = TennisTournamentPlay.shared
+        if let lobby = hub.party {
+            let people = lobby.participants.filter { !$0.isGuest }.map { TennisTournament.Entrant(id: $0.id, name: $0.name) }
+            let size = TennisTournament.sizes.first { $0 >= people.count } ?? 16
+            if play.current?.venue != .friends || play.current?.isComplete != false || play.current?.nextMatch == nil {
+                play.begin(try TennisTournament.create(size: size, entrants: Array(people.prefix(16)), venue: .friends))
+            }
+            return
+        }
+        // alone: carry on with the draw you are in, or a new one (you and seven CPUs)
+        // TOURNAMENT FOR 2 (12-04): you + a friend in the draw; a draw with the other number of people starts over
+        let humans = play.current?.entrants.filter { !$0.cpu }.count ?? 0
+        if play.current?.venue != .local || play.current?.isComplete != false || play.current?.nextLaunch == nil || (pair ? humans < 2 : humans > 1) {
+            let me = SportsSession.shared.players.indices.contains(SportsSession.shared.playerIndex) ? SportsSession.shared.players[SportsSession.shared.playerIndex].name : "You"
+            var people = [TennisTournament.Entrant(id: "me", name: me)]
+            if pair { people.append(TennisTournament.Entrant(id: "p2", name: "Player 2")) }
+            play.begin(try TennisTournament.create(size: 8, entrants: people, venue: .local))
+        }
+    }
 
     static func startTournament(pair: Bool = false) {
         let hub = HubSession.shared, play = TennisTournamentPlay.shared
         do {
-            if let lobby = hub.party {
-                let people = lobby.participants.filter { !$0.isGuest }.map { TennisTournament.Entrant(id: $0.id, name: $0.name) }
-                let size = TennisTournament.sizes.first { $0 >= people.count } ?? 16
-                if play.current?.venue != .friends || play.current?.isComplete != false || play.current?.nextMatch == nil {
-                    play.begin(try TennisTournament.create(size: size, entrants: Array(people.prefix(16)), venue: .friends))
-                }
+            try ensureDraw(pair: pair)
+            if hub.party != nil {
                 PlayFlow.unity("menuGo", "home")
                 hub.useStation("bay-tennis-online")
                 if PartyModes.lobbyMode != nil { try? PartyModes.setLobbyMode(nil) }
                 try play.launchPartyMatch()
                 return
             }
-            // alone: carry on with the draw you are in, or a new one (you and seven CPUs)
-            // TOURNAMENT FOR 2 (12-04): you + a friend in the draw; a draw with the other number of people starts over
-            let humans = play.current?.entrants.filter { !$0.cpu }.count ?? 0
-            if play.current?.venue != .local || play.current?.isComplete != false || play.current?.nextLaunch == nil || (pair ? humans < 2 : humans > 1) {
-                let me = SportsSession.shared.players.indices.contains(SportsSession.shared.playerIndex) ? SportsSession.shared.players[SportsSession.shared.playerIndex].name : "You"
-                var people = [TennisTournament.Entrant(id: "me", name: me)]
-                if pair { people.append(TennisTournament.Entrant(id: "p2", name: "Player 2")) }
-                play.begin(try TennisTournament.create(size: 8, entrants: people, venue: .local))
-            }
             if case .localPair? = play.nextLaunch() {
-                // two people on one TV: the two-phones nearby tennis lobby, the result moves the bracket on (TennisTournamentPlay)
-                let menu = TennisMenu.shared
-                menu.online.identity(menu)
-                try play.launchLocalPair()
-                menu.openFromPlaza(.online(.lobby))
+                // two people on one TV: the menu's own two-phones nearby tennis (its panel with Cancel on this phone, the Join banner
+                // on the friend's), singles; the result moves the bracket on (TennisTournamentPlay.partyResult)
+                PlayFlow.unity("menuGo", "home")
+                if hub.nearbyDoubles { hub.nearbyDoubles = false }
+                hub.useStation(HubSession.nearbyBay)
+                play.launchLocalPair()
                 return
             }
             guard case let .vsCPU(launch, _, _)? = play.nextLaunch() else { return }
@@ -182,18 +210,17 @@ enum PlayFlowModes {
 final class PlayFlow {
     static let shared = PlayFlow()
 
-    enum Step: Int { case device = 1, sport = 2, mode = 3 }
+    enum Step { case device, connection, sport, mode }
     /// The flow is up (over the menu).
     private(set) var open = false
     private(set) var step: Step = .device
     private(set) var device: PlayDevice
+    private(set) var selectedOutput: PlayDevice?
     private(set) var sport: Sport = .golf
-    /// The lit entry on the current step (the arrow pad moves it; Select presses it; a finger presses one directly).
-    private(set) var focus = 0
     /// A short line under the list: why a press was refused, or what happens next.
     private(set) var notice = ""
-    /// Bumped on a refused press (the lit entry shakes).
-    private(set) var refusals = 0
+    /// 12-06: the entry the phone's arrows have lit on the TV (the phone is the controller while a TV shows the flow).
+    private(set) var focusID: String?
     /// Tests: the context instead of the app's.
     @ObservationIgnored var context: () -> PlayContext = { PlayContext.live() }
     /// What a picked entry does (tests record instead).
@@ -203,6 +230,10 @@ final class PlayFlow {
     static let deviceKey = "playflow.device.v1"
     /// Reopen on the modes after a station closes (quick play cancelled, phone casting closed), not back at step 1.
     @ObservationIgnored private var resumeOnStationClose = false
+    private var afterConnection: Step = .sport
+    var screenReady: Bool { context().screenReady(for: device) }
+    var pairedScreenName: String? { context().pairedScreen }
+    var connectionAction: String { afterConnection == .mode ? "Continue to modes" : "Continue to sports" }
 
     init() {
         device = UserDefaults.standard.string(forKey: Self.deviceKey).flatMap(PlayDevice.init(rawValue:)) ?? .phoneToScreen
@@ -211,15 +242,23 @@ final class PlayFlow {
     // MARK: the entries
 
     static func devices(_ c: PlayContext) -> [PlayOption] {
-        PlayDevice.allCases.map { d in
-            var line = d.line
-            if d == .phoneToScreen, !c.displayConnected { line = "Your TV or laptop is the screen. Connect it any time" }
-            return PlayOption(id: "device-" + d.rawValue, title: d.title, line: line, icon: d.icon, action: .device(d))
+        PlayDevice.allCases.map { device in
+            let line = switch device {
+            case .phoneToScreen where c.displayConnected: "Display connected"
+            case .phoneToPhone where c.pairedScreen != nil: c.pairedScreen ?? device.line
+            default: device.line
+            }
+            return PlayOption(id: "device-" + device.rawValue, title: device.title, line: line,
+                              icon: device.icon, action: .device(device))
         }
     }
 
     static let partyLock = "Your party is here: play together"
-    static let tennisLock = "Tennis needs a TV or laptop screen"
+    static let tennisLock = "Choose a TV, Mac, phone or iPad screen to play tennis"
+    /// Online tennis singles is 1 v 1: a party (two or more of you) queues for doubles instead (12-05).
+    static let tennisPartyQuickLock = "Singles online is 1 v 1: queue together in Quick Play Doubles"
+    /// A party of four fills both doubles teams on its own.
+    static let tennisPartyFullLock = MultiplayerService.partyFillsDoubles
 
     static func sports(_ device: PlayDevice, _ c: PlayContext) -> [PlayOption] {
         let daily = DailyHoleInOne.shared.playedToday ? "Today's done: see the world board" : "Today's Hole in One, one go a day"
@@ -241,16 +280,22 @@ final class PlayFlow {
         let soon = "Coming soon"
         guard let ms = MultiplayerSport(rawValue: sport.rawValue) else { return [] }
         if sport == .tennis {
-            let noScreen = device.playsTennis ? (c.displayConnected ? nil : "Connect your TV or laptop first") : tennisLock
+            let noScreen = device.playsTennis ? nil : tennisLock
             return [
                 PlayOption(id: "mode-exhibition", title: "Exhibition", line: "Solo: pick your rival, set the rules", icon: "person.fill",
                            action: .setup("bay-tennis-exhibition"), lock: noScreen ?? (c.hasParty ? partyLock : nil)),
-                quick(ms, c, line: c.hasParty ? "Your party against players online" : "Players near you, best of 3 games", lock: noScreen),
-                PlayOption(id: "mode-friends", title: "Play vs Friends", line: c.hasParty ? "Your party, one court" : "Two phones, one TV, one court",
+                quick(ms, c, line: c.hasParty ? "Your party against players online" : "Players near you, best of 3 games",
+                      lock: noScreen ?? (c.hasParty ? tennisPartyQuickLock : nil)),
+                // 12-05: 2 v 2 online; alone or with your party (on one side). People first, CPU partners fill what's left
+                PlayOption(id: "mode-quick-doubles", title: "Quick Play Doubles",
+                           line: c.hasParty ? "Your party as a team against players online" : "2 v 2 against players online",
+                           icon: "person.2.wave.2.fill", action: c.hasParty ? .partyQuick(.tennis) : .quickDoubles,
+                           lock: noScreen ?? (c.partyFriends >= 3 ? tennisPartyFullLock : c.hasParty && !c.partyQuickMatch ? "Party quick play: coming soon" : nil)),
+                PlayOption(id: "mode-friends", title: "Play vs Friends", line: c.hasParty ? "Your party, one court" : "Two controllers share one court",
                            icon: "person.2.fill", action: c.hasParty ? .station("bay-tennis-online") : .station(HubSession.nearbyBay), lock: noScreen),
                 PlayOption(id: "mode-tournament", title: "Tournament", line: c.hasParty ? "Your party in a knockout draw, up to 16" : PlayFlowModes.tournamentLine ?? "Knockout draw of 8, you against CPUs", icon: "trophy.fill",
                            action: .tournament, lock: noScreen ?? (c.tournament ? nil : soon)),
-                PlayOption(id: "mode-tournament-2", title: "Tournament for 2", line: "You and a friend in a draw of 8, two phones, one TV", icon: "person.2.circle.fill",
+                PlayOption(id: "mode-tournament-2", title: "Tournament for 2", line: "You and a friend in an 8-player draw", icon: "person.2.circle.fill",
                            action: .tournamentPair, lock: noScreen ?? (c.hasParty ? partyLock : nil))
             ]
         }
@@ -271,10 +316,6 @@ final class PlayFlow {
             }
         }
         list.append(PlayOption(id: "mode-friends", title: "Play vs Friends", line: friendsLine, icon: "person.2.fill", action: friendsAction))
-        if device == .phoneToPhone {
-            list.append(PlayOption(id: "mode-cast", title: "Phone Screen", line: golf ? "This phone is the screen, friends' phones play" : "This phone is the screen, friends' phones bowl",
-                                   icon: "iphone.landscape", action: .station(golf ? "bay-golf-cast" : "bay-bowling-cast"), lock: c.hasParty ? partyLock : nil))
-        }
         list.append(PlayOption(id: "mode-elimination", title: "Elimination", line: golf ? "Lowest score each hole is out" : "Lowest frame is out, last bowler wins",
                                icon: "flag.checkered", action: .elimination(ms), lock: c.elimination ? nil : soon))
         return list
@@ -292,18 +333,23 @@ final class PlayFlow {
     func options(_ c: PlayContext) -> [PlayOption] {
         switch step {
         case .device: Self.devices(c)
+        case .connection: []
         case .sport: Self.sports(device, c)
         case .mode: Self.modes(device, sport, c)
         }
     }
     var title: String {
-        switch step { case .device: "How are you playing?"; case .sport: "Pick a sport"; case .mode: sport.title.capitalized }
+        switch step {
+        case .device: "Choose your screen"
+        case .connection: device == .phoneToPhone ? "Pair a screen" : "Connect a display"
+        case .sport: "Pick a sport"
+        case .mode: "Pick a mode"
+        }
     }
     /// The picks so far ("Phone to screen · Golf").
     var trail: String {
-        switch step { case .device: ""; case .sport: device.title; case .mode: device.title + " · " + sport.title.capitalized }
+        switch step { case .device: ""; case .connection, .sport: device.title; case .mode: device.title + " · " + sport.title.capitalized }
     }
-    var lit: PlayOption? { let o = options; return o.indices.contains(focus) ? o[focus] : nil }
 
     // MARK: open, steps, input
 
@@ -312,7 +358,7 @@ final class PlayFlow {
         if let sport { self.sport = sport }
         if start == .device, context().displayConnected, device == .phoneOnly { device = .phoneToScreen }
         open = true; notice = ""; resumeOnStationClose = false
-        go(start)
+        if start == .device { go(.device) } else { requireScreen(before: start) }
         PlayFlowTV.shared.sync()
     }
     func close() {
@@ -321,42 +367,86 @@ final class PlayFlow {
         PlayFlowTV.shared.sync()
     }
     private func go(_ next: Step) {
-        step = next; notice = ""
-        let list = options
-        switch next {
-        case .device: focus = list.firstIndex { $0.action == .device(device) } ?? 0
-        case .sport: focus = list.firstIndex { $0.action == .sport(sport) && $0.enabled } ?? list.firstIndex { $0.enabled } ?? 0
-        case .mode: focus = list.firstIndex { $0.enabled } ?? 0
-        }
-    }
-    /// Arrows: up / down step through the list (left / right too, for a remote held sideways).
-    func move(_ direction: String) {
-        let count = options.count
-        guard count > 0 else { return }
-        let step = direction == "up" || direction == "left" ? -1 : 1
-        focus = (focus + step + count) % count
+        step = next
         notice = ""
+        focusID = options.first(where: { $0.enabled })?.id ?? options.first?.id
     }
-    /// Select: press the lit entry.
-    func select() { if let lit { choose(lit.id) } }
+
+    /// An arrow on the phone's remote: moves the lit entry on the TV. Rows follow the TV's grid (device 3 across, sport 4, mode 2).
+    func moveFocus(_ direction: String) {
+        let all = options
+        guard !all.isEmpty else { return }
+        let main = all.filter { $0.action != .training }
+        let columns = step == .sport ? 4 : step == .device ? 3 : 2
+        let current = all.firstIndex(where: { $0.id == focusID }) ?? 0
+        var next = current
+        let inTraining = all[current].action == .training
+        switch direction {
+        case "left": next = max(0, current - 1)
+        case "right": next = min(all.count - 1, current + 1)
+        case "up":
+            if inTraining { next = max(0, main.count - 1 - ((main.count - 1) % columns)) }   // up from Training: the last row's first
+            else { next = current >= columns ? current - columns : current }
+        case "down":
+            if inTraining { next = current }
+            else if current + columns < main.count { next = current + columns }
+            else if all.count > main.count { next = all.count - 1 }   // Training sits under the grid
+        default: break
+        }
+        focusID = all[next].id
+    }
+    /// Select on the phone's remote: the lit entry, as a finger on it.
+    func chooseFocused() {
+        if let id = focusID ?? options.first?.id { choose(id) }
+    }
+
+    func continueAfterConnection() {
+        guard open, step == .connection, screenReady else { return }
+        go(afterConnection)
+    }
+
+    func screenConnectionChanged() {
+        guard open, step == .sport || step == .mode, !screenReady else { return }
+        requireScreen(before: step)
+    }
+
+    /// The match setup can stay open long enough for a display to disconnect.
+    func ensureSelectedScreenForLaunch() -> Bool {
+        guard let selectedOutput, !context().screenReady(for: selectedOutput) else { return true }
+        device = selectedOutput
+        begin(at: .mode)
+        notice = "Your screen disconnected. Reconnect to continue."
+        Self.unity("menuGo", "home")
+        return false
+    }
+
+    private func requireScreen(before next: Step) {
+        if screenReady { go(next); return }
+        afterConnection = next
+        go(.connection)
+    }
     /// A finger on an entry, or Select.
     func choose(_ id: String) {
-        let list = options
-        guard let index = list.firstIndex(where: { $0.id == id }) else { return }
-        focus = index
-        let option = list[index]
-        if let lock = option.lock { notice = lock; refusals += 1; return }
+        guard let option = options.first(where: { $0.id == id }) else { return }
+        if let lock = option.lock { notice = lock; return }
+        if step == .sport || step == .mode, !screenReady {
+            requireScreen(before: step)
+            return
+        }
         switch option.action {
         case .device(let d):
+            selectedOutput = d
             device = d; UserDefaults.standard.set(d.rawValue, forKey: Self.deviceKey)
-            go(.sport)
+            NearbyPlayScreen.shared.selectAsGameScreen(d == .phoneToPhone)
+            // 12-06: a display (or paired screen) that is already connected goes straight to the sport picker
+            requireScreen(before: .sport)
         case .sport(let s):
             sport = s
             // a sport whose lesson comes first asks (lesson or skip) before its modes, as its modes screen did
             if context().lessonFirst.contains(s) { perform(.sport(s)); return }
             go(.mode)
         default:
-            resumeOnStationClose = { if case .station = option.action { return true }; return false }()
+            resumeOnStationClose = { if case .station = option.action { return true }; return option.action == .quickDoubles }()
             close()
             perform(option.action)
         }
@@ -364,13 +454,21 @@ final class PlayFlow {
     /// Back: one step back; from step 1 the flow closes and the menu is back on Home.
     func back() {
         switch step {
-        case .device: close(); Self.unity("menuGo", "home")
-        case .sport: go(.device)
-        case .mode: go(.sport)
+        case .device:
+            selectedOutput = nil
+            NearbyPlayScreen.shared.selectAsGameScreen(false)
+            close()
+            Self.unity("menuGo", "home")
+        case .connection, .sport: go(.device)
+        case .mode: requireScreen(before: .sport)
         }
     }
     /// A gated sport's Skip: on to its modes.
-    func showModes(_ sport: Sport) { self.sport = sport; if !open { open = true; PlayFlowTV.shared.sync() }; go(.mode) }
+    func showModes(_ sport: Sport) {
+        self.sport = sport
+        if !open { open = true; PlayFlowTV.shared.sync() }
+        requireScreen(before: .mode)
+    }
 
     // MARK: the menu around it
 
@@ -399,6 +497,8 @@ final class PlayFlow {
     /// The real actions (tests swap `perform`).
     static func run(_ action: PlayOption.Action) {
         let hub = HubSession.shared
+        // (another game picked: a two-phone tournament match that never started is not waiting any more)
+        if action != .tournamentPair { TennisTournamentPlay.shared.disarmPair() }
         switch action {
         case .device, .sport(.football), .sport(.boxing): break
         case .sport(let s):
@@ -421,14 +521,18 @@ final class PlayFlow {
             hub.menuEvent("menuSetup", bay)
             unity("menuGo", "setup")
         case .station(let id):
+            hub.benchDoublesPick = false   // (the tennis bench's singles: Quick Play Doubles is its own entry)
             unity("menuGo", "home")   // (the TV: the line-up behind "Finish on your phone"; the phone has the station's panel)
             hub.useStation(id)
             // Play vs Friends after an elimination: the party's next game is the usual one again
             if HubSession.partyBays.contains(id), hub.party != nil, PartyModes.lobbyMode != nil { try? PartyModes.setLobbyMode(nil) }
         case .partyQuick(let sport): PlayFlowModes.partyQuickMatch?(sport)
+        case .quickDoubles:
+            unity("menuGo", "home")   // (as a station: the TV shows the line-up, the phone the search)
+            hub.useDoublesBench()
         case .elimination(let sport): PlayFlowModes.elimination?(sport)
         case .tournament: PlayFlowModes.tournament?()
-        case .tournamentPair: TennisBracketOverlay.showThen { PlayFlowModes.startTournament(pair: true) }
+        case .tournamentPair: try? PlayFlowModes.ensureDraw(pair: true); TennisBracketOverlay.showThen { PlayFlowModes.startTournament(pair: true) }
         case .invite: ClubHub.shared.inviteFriends()
         }
     }
@@ -448,245 +552,543 @@ final class PlayFlow {
     /// Tests: the menu commands the flow sent.
     @ObservationIgnored nonisolated(unsafe) static var debugUnity: ((String, String) -> Void)?
     /// Tests and snapshots: a step on show.
-    func debugShow(_ step: Step, device: PlayDevice? = nil, sport: Sport? = nil, focus: Int? = nil) {
+    func debugShow(_ step: Step, device: PlayDevice? = nil, sport: Sport? = nil) {
         if let device { self.device = device }
         if let sport { self.sport = sport }
         open = true; go(step)
-        if let focus { self.focus = focus }
     }
-    func debugReset() { open = false; step = .device; focus = 0; notice = ""; refusals = 0; resumeAt = nil; resumeOnStationClose = false
+    func debugResetFocus() { focusID = options.first(where: { $0.enabled })?.id }
+    func debugReset() { selectedOutput = nil; open = false; step = .device; notice = ""; resumeAt = nil; resumeOnStationClose = false; afterConnection = .sport
         context = { PlayContext.live() }; perform = { PlayFlow.run($0) }; PlayFlow.debugUnity = nil }
     #endif
 }
 
-// MARK: - The screen (phone upright, phone sideways, TV)
+// MARK: - Play screens
 
-/// The flow, drawn for the space it gets: the TV's 1920×1080 frame (or a phone held sideways) has the list on the left over a scrim,
-/// the line-up's hero clear on the right; upright, the hero keeps the top and the list sits in a navy panel below (MenuHud.Phone's split).
+private enum PlayPrint {
+    // 12-06: the Play menu wears the Motion theme (Adnan: translucent background, yellow text, blue accents): navy glass, gold type.
+    static let stock = Color(hex: "061A52").opacity(0.80)
+    static let solid = Color(hex: "061A52")
+    static let panel = Color(hex: "0E2C80").opacity(0.62)
+    static let ivory = Color(hex: "FFF9EC")
+    /// Primary text: the menu's gold.
+    static let ink = Color(hex: "F5C542")
+    /// Text that sits on a gold fill.
+    static let onGold = Color(hex: "0B1E55")
+    static let secondary = Color(hex: "C4D2F5")
+    /// Accent blue.
+    static let royal = Color(hex: "3F7BFF")
+    static let line = Color.white.opacity(0.20)
+    static let gold = Color(hex: "F5C542")
+}
+
 struct PlayFlowScreen: View {
     @Bindable var flow: PlayFlow = .shared
-    /// The TV's picture: no touch, the hint row shows the remote's buttons.
     var tv = false
+    var remote = false
+
     var body: some View {
-        GeometryReader { g in
-            if g.size.height > g.size.width { upright(g) } else { sideways(g) }
-        }
-        .ignoresSafeArea()
-        .foregroundStyle(.white)
-        .preferredColorScheme(.dark)
-        .accessibilityIdentifier("play-flow")
-    }
-
-    // sideways / TV: the 1920×1080 design scaled to fit, extended with the scrim to the edges
-    private func sideways(_ g: GeometryProxy) -> some View {
-        let scale = min(g.size.width / 1920, g.size.height / 1080)
-        return ZStack(alignment: .topLeading) {
-            LinearGradient(stops: [.init(color: MotionBrand.navyInk.opacity(0.92), location: 0), .init(color: MotionBrand.navyInk.opacity(0.72), location: 0.36),
-                                   .init(color: MotionBrand.navyInk.opacity(0.0), location: 0.62)], startPoint: .leading, endPoint: .trailing)
-            VStack(alignment: .leading, spacing: 0) {
-                header(kicker: 26, title: 96, trail: 30)
-                list(width: 900, row: 104, title: 48, line: 26, icon: 40, gap: 14).padding(.top, 34)
-                Spacer(minLength: 0)
-                footer(size: 26)
-            }
-            .padding(.leading, 120).padding(.top, 150).padding(.bottom, 70)
-            .frame(width: 1920, height: 1080, alignment: .topLeading)
-            .scaleEffect(scale, anchor: .topLeading)
-            .frame(width: 1920 * scale, height: 1080 * scale, alignment: .topLeading)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        }
-    }
-
-    // upright: the top ~36 % stays clear for the hero, the steps in a navy panel under it
-    private func upright(_ g: GeometryProxy) -> some View {
-        let w = g.size.width
-        let k = min(1.2, max(0.82, w / 402))
-        return VStack(spacing: 0) {
-            Spacer(minLength: g.size.height * 0.30)
-            VStack(alignment: .leading, spacing: 0) {
-                header(kicker: 13 * k, title: 40 * k, trail: 15 * k)
-                list(width: nil, row: 66 * k, title: 25 * k, line: 13.5 * k, icon: 24 * k, gap: 8 * k).padding(.top, 14 * k)
-                Spacer(minLength: 8)
-                footer(size: 15 * k)
-            }
-            .padding(.horizontal, 18).padding(.top, 20 * k).padding(.bottom, max(14, g.safeAreaInsets.bottom + 6))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(alignment: .top) {
-                UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
-                    .fill(LinearGradient(stops: [.init(color: MotionBrand.navyDeep, location: 0), .init(color: MotionBrand.royal, location: 0.5),
-                                                 .init(color: MotionBrand.navyDeep, location: 1)], startPoint: .top, endPoint: .bottom))
-                    .overlay(alignment: .top) { Capsule().fill(MotionBrand.gold).frame(width: 64, height: 5).padding(.top, 9) }
-                    .shadow(color: MotionBrand.shadowInk.opacity(0.5), radius: 18, y: -6)
-                    .ignoresSafeArea(edges: .bottom)
+        GeometryReader { geometry in
+            if tv {
+                let scale = min(geometry.size.width / 960, geometry.size.height / 540)
+                content(wide: true, compact: false)
+                    .padding(.horizontal, 38).padding(.vertical, 25)
+                    .frame(width: 960, height: 540)
+                    .scaleEffect(scale)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+            } else {
+                let wide = geometry.size.width >= 580
+                let compact = geometry.size.height < 480
+                content(wide: wide, compact: compact)
+                    .padding(.horizontal, wide ? 22 : 18)
+                    .padding(.vertical, compact ? 3 : 10)
+                    .frame(maxWidth: 960)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
-        .frame(width: g.size.width, height: g.size.height)
-        .background(LinearGradient(colors: [.clear, MotionBrand.navyInk.opacity(0.35)], startPoint: .top, endPoint: .bottom))
+        .background(PlayPrint.stock.ignoresSafeArea())
+        .foregroundStyle(PlayPrint.ink)
+        .preferredColorScheme(.light)
+        .accessibilityIdentifier(remote ? "play-remote" : "play-flow")
     }
 
-    private func header(kicker: CGFloat, title: CGFloat, trail: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: kicker * 0.4) {
-            HStack(spacing: kicker * 0.6) {
-                Text("PLAY").font(MotionBrand.font(.extraBold, kicker)).tracking(kicker * 0.18).foregroundStyle(MotionBrand.gold)
-                // three pips: the step you are on, gold
-                HStack(spacing: kicker * 0.35) {
-                    ForEach(1...3, id: \.self) { i in
-                        Capsule().fill(i <= flow.step.rawValue ? MotionBrand.gold : .white.opacity(0.28))
-                            .frame(width: i == flow.step.rawValue ? kicker * 1.8 : kicker * 0.7, height: kicker * 0.38)
-                    }
+    private func content(wide: Bool, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 5 : 10) {
+            // (Adnan 12-06: "remove where it says motionclub in full yellow, as well as screen sport mode and that line below each": the TV
+            // has no header row; the phone keeps only its Back)
+            if !tv { navigation }
+            heading(compact: compact)
+            ScrollView {
+                if flow.step == .connection {
+                    connection(wide: wide, compact: compact)
+                } else {
+                    choices(wide: wide, compact: compact)
                 }
-                Text("STEP \(flow.step.rawValue) OF 3").font(MotionBrand.font(.semiBold, kicker)).tracking(kicker * 0.14).foregroundStyle(MotionBrand.n300)
             }
-            Text(flow.title).font(MotionBrand.font(.extraBoldItalic, title)).lineLimit(1).minimumScaleFactor(0.6)
-                .shadow(color: MotionBrand.textShadow.opacity(0.55), radius: title / 40, y: title / 30)
-                .accessibilityIdentifier("play-flow-title")
-            if !flow.trail.isEmpty {
-                Text(flow.trail).font(MotionBrand.font(.semiBold, trail)).foregroundStyle(MotionBrand.glow).lineLimit(1)
-            }
-        }
-    }
-
-    private func list(width: CGFloat?, row: CGFloat, title: CGFloat, line: CGFloat, icon: CGFloat, gap: CGFloat) -> some View {
-        let options = flow.options
-        return VStack(alignment: .leading, spacing: gap) {
-            ForEach(Array(options.enumerated()), id: \.element.id) { i, option in
-                PlayFlowRow(option: option, lit: i == flow.focus, refusals: i == flow.focus ? flow.refusals : 0,
-                            height: row, title: title, line: line, icon: icon)
-                    .frame(maxWidth: width ?? .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { if !tv { flow.choose(option.id) } }
-                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("play-\(option.id)")
-            }
-        }
-    }
-
-    private func footer(size: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: size * 0.6) {
+            .scrollIndicators(.hidden)
+            .defaultScrollAnchor(.top)
+            .id(flow.step)
             if !flow.notice.isEmpty {
-                Label(flow.notice, systemImage: "lock.fill").font(MotionBrand.font(.medium, size)).foregroundStyle(MotionBrand.gold)
+                Label(flow.notice, systemImage: "info.circle.fill")
+                    .font(MotionBrand.font(.medium, 14))
+                    .foregroundStyle(PlayPrint.onGold)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PlayPrint.gold, in: RoundedRectangle(cornerRadius: 8))
                     .accessibilityIdentifier("play-flow-notice")
             }
-            if PlaySafeGate.shared.request != nil && tv {
-                Text("Finish on your phone").font(MotionBrand.font(.mediumItalic, size)).foregroundStyle(.white.opacity(0.85))
+            if flow.step == .connection, !tv, !NearbyPlayScreen.shared.receiving {
+                Button { flow.continueAfterConnection() } label: {
+                    Label(flow.connectionAction, systemImage: "arrow.right")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .font(MotionBrand.font(.extraBoldItalic, 19))
+                        .foregroundStyle(flow.screenReady ? PlayPrint.onGold : PlayPrint.secondary)
+                        .background(flow.screenReady ? PlayPrint.gold : PlayPrint.line, in: RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+                .disabled(!flow.screenReady)
+                .accessibilityIdentifier("play-connect-continue")
             }
-            HStack(spacing: size * 0.8) {
-                if tv {
-                    hint("arrow.up.arrow.down", "Move", size); hint("a.circle.fill", "Select", size); hint("b.circle.fill", "Back", size)
-                } else {
-                    Button { flow.back() } label: {
-                        Label(flow.step == .device ? "Home" : "Back", systemImage: "chevron.left")
-                            .font(MotionBrand.font(.extraBoldItalic, size * 1.15)).textCase(.uppercase)
-                            .padding(.horizontal, size * 1.1).frame(height: size * 2.7)
-                            .background(MotionBrand.navyDeep, in: Capsule()).overlay(Capsule().strokeBorder(.white, lineWidth: 2.5))
+        }
+    }
+
+    private var navigation: some View {
+        HStack(spacing: 10) {
+            Button {
+                if NearbyPlayScreen.shared.receiving { NearbyPlayScreen.shared.disconnect() }
+                else { flow.back() }
+            } label: {
+                Label(flow.step == .device ? "Home" : "Back", systemImage: "chevron.left")
+                    .font(MotionBrand.font(.semiBold, 14))
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background {
+                        Capsule().strokeBorder(PlayPrint.line, lineWidth: 1)
+                            .padding(.vertical, 4)
                     }
-                    .buttonStyle(.plain).accessibilityIdentifier("play-flow-back")
-                    if flow.step == .mode, !SportsSession.shared.displayConnected, flow.device == .phoneToScreen { ConnectTVChip() }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("play-flow-back")
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(PlayPrint.ink)
+    }
+
+    private func heading(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? -1 : 1) {
+            PlayTitle(text: flow.title, size: compact ? 32 : tv ? 53 : 42, tracking: compact ? -0.6 : -1.1)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("play-flow-title")
+            if flow.step != .device {
+                Label(flow.trail, systemImage: flow.device.icon)
+                    .font(MotionBrand.font(.medium, compact ? 12 : 14))
+                    .foregroundStyle(PlayPrint.royal)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func choices(wide: Bool, compact: Bool) -> some View {
+        let large = flow.step == .sport || flow.step == .device
+        let count = wide ? (flow.step == .sport ? 4 : flow.step == .device ? 3 : 2) : 1
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: count)
+        let options = flow.options
+        let main = options.filter { $0.action != .training }
+        LazyVGrid(columns: columns, spacing: compact ? 7 : 9) {
+            ForEach(main) { option in
+                card(option, poster: wide && large, featured: large, compact: compact)
+            }
+        }
+        if let training = options.first(where: { $0.action == .training }) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 8) {
+                card(training, poster: false, featured: false, compact: compact, extra: true)
+            }
+        }
+    }
+
+    @ViewBuilder private func card(_ option: PlayOption, poster: Bool, featured: Bool, compact: Bool, extra: Bool = false) -> some View {
+        let card = PlayChoiceCard(option: option, sport: flow.sport, poster: poster, featured: featured, compact: compact, extra: extra, tv: tv)
+            .overlay { if tv && flow.focusID == option.id { RoundedRectangle(cornerRadius: 10).strokeBorder(PlayPrint.gold, lineWidth: 4) } }
+            .scaleEffect(tv && flow.focusID == option.id ? 1.03 : 1)
+            .animation(.easeOut(duration: 0.12), value: flow.focusID)
+        if tv {
+            card
+        } else {
+            Button {
+                flow.choose(option.id)
+                if SportsSession.shared.haptics { UISelectionFeedbackGenerator().selectionChanged() }
+            } label: { card }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("play-\(option.id)")
+        }
+    }
+
+    private func connection(wide: Bool, compact: Bool) -> some View {
+        let nearby = flow.device == .phoneToPhone
+        let art = nearby ? "play-connect-nearby" : "play-connect-display"
+        return Group {
+            if wide {
+                HStack(alignment: .top, spacing: 14) {
+                    PlayPrintImage(art: art).frame(height: compact ? 173 : 226)
+                        .clipShape(.rect(cornerRadius: 12))
+                        .frame(maxWidth: .infinity)
+                    connectionDetails(nearby: nearby, showDemo: false)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    PlayPrintImage(art: art).frame(height: 133)
+                        .clipShape(.rect(cornerRadius: 12))
+                    connectionDetails(nearby: nearby, showDemo: !compact)
+                }
+            }
+        }
+        .onAppear { if nearby && !tv { NearbyPlayScreen.shared.browse() } }
+        .onDisappear { if nearby && !tv { NearbyPlayScreen.shared.stopBrowsing() } }
+    }
+
+    @ViewBuilder private func connectionDetails(nearby: Bool, showDemo: Bool) -> some View {
+        if tv {
+            status(flow.screenReady ? "Connected. Continue on your iPhone." : "Finish connecting on your iPhone.",
+                   ready: flow.screenReady)
+        } else if nearby {
+            nearbyConnection
+        } else {
+            VStack(alignment: .leading, spacing: 7) {
+                status(flow.screenReady ? "Display connected" : "Waiting for a display", ready: flow.screenReady)
+                if !flow.screenReady {
+                    instruction("Open Control Center", "Swipe down from the top-right corner of your iPhone.", icon: "arrow.down.to.line")
+                    instruction("Choose Screen Mirroring", "Pick your AirPlay TV or Mac. An HDMI adapter also works.", icon: "rectangle.on.rectangle")
+                    Text("Use the same Wi-Fi. On a Mac, turn on AirPlay Receiver in Settings.")
+                        .font(MotionBrand.font(.medium, 13)).foregroundStyle(PlayPrint.secondary)
+                    if showDemo {
+                        ScreenMirroringDemo()
+                            .scaleEffect(0.76, anchor: .top).frame(height: 220, alignment: .top)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .task {
+                while !Task.isCancelled {
+                    if !flow.screenReady { SportsDisplays.shared.refresh() }
+                    try? await Task.sleep(for: .seconds(1))
                 }
             }
         }
     }
-    private func hint(_ icon: String, _ word: String, _ size: CGFloat) -> some View {
-        Label(word, systemImage: icon).font(MotionBrand.font(.semiBold, size)).foregroundStyle(.white.opacity(0.82))
-    }
-}
 
-/// One entry: an icon, the name big (Kanit ExtraBold Italic) and its line; lit = a gold skewed plate with navy words; locked = dimmed
-/// with a lock and the reason as its line.
-struct PlayFlowRow: View {
-    let option: PlayOption
-    let lit: Bool
-    let refusals: Int
-    let height: CGFloat, title: CGFloat, line: CGFloat, icon: CGFloat
-    var body: some View {
-        let ink = lit ? MotionBrand.navyInk : .white
-        HStack(spacing: icon * 0.55) {
-            Image(systemName: option.enabled ? option.icon : "lock.fill").font(.system(size: icon * 0.78, weight: .bold))
-                .frame(width: icon * 1.4, height: icon * 1.4)
-                .background((lit ? MotionBrand.navyInk.opacity(0.12) : Color.white.opacity(0.1)), in: RoundedRectangle(cornerRadius: icon * 0.36, style: .continuous))
-            VStack(alignment: .leading, spacing: 0) {
-                Text(option.title.uppercased()).font(MotionBrand.font(.extraBoldItalic, title)).lineLimit(1).minimumScaleFactor(0.6)
-                Text(option.lock ?? option.line).font(MotionBrand.font(option.enabled ? .medium : .mediumItalic, line))
-                    .foregroundStyle(lit ? MotionBrand.navyInk.opacity(0.78) : option.enabled ? MotionBrand.n300 : MotionBrand.gold.opacity(0.9))
-                    .lineLimit(1).minimumScaleFactor(0.7)
+    private var nearbyConnection: some View {
+        let nearby = NearbyPlayScreen.shared
+        return VStack(alignment: .leading, spacing: 8) {
+            status(flow.pairedScreenName.map { "Connected to \($0)" } ?? "Looking for a nearby screen", ready: flow.screenReady)
+            if !flow.screenReady {
+                instruction("Set up the other phone or iPad", "Open MotionClub and tap Use as a screen. On the main menu, find it under Play → Phone to phone or iPad.", icon: "ipad.landscape")
+                ForEach(nearby.discovered) { screen in
+                    Button { nearby.connect(screen) } label: {
+                        Label(screen.name, systemImage: "ipad.landscape")
+                            .font(MotionBrand.font(.semiBold, 17))
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .background(PlayPrint.panel, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain).disabled(nearby.connecting)
+                }
+                if let message = nearby.message {
+                    Text(message).font(MotionBrand.font(.medium, 14)).foregroundStyle(PlayPrint.secondary)
+                }
             }
-            Spacer(minLength: 0)
-            if lit { Image(systemName: "chevron.right").font(.system(size: icon * 0.6, weight: .heavy)) }
+            if flow.screenReady {
+                Button("Disconnect screen") { nearby.disconnect() }
+                    .frame(minHeight: 44)
+            } else {
+                Button { nearby.receive() } label: {
+                    Label("Use this device as the screen", systemImage: "ipad.landscape")
+                        .font(MotionBrand.font(.semiBold, 15))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(PlayPrint.ink)
+                        .background(PlayPrint.panel, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(PlayPrint.line))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("play-use-device-as-screen")
+            }
         }
-        .foregroundStyle(ink)
-        .padding(.horizontal, icon * 0.5)
-        .frame(height: height)
-        .background {
-            PlayFlowSlant()
-                .fill(lit ? AnyShapeStyle(LinearGradient(colors: [MotionBrand.gold, MotionBrand.goldWordmark], startPoint: .top, endPoint: .bottom))
-                          : AnyShapeStyle(MotionBrand.navyInk.opacity(0.55)))
-                .overlay(PlayFlowSlant().strokeBorder(lit ? Color.white : Color.white.opacity(0.16), lineWidth: lit ? 3 : 1.5))
-                .shadow(color: MotionBrand.shadowInk.opacity(lit ? 0.45 : 0.2), radius: lit ? 10 : 4, y: lit ? 6 : 2)
+    }
+
+    private func instruction(_ title: String, _ detail: String, icon: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).frame(width: 24)
+                .foregroundStyle(PlayPrint.royal)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(MotionBrand.font(.semiBold, 16))
+                Text(detail).font(MotionBrand.font(.medium, 13)).foregroundStyle(PlayPrint.secondary)
+            }
         }
-        .opacity(option.enabled ? 1 : 0.6)
-        .modifier(PlayFlowShake(shakes: CGFloat(refusals)))
-        .animation(.easeOut(duration: 0.14), value: lit)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(9)
+        .background(PlayPrint.panel, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(PlayPrint.line))
+    }
+
+    private func status(_ title: String, ready: Bool) -> some View {
+        Label(title, systemImage: ready ? "checkmark.circle.fill" : "circle.dotted")
+            .font(MotionBrand.font(.semiBold, tv ? 21 : 16))
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .foregroundStyle(ready ? Color(hex: "174A35") : PlayPrint.ivory)
+            .background(ready ? Color(hex: "CEE9C6") : PlayPrint.royal, in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityIdentifier("play-connect-status")
     }
 }
 
-/// The brand's skewed plate (Unity's BrandUi.Slant): a parallelogram leaning right.
-struct PlayFlowSlant: InsettableShape {
-    var inset: CGFloat = 0
-    func path(in rect: CGRect) -> Path {
-        let r = rect.insetBy(dx: inset, dy: inset), lean = min(r.height * 0.18, 16)
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX + lean, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX - lean, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.closeSubpath()
-        return p
+/// A Play title the plaza's way (Adnan 12-06: "text is in white and then a word in yellow with black outlines like at the top left in the
+/// plaza menu"): Kanit ExtraBold Italic capitals, white with the last word gold, a near-black outline drawn as eight offset copies.
+struct PlayTitle: View {
+    let text: String
+    var size: CGFloat = 42
+    var tracking: CGFloat = -1.1
+    var body: some View {
+        let words = text.uppercased().split(separator: " ").map(String.init)
+        let head = words.dropLast().joined(separator: " "), tail = words.last ?? ""
+        let styled = Text(head.isEmpty ? "" : head + " ").foregroundColor(.white) + Text(tail).foregroundColor(MotionBrand.goldWordmark)
+        let w = max(1.5, size / 18)
+        ZStack(alignment: .leading) {
+            ForEach(0..<8, id: \.self) { i in
+                let a = Double(i) * .pi / 4
+                line(Text(text.uppercased()).foregroundColor(MotionBrand.shadowInk)).offset(x: cos(a) * w, y: sin(a) * w)
+            }
+            line(Text(text.uppercased()).foregroundColor(MotionBrand.shadowInk)).offset(y: w * 1.6).opacity(0.55)
+            line(styled)
+        }
+        .padding(w)
+        .accessibilityElement().accessibilityLabel(text)
     }
-    func inset(by amount: CGFloat) -> PlayFlowSlant { var s = self; s.inset += amount; return s }
+    private func line(_ t: Text) -> some View {
+        t.font(MotionBrand.font(.extraBoldItalic, size)).tracking(tracking).lineLimit(1).minimumScaleFactor(0.65)
+    }
 }
 
-private struct PlayFlowShake: GeometryEffect {
-    var shakes: CGFloat
-    var animatableData: CGFloat { get { shakes } set { shakes = newValue } }
-    func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: 8 * sin(shakes * .pi * 4), y: 0)) }
+private struct PlayPrintImage: View {
+    let art: String
+    var alignment: Alignment = .center
+
+    var body: some View {
+        GeometryReader { geometry in
+            Image(art)
+                .resizable()
+                .scaledToFill()
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: alignment)
+                .clipped()
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
 }
 
-// MARK: - The phone with a TV: the remote
+/// The live label is printed on one side. The artwork can fill the other side without getting covered by the text.
+private struct PlayChoiceCard: View {
+    let option: PlayOption
+    let sport: Sport
+    let poster: Bool, featured: Bool, compact: Bool, extra: Bool, tv: Bool
 
-/// The leader's phone while the flow is on the TV: what is lit, the arrow pad, SELECT and Back (MenuPointerPad's layout).
+    private var ink: Color {
+        switch option.id {
+        case "device-phoneOnly", "mode-quick", "sport-training": Color(hex: "183FA8")
+        case "device-phoneToPhone", "mode-exhibition", "sport-tennis": Color(hex: "39205F")
+        case "device-phoneToScreen", "mode-tournament-2": Color(hex: "702B27")
+        case "sport-golf": Color(hex: "174D3C")
+        case "sport-bowling", "mode-friends": Color(hex: "182E6A")
+        case "sport-daily", "mode-tournament": Color(hex: "33234B")
+        case "mode-quick-doubles": Color(hex: "692642")
+        default: Color(hex: "183FA8")
+        }
+    }
+
+    private var picture: some View {
+        let art: String = switch (option.id, sport) {
+        case ("mode-exhibition", .golf): "play-mode-exhibition-golf"
+        case ("mode-exhibition", .bowling): "play-mode-exhibition-bowling"
+        default: "play-\(option.id)"
+        }
+        return PlayPrintImage(art: art, alignment: option.id == "device-phoneOnly" ? .trailing : .center)
+            .saturation(option.enabled ? 1 : 0.42)
+    }
+
+    private func titleSize(narrow: Bool) -> CGFloat {
+        if extra { return narrow ? 14 : 16 }
+        if compact { return featured ? 21 : 18 }
+        if narrow { return 19 }
+        return featured ? 27 : 22
+    }
+
+    private func copy(narrow: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 0 : 2) {
+            Text(option.title)
+                .font(MotionBrand.font(.extraBoldItalic, titleSize(narrow: narrow)))
+                .tracking(-0.25)
+                .lineLimit(featured || extra ? 2 : 1)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(option.lock ?? option.line)
+                .font(MotionBrand.font(.medium, extra || compact || narrow ? 11 : 13))
+                .foregroundStyle(option.enabled ? PlayPrint.ivory.opacity(0.94) : PlayPrint.gold)
+                .lineLimit(extra ? 2 : 3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(PlayPrint.ivory)
+        .padding(.horizontal, extra || compact || narrow ? 8 : 12)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(ink)
+    }
+
+    var body: some View {
+        Group {
+            if poster {
+                VStack(spacing: 0) {
+                    picture.frame(height: compact ? 87 : 147)
+                    GeometryReader { geometry in
+                        copy(narrow: geometry.size.width < 235)
+                    }
+                    .frame(height: compact ? 67 : 87)
+                }
+            } else {
+                GeometryReader { geometry in
+                    let narrow = geometry.size.width < (extra ? 174 : 332)
+                    let imageWidth = geometry.size.width * (extra ? 0.27 : featured ? 0.45 : 0.39)
+                    HStack(spacing: 0) {
+                        copy(narrow: narrow)
+                        picture.frame(width: imageWidth)
+                            .overlay(alignment: .leading) {
+                                VStack {
+                                    Circle().frame(width: 11, height: 11)
+                                    Spacer(minLength: 0)
+                                    Circle().frame(width: 11, height: 11)
+                                }
+                                .foregroundStyle(PlayPrint.solid)
+                                .padding(.vertical, -5)
+                                .offset(x: -5.5)
+                                .accessibilityHidden(true)
+                            }
+                    }
+                }
+                .frame(height: extra ? (compact ? 59 : 68) : compact ? 72 : featured ? 126 : 92)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if !tv || !option.enabled {
+                Image(systemName: option.enabled ? "arrow.up.right" : "lock.fill")
+                    .font(.system(size: extra || compact ? 8 : 10, weight: .bold))
+                    .foregroundStyle(option.enabled ? PlayPrint.ivory : PlayPrint.gold)
+                    .frame(width: extra || compact ? 16 : 21, height: extra || compact ? 16 : 21)
+                    .background(ink, in: Circle())
+                    .padding(extra || compact ? 4 : 6)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
+        .clipShape(.rect(cornerRadius: 10))
+        .contentShape(.rect(cornerRadius: 10))
+    }
+}
+
+struct PlayReceiverStandby: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                PlayPrintImage(art: "play-connect-nearby")
+                    .frame(height: min(geometry.size.height * 0.49, 240))
+                VStack(spacing: 3) {
+                    Text(title)
+                        .font(MotionBrand.font(.extraBoldItalic, geometry.size.height < 430 ? 28 : 37))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(detail)
+                        .font(MotionBrand.font(.medium, 16))
+                        .foregroundStyle(PlayPrint.ivory.opacity(0.9))
+                }
+                .multilineTextAlignment(.center)
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .foregroundStyle(PlayPrint.ivory)
+                .background(Color(hex: "39205F"))
+            }
+            .frame(maxWidth: 610)
+            .clipShape(.rect(cornerRadius: 12))
+            .padding(.horizontal, 20).padding(.top, 42)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(PlayPrint.solid.ignoresSafeArea())
+    }
+}
+
+/// A connected TV shows the choices; this phone is the controller (arrows + Select + Back) once the screen is ready. Before that (the
+/// connection step: how to mirror, pairing) it keeps the touch screen.
 struct PlayFlowRemote: View {
     @Bindable var flow: PlayFlow = .shared
+    @Bindable var session: SportsSession = .shared
+    var body: some View {
+        if session.displayConnected && flow.step != .connection { PlayFlowPad(flow: flow) }
+        else { PlayFlowScreen(flow: flow, remote: true) }
+    }
+}
+
+/// The remote: what the TV has lit, the arrows, a big Select, then Invite + Back along the bottom: the same layout as the menu's
+/// remote (MenuPointerPad), so Back stays where the thumb knows it (Adnan 12-06: "back button shouldn't be moved").
+struct PlayFlowPad: View {
+    @Bindable var flow: PlayFlow
+    @State private var pressed = false
+    private var lit: String { flow.options.first(where: { $0.id == flow.focusID })?.title ?? "Use the arrows" }
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                MotionWordmark(size: 30)
+                PlayTitle(text: flow.title, size: 26, tracking: -0.5)
                 Spacer()
-                Text("STEP \(flow.step.rawValue) OF 3").font(MotionBrand.font(.semiBold, 14)).tracking(2.5).foregroundStyle(MotionBrand.n300)
             }
+            .frame(height: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(flow.title.uppercased()).font(MotionBrand.font(.semiBold, 15)).tracking(3).foregroundStyle(MotionBrand.n300).lineLimit(1)
-                Text(flow.lit?.title ?? "Use the arrows").font(MotionBrand.font(.extraBoldItalic, 44)).foregroundStyle(MotionBrand.gold)
-                    .lineLimit(1).minimumScaleFactor(0.6).accessibilityIdentifier("play-remote-lit")
-                Text(flow.notice.isEmpty ? (flow.lit.map { $0.lock ?? $0.line } ?? "") : flow.notice)
-                    .font(MotionBrand.font(.medium, 15)).foregroundStyle(flow.lit?.enabled == false || !flow.notice.isEmpty ? MotionBrand.gold : .white.opacity(0.9))
-                    .lineLimit(2)
+                Text("SELECTED").font(MotionBrand.font(.semiBold, 15)).tracking(3.5).foregroundStyle(MotionBrand.n300)
+                Text(lit).font(MotionBrand.font(.extraBoldItalic, 44)).foregroundStyle(MotionBrand.gold).lineLimit(1).minimumScaleFactor(0.6)
+                    .accessibilityIdentifier("play-pointing")
+                if !flow.notice.isEmpty { Text(flow.notice).font(MotionBrand.font(.medium, 15)).foregroundStyle(.white.opacity(0.9)) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            MenuArrowPad { flow.move($0); haptic() }
+            MenuArrowPad { flow.moveFocus($0) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityIdentifier("play-remote-arrows")
-            Button { flow.select(); haptic(.medium) } label: {
-                Text("SELECT").font(MotionBrand.font(.extraBoldItalic, 36)).frame(maxWidth: .infinity).frame(height: 110)
+                .accessibilityIdentifier("play-arrows")
+            ZStack {
+                ZStack(alignment: .bottom) {
+                    RoundedRectangle(cornerRadius: 32, style: .continuous).fill(MotionBrand.goldDeep)
+                    RoundedRectangle(cornerRadius: 32, style: .continuous)
+                        .fill(LinearGradient(colors: [MotionBrand.gold, MotionBrand.goldWordmark], startPoint: .top, endPoint: .bottom))
+                        .padding(.bottom, pressed ? 0 : 6)
+                }
+                Text("SELECT").font(MotionBrand.font(.extraBoldItalic, 36)).foregroundStyle(MotionBrand.navyInk)
             }
-            .buttonStyle(MotionButtonStyle(kind: .primary, height: 110)).accessibilityIdentifier("play-remote-select")
-            Button { flow.back(); haptic() } label: { Label(flow.step == .device ? "Home" : "Back", systemImage: "chevron.left") }
-                .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("play-remote-back")
+            .frame(height: 120)
+            .scaleEffect(pressed ? 0.95 : 1).animation(.easeOut(duration: 0.12), value: pressed)
+            .shadow(color: MotionBrand.shadowInk.opacity(0.43), radius: 14, y: 12)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { _ in if !pressed { pressed = true } }
+                .onEnded { _ in pressed = false; flow.chooseFocused() })
+            .accessibilityElement().accessibilityLabel("Select").accessibilityAddTraits(.isButton)
+            .accessibilityAction { flow.chooseFocused() }
+            .accessibilityIdentifier("play-select")
+            HStack(spacing: 12) {
+                Button { ClubHub.shared.inviteFriends() } label: { Label("Invite", systemImage: "paperplane.fill") }
+                    .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("play-invite-friends")
+                Button { flow.back() } label: { Label("Back", systemImage: "chevron.left") }
+                    .buttonStyle(MotionButtonStyle(kind: .secondary)).accessibilityIdentifier("play-flow-back")
+            }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
         .background(ZStack { MotionBrand.background; RadialGradient(colors: [MotionBrand.lift.opacity(0.55), .clear], center: .center, startRadius: 0, endRadius: 360) }.ignoresSafeArea())
         .preferredColorScheme(.dark)
-        .accessibilityIdentifier("play-remote")
-    }
-    private func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
-        if SportsSession.shared.haptics { UIImpactFeedbackGenerator(style: style).impactOccurred() }
+        .accessibilityIdentifier("play-remote-pad")
     }
 }
 

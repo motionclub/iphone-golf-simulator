@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace MotionSports.Brand
+namespace MotionClub.Brand
 {
     /// The brand lean (menu mock 10-28, CSS skewX(-14deg)): shears a graphic's vertices sideways, x += (y - centre) · tan(angle), so
     /// a fill becomes a forward-leaning parallelogram. A mesh effect rather than a rotated rect: the top and bottom stay level and a

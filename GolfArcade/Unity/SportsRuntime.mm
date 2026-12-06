@@ -226,6 +226,21 @@ static void SportsCaptureTrampoline(const char *json) {
 - (NSString*)tennisResult { char buffer[1024]; if(!_readResult || !_readResult(buffer,sizeof(buffer))) return nil; return [NSString stringWithUTF8String:buffer]; }
 - (void)clearTennisResult { if(_setResult) _setResult(""); }
 - (double)clock { return _clock ? _clock() : NSProcessInfo.processInfo.systemUptime; }
+- (BOOL)screenCastAvailable {
+    return dlsym(RTLD_DEFAULT, "SportsSetScreenCast") != nullptr;
+}
+- (BOOL)startScreenCast:(void (^)(CVPixelBufferRef, double))handler {
+    using SetScreenCast = void (*)(void (^)(CVPixelBufferRef, double));
+    auto set = reinterpret_cast<SetScreenCast>(dlsym(RTLD_DEFAULT, "SportsSetScreenCast"));
+    if (!set) return NO;
+    set(handler);
+    return YES;
+}
+- (void)stopScreenCast {
+    using SetScreenCast = void (*)(void (^)(CVPixelBufferRef, double));
+    auto set = reinterpret_cast<SetScreenCast>(dlsym(RTLD_DEFAULT, "SportsSetScreenCast"));
+    if (set) set(nil);
+}
 - (BOOL)captureAvailable { return _captureStart && _captureStop && _captureActive && _captureVoice && _captureSetCallback; }
 - (BOOL)startCapture:(NSString*)configJSON {
     if(![self captureAvailable]) return NO;

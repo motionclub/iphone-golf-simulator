@@ -221,7 +221,7 @@ struct DailySharePainter {
         squares(ctx, center: CGPoint(x: c.x, y: c.y + 46 * k), side: 54 * k)
         text(ctx, "CAN YOU BEAT IT?", center: CGPoint(x: c.x, y: c.y + 140 * k), size: 64 * k, fill: Self.gold)
         let rank = card.top.flatMap { $0 > 0 ? "Top \($0)% in the world today" : nil }
-        let name = "Daily Hole in One #\(card.number)  ·  MotionSports"
+        let name = "Daily Hole in One #\(card.number)  ·  MotionClub"
         if shape == .tall {   // (two lines: one would run off a phone-width frame)
             if let rank { text(ctx, rank, center: CGPoint(x: c.x, y: c.y + 214 * k), size: 26 * k, fill: Self.white, stroke: 0) }
             text(ctx, name, center: CGPoint(x: c.x, y: c.y + (rank == nil ? 214 : 254) * k), size: 26 * k, fill: Self.white, stroke: 0)
@@ -347,11 +347,11 @@ struct DailySharePainter {
         ctx.addLine(to: CGPoint(x: pole.maxX, y: pole.minY + r.height * 0.32)); ctx.closePath(); ctx.fillPath()
     }
 
-    /// "MotionSports", bottom right of the picture (or where asked).
+    /// "MotionClub", bottom right of the picture (or where asked).
     private func mark(_ ctx: CGContext, at p: CGPoint? = nil, size: CGFloat? = nil, centered: Bool = false) {
         let s = size ?? 30 * k
         let (motion, motionOutline) = line("Motion", size: s, fill: Self.white, stroke: 8)
-        let (sports, sportsOutline) = line("Sports", size: s, fill: Self.gold, stroke: 8)
+        let (sports, sportsOutline) = line("Club", size: s, fill: Self.gold, stroke: 8)
         let a = CGFloat(CTLineGetTypographicBounds(motion, nil, nil, nil)), b = CGFloat(CTLineGetTypographicBounds(sports, nil, nil, nil))
         let origin = p.map { CGPoint(x: centered ? $0.x - (a + b) / 2 : $0.x, y: $0.y) }
             ?? CGPoint(x: video.maxX - a - b - 30 * k, y: video.maxY - 34 * k)
