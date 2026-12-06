@@ -46,7 +46,6 @@ The name is written **MotionClub**: one word, the same two-tone wordmark (white 
 |---|---|
 | Bundle ID `com.adnanandrew.motionsports` | A new bundle ID is a **new app** on the App Store: you'd lose the store page, ratings, TestFlight testers, Game Center scores and iCloud data. Players never see it. |
 | iCloud container `iCloud.com.adnanandrew.motionsports` | Containers can't be renamed, and online status and party codes live there. |
-| Live Game Center board `motionsports.daily.holeinone` | Leaderboard IDs are permanent in App Store Connect, and players never see them. |
 | Analytics salt `motionsports-analytics-v1`, Supabase table `motionsports_events`, `MotionSportsTelemetry` | Changing the salt resets every player's anonymous ID and breaks the dashboard's history. |
 | Club Hub `HUB_BUNDLE_IDS` (`club-hub/fly.toml`) | It must match the bundle ID. |
 | Notification key `"MotionSports"` (only its value changes, see section 1) | Old subscriptions ask for that key. |
@@ -55,7 +54,13 @@ Bonjour service types (`_motionparty`, `_motionnear`, `_motionscreen`) don't con
 
 ## 4. Outside the code (Adnan, or art)
 
-1. **Name check first:** App Store availability of "MotionClub: Party Games", plus a trademark search. The 12-05 name-change chat flagged a possible conflict for MotionSports; "Motion Club" should get the same check.
+1. **Name check (done 12-06):**
+   - App Store (US search): no game uses MotionClub. Two small non-game apps share the words: "The Motion Club" (women's fitness) and "MOTION CLUB" (event photo booth, 0 ratings).
+   - Apple accepted "MotionClub: Party Games" as the 1.1 app name. App names must be unique on the store, so that name is held.
+   - Trademark (web search, not a legal search): nothing registered as "Motion Club" for games or software turned up. The near matches are Motion Clubhouse (clothing retail) and Motion Only Club (clothing).
+   - The old name had a real problem: a MOTIONSPORTS mark exists (serial 85079134).
+   - A USPTO search in classes 009/041, or a lawyer, before launch marketing is still worth it.
+   Original note: App Store availability of "MotionClub: Party Games", plus a trademark search. The 12-05 name-change chat flagged a possible conflict for MotionSports; "Motion Club" should get the same check.
 2. **App Store Connect:**
    - Edit the app name, subtitle, description, keywords and promotional text. The new name ships with the next version you submit.
    - Remake screenshots and the app preview that show the old logo or name.
@@ -66,7 +71,11 @@ Bonjour service types (`_motionparty`, `_motionnear`, `_motionscreen`) don't con
 6. **Trailer** (`work/trailer-1112`): title cards say MotionSports. Re-render only if it will be used.
 7. **Brand guide:** the PDF and `motionsports_tokens.json` are referenced in comments but are not in the repo. Update them wherever you keep them.
 
-## 5. Decision needed
+## 5. Leaderboards (done 12-06)
+
+App Store Connect had no boards at all, so all 19 were created as `motionclub.*`. That includes `motionclub.daily.holeinone`, whose id in code changed to match. Details are in `work/appstore-1206/README.md`.
+
+### Old note
 
 **Season leaderboards:** the new season boards (`motionsports.career.xp`, `motionsports.s0.xp` and 15 more in `Leaderboards.swift` / `SeasonCalendar.swift`) are still waiting for you to create them in App Store Connect. If you haven't created them, I can switch them to a `motionclub.` prefix now, so all new boards carry the new name. The live hole-in-one board keeps its ID. If you already created them, they stay `motionsports.`; players never see IDs either way.
 

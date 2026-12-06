@@ -51,7 +51,7 @@ struct HoleInOneStanding: Equatable, Sendable {
 final class DailyHoleInOne {
     static let shared = DailyHoleInOne()
     /// The App Store Connect leaderboard: recurring, every day from 12 midnight Eastern, integer score, high to low (work/daily-hole-in-one/README.md).
-    nonisolated static let leaderboardID = "motionsports.daily.holeinone"
+    nonisolated static let leaderboardID = "motionclub.daily.holeinone"
     nonisolated static let shotCount = 3, maxShot = 1000, maxMissShot = 800
     nonisolated static var maxTotal: Int { shotCount * maxShot }
     nonisolated static let boardSize = 50

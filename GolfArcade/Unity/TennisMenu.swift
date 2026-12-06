@@ -354,7 +354,6 @@ final class TennisMenu {
             // Change court after a match: the same match again, but the court picker first.
             if let launch { result = nil; postMatch = nil; launchOrigin = hubAfter(launch); begin(launch, onPhone: !session.displayConnected) }
         case "homePlay": show(.party)
-        // Aim calibration: a practice court where the player swings at left / straight / right targets (SportsSession.beginAimingSetup)
         case "campaignPlay":
             if campaign.unlocked(selectedRound) { play(round: selectedRound) } else { refuse("Win the previous round to unlock") }
         case "quickStart":
