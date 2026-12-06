@@ -20,6 +20,7 @@ Shader "GolfArcade/TennisCloth"
         _RimPower ("Rim power", Range(0.5,8)) = 3.5
         _RimStrength ("Rim strength", Range(0,1)) = 0.2
         _Exposure ("Cloth exposure", Range(0.2,1.5)) = 0.7
+        [HideInInspector] _ShoeZones ("PORT 12-06: shoe zone finishes from mask A (id/15)", Float) = 0
         _Knee ("Highlight knee", Range(0.3,0.95)) = 0.7
         _WeaveMap ("Weave: normal xy, thread break", 2D) = "gray" {}
         _WeaveTile ("Weave tiles per UV unit", Float) = 120
@@ -72,7 +73,7 @@ Shader "GolfArcade/TennisCloth"
             CBUFFER_START(UnityPerMaterial)
                 float4 _ClothAuditColor;
                 float4 _BaseColor, _TrimColor; half4 _RimColor; float4 _WeaveMap_ST; float4 _NormalMap_ST, _MaskMap_ST;
-                half _Smoothness, _Wrap, _RimPower, _RimStrength, _Exposure, _Knee;
+                half _Smoothness, _Wrap, _RimPower, _RimStrength, _Exposure, _Knee, _ShoeZones;
                 float _WeaveTile, _WeaveAngle;
                 half _WeaveNormal, _WeaveThread, _SheenStrength, _SheenPower;
                 half _UseGarmentMaps, _NormalStrength, _AOStrength;
@@ -360,6 +361,13 @@ Shader "GolfArcade/TennisCloth"
                 if (_StylePass > .5h && _KnitShow < .5h) { threadBreak = lerp(1, threadBreak, .25h); mottle = lerp(1, mottle, .3h); }   // smooth performance poly: little thread speckle
                 half3 albedo = lerp(_BaseColor.rgb, _TrimColor.rgb, mask.b) * threadBreak * mottle;
                 albedo *= realHeather;
+                if (_ShoeZones > .5h) {   // PORT 12-06 shoe chat zones: 5 lining, 7 laces, 8 midsole, 9 outsole, 10 sole (tread)
+                    half sz = floor(mask.a * 15 + .5h);
+                    if (sz > 7.5h && sz < 8.5h) { albedo = half3(.86h, .85h, .82h) * mask.g; smoothness = .55h; sheen = 0; }
+                    else if (sz > 8.5h && sz < 10.5h) { albedo = half3(.07h, .07h, .075h); smoothness = .32h; sheen = 0; }
+                    else if (sz > 6.5h && sz < 7.5h) { albedo = lerp(_BaseColor.rgb, half3(1, 1, 1), .5h); smoothness = .15h; }
+                    else if (sz > 4.5h && sz < 5.5h) { albedo = _BaseColor.rgb * .45h; }
+                }
                 if (_MaterialMatte > .5 && v3) {
                     // Bundles of knit loops and woven ribs remain readable in a close
                     // gameplay view. Derivative filtering leaves the atlas average

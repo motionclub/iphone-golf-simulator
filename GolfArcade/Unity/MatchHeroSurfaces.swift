@@ -80,6 +80,8 @@ typealias HeroColor = NSColor
             if look.shader == "Universal Render Pipeline/Lit" {
                 mat=SCNMaterial();mat.lightingModel = .physicallyBased;mat.diffuse.contents=flatColour(tint)
                 mat.metalness.contents=look.metallic ?? 0;mat.roughness.contents=1-look.smoothness
+                // PORT 12-06: the Hero1130 eyes are their own textured mesh (iris + sclera in the map): show the map, not a flat white ball
+                if !look.baseMap.isEmpty, let map=image(look.baseMap,linear:false) { mat.diffuse.contents=map }
             } else {
                 mat = look.isCloth ? cloth(look, tint: tint, sceneScale: sceneScale, trim: trimColour, edges: part?.hasEdges == true) : character(look, tint: tint, lid: part?.hasLid == true, skinChannel: part?.hasSkinUV == true ? part?.skinUVChannel : nil)
             }

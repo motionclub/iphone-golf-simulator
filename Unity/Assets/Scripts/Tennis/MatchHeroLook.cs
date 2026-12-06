@@ -547,6 +547,7 @@ namespace GolfArcade.Tennis
                         m.SetFloat("_StylePass", 1); m.SetFloat("_StyleSmooth", .35f); m.SetFloat("_StyleSpec", 0); m.SetFloat("_StyleEnv", 0);
                         m.SetFloat("_StyleAOFloor", .70f); m.SetFloat("_StyleRamp", .06f); m.SetFloat("_StyleSheen", 0); m.SetFloat("_StyleValueCap", 1); m.SetFloat("_StyleSat", 1); m.SetFloat("_StyleCool", 0);
                         m.SetFloat("_StyleFill", .22f); m.SetFloat("_StyleDewarm", .8f);
+                        if (female && kitSport == "Bowling") m.SetFloat("_StyleSmooth", .22f);   // PORT step 3: her dark bowling trousers, matte
                         if (HeroShoeShape.Presence) { m.SetFloat("_StyleValueCap", .88f); m.SetFloat("_StyleSat", .94f); m.SetFloat("_StyleCool", .4f); m.SetFloat("_StyleFill", .15f); }
                     }
                     if (styleKit)
@@ -558,6 +559,8 @@ namespace GolfArcade.Tennis
                         m.SetFloat("_StyleSheen", 0); m.SetFloat("_StyleValueCap", 1); m.SetFloat("_StyleSat", 1); m.SetFloat("_StyleCool", 0);
                         m.SetFloat("_StyleFill", .30f); m.SetFloat("_StyleDewarm", .8f);
                         if (female && HeroShoeShape.Depth) { m.SetFloat("_StyleSmooth", .50f); m.SetFloat("_StyleSpec", .45f); m.SetFloat("_StyleEnv", .18f); m.SetFloat("_StyleAOFloor", .50f); }
+                        // PORT step 3 (12-06, look chat): her bowling top is poplin: matte cloth, not the glossy FN7 shirt finish
+                        if (female && kitSport == "Bowling") { m.SetFloat("_StyleSmooth", .30f); m.SetFloat("_StyleSpec", .15f); m.SetFloat("_StyleEnv", .04f); }
                         if (HeroShoeShape.Presence)
                         {
                             // a saturated pick no longer clips to one flat colour: the build under the shirt reads in sun as well as in the studio
@@ -720,14 +723,16 @@ namespace GolfArcade.Tennis
             foreach (var (part, r) in Hero1130Body.Garments(this))
             {
                 if (!r) continue;
-                string role = part == "Top" ? RoleShirt : part == "Bottom" ? RoleShorts : part == "Shoes" ? RoleShoe : part == "Socks" ? RoleSock : null;
+                // PORT step 3 (12-06): the dress's undershorts are part of the dress: they take the dress (shirt) colour role
+                string role = part == "Top" ? RoleShirt : part == "Bottom" ? (female && Hero1130Body.Worn(this) == "tennis" ? RoleShirt : RoleShorts) : part == "Shoes" ? RoleShoe : part == "Socks" ? RoleSock : null;
                 var m = r.sharedMaterial;
                 if (gameShaders && role != null)
                 {
                     // tag "H1130_*": no classic detail maps (they are cut for the classic garment UVs)
                     // ROUND 3: outfit garments with their own construction maps take the shirt / bottom finish (FN7) like the classic kit
-                    string ctag = Hero1130Body.MapsFor(r.sharedMesh).normal && (part == "Top" || part == "Bottom") ? part : "H1130_" + part;
+                    string ctag = Hero1130Body.MapsFor(r.sharedMesh).normal && (part == "Top" || part == "Bottom" || part == "Shoes" || part == "Socks") ? part : "H1130_" + part;   // PORT step 2: rebuilt shoes / socks carry maps
                     m = ClothSurface(OnShader(m, ClothShader, role + " (hero)"), role, ctag, r.sharedMesh, 0, r.transform.lossyScale.x);
+                    if (ctag == "Shoes" && m.HasProperty("_ShoeZones")) m.SetFloat("_ShoeZones", 1);   // PORT step 2: midsole / outsole / laces / lining finishes from the shoe mask's zone ids
                     if (StarterColour(role, out var starter)) { if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", starter); if (m.HasProperty("_Color")) m.SetColor("_Color", starter); }
                     // ROUND 3: the outfit's trim (collar / cuffs / armholes) starts on the starter shade, not black; SetKit derives it from the pick
                     if (ctag == part && kitSport != "Bowling" && m.HasProperty("_TrimColor")) m.SetColor("_TrimColor", KitTint(StarterTrim(role)));

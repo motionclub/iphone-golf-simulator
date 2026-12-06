@@ -376,6 +376,8 @@
     },
     "parts": [
         "Bottom",
+        "Eye_L",
+        "Eye_R",
         "Shoes",
         "Socks",
         "Top"

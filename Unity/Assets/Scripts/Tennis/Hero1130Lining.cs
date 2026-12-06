@@ -16,7 +16,7 @@ namespace GolfArcade.Tennis
     /// HERO_1130_LINING=0 = off; HERO_1130_LINING_MM (offset, default 1), HERO_1130_LINING_CM (reach, default 16).
     public static class Hero1130Lining
     {
-        public static bool On = Environment.GetEnvironmentVariable("HERO_1130_LINING") != "0";
+        public static bool On = Environment.GetEnvironmentVariable("HERO_1130_LINING") == "1";   // PORT step 2 (12-06): off by default, the rebuilt garments carry their own hide lists (HERO_1130_LINING=1 = on)
         public static float Offset = Env("HERO_1130_LINING_MM", 1f) / 1000f;
         public static float Reach = Env("HERO_1130_LINING_CM", 16f) / 100f;
         /// Also line the TUCK band (skin drawn under the cloth at its openings, pulled in by the outfit's tuck): where that skin would push out

@@ -1,0 +1,32 @@
+{
+ "id": "white_male",
+ "rollout": false,
+ "specTintMix": 0.0,
+ "scatterWeight": 0.3,
+ "scatterRadius": [
+  1.0,
+  0.42,
+  0.25
+ ],
+ "roughMult": 1.0,
+ "specLevel": 0.62,
+ "hairSpec": 0.25806451612903225,
+ "rimAO": 0,
+ "val": 1.0,
+ "sat": 1.0,
+ "eyes": {
+  "Eye_L": {
+   "iris_uv": 0.26023177247670093,
+   "pupil_uv": 0.10929734444021437,
+   "radius_m": 0.014956505969166756,
+   "texels_front": 204676
+  },
+  "Eye_R": {
+   "iris_uv": 0.26023177247670093,
+   "pupil_uv": 0.10929734444021437,
+   "radius_m": 0.014956377446651459,
+   "texels_front": 204676
+  }
+ },
+ "hairRGB": null
+}
