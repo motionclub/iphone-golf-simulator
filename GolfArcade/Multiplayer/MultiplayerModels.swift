@@ -384,7 +384,7 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
         return split.count <= 1 && (split.isEmpty || participants.filter { $0.seat >= 0 && $0.view != .split }.allSatisfy { $0.view == .controllerOnly })
     }
     /// The golf courses (Unity's Course keys).
-    static let golfVenues = ["cliffside", "wildisles", "magma"]
+    static let golfVenues = ["wildisles", "cliffside", "magma"]   // (the picker's easiest-first order, GolfCourseChoice)
     /// Still accepted for golf: the shared "resort" default and the old Meadow Run course of earlier lobbies.
     private static let legacyGolfVenues = ["resort", "meadow"]
     static func validVenue(_ venue: String, sport: MultiplayerSport) -> Bool {

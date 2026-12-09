@@ -191,9 +191,9 @@ final class LocalMultiplayerTransport: RejoiningTransport {
             }
         } }
         udp.stateUpdateHandler = { [weak self] state in
-            if case .ready = state { Task { @MainActor in guard let self, self.generation == epoch else { return }; self.udpPort = udp.port?.rawValue } }
+            if case .ready = state { Task { @MainActor [weak self] in guard let self, self.generation == epoch else { return }; self.udpPort = udp.port?.rawValue } }
             // (a failed datagram listener is opened again; guests that dial back learn its new port, the others use TCP meanwhile)
-            if case .failed = state { Task { @MainActor in
+            if case .failed = state { Task { @MainActor [weak self] in
                 guard let self, self.generation == epoch, self.udpListener === udp else { return }
                 udp.cancel(); self.udpListener = nil; self.udpPort = nil
                 try? await Task.sleep(for: .seconds(1))

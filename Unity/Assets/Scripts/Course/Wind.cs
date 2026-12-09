@@ -29,15 +29,16 @@ namespace GolfArcade.Course
         /// Calm, Light, Moderate or Strong, for the HUD.
         public string Strength => IsCalm ? "Calm" : SpeedMPH < ModerateMPH ? "Light" : IsStrong ? "Strong" : "Moderate";
 
-        /// A hole's wind, from any direction (11-19: wind is part of every hole, not an event): one hole in twenty near
-        /// calm (0–2 mph), a third light (5–9), the most moderate (10–14) and one in five strong (15–20).
+        /// A hole's wind, from any direction (11-19: wind is part of every hole, not an event). 12-08 (Andrew: "decrease the wind"),
+        /// about half the 11-19 draw: one hole in seven near calm (0–2 mph), most light (3–6), a third a breeze (7–10) and one in
+        /// twelve fresh (11–13); never strong on an ordinary hole. (A gusty day, a storm and a hurricane round still blow, RoundEvents.)
         public static Wind Random(System.Random rng)
         {
             double band = rng.NextDouble(), within = rng.NextDouble();
-            double speed = band < 0.05 ? Math.Round(2 * within)
-                : band < 0.40 ? 5 + Math.Round(4 * within)
-                : band < 0.80 ? ModerateMPH + Math.Round(4 * within)
-                : StrongMPH + Math.Round(5 * within);
+            double speed = band < 0.15 ? Math.Round(2 * within)
+                : band < 0.60 ? 3 + Math.Round(3 * within)
+                : band < 0.92 ? 7 + Math.Round(3 * within)
+                : 11 + Math.Round(2 * within);
             return new Wind(speed, Math.Round(rng.NextDouble() * 360 - 180));
         }
 

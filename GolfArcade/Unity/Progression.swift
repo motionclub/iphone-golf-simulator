@@ -465,7 +465,8 @@ enum GolfForecast {
     /// The course the day's round is played on: each in turn.
     static func course(for day: Int) -> GolfCourseChoice {
         let n = Calendar.current.ordinality(of: .day, in: .era, for: date(of: day)) ?? 0
-        let all = GolfCourseChoice.allCases
+        // (the 11-29 rotation, not the picker's easiest-first order: the daily schedule stays as it was)
+        let all: [GolfCourseChoice] = [.cliffside, .wildisles, .magma]
         return all[n % all.count]
     }
     static func holes(on course: GolfCourseChoice) -> Int { Int(course.card.split(separator: " ").first ?? "") ?? 3 }

@@ -118,12 +118,16 @@ namespace GolfArcade.Tennis
             var s = For(Current);
             if (!on) { urp.shadowDistance = s.ShadowDistance; urp.shadowCascadeCount = s.ShadowCascades; return; }
             urp.shadowDistance = GolfShadowDistance;
-            // (four cascades keep the address shadow sharpest; two cost half the shadow passes and read the same in flight)
-            urp.shadowCascadeCount = Current == Tier.High ? 4 : 2;
+            // (12-07: two cascades on every tier. Four kept the address shadow a touch sharper but drew every shadow caster four times a
+            // frame; golf was the one sport behind 60 fps (58.9 against 64) with ~9x the frames over 50 ms of tennis and bowling)
+            urp.shadowCascadeCount = 2;
             urp.cascade2Split = .18f;
             urp.cascade4Split = new Vector3(.05f, .14f, .38f);
         }
-        public static float GolfShadowDistance => Current == Tier.High ? 320 : Current == Tier.Standard ? 260 : 180;
+        /// 12-07: was 320 / 260 / 180 m. Past ~200 m a shadow is a few pixels from the tee or the flight camera; each metre cut is casters
+        /// (trees, cliffs, the gallery) the shadow pass no longer draws. A shadow edge can now show far down a long hole: check the
+        /// flyover and the drive (IntroReviewFilm) before cutting further.
+        public static float GolfShadowDistance => Current == Tier.High ? 240 : Current == Tier.Standard ? 200 : 150;
 
         /// Screen-space AO is the most expensive effect; only the High tier keeps it.
         static void SetAmbientOcclusion(bool on)

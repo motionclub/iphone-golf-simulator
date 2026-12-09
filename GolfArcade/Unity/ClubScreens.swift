@@ -526,6 +526,13 @@ struct GamePauseMenu: View {
                     Text("Turn your ringer on to feel your swing power and every hit.")
                 }
                 .listRowBackground(IslandUI.paper)
+                if session.sport == "golf" && session.phonePlay {
+                    Section {
+                        Toggle("Putt distance", isOn: $session.golfShotDistance).accessibilityIdentifier("pause-golf-shot-distance")
+                    } header: { Text("Golf") } footer: {
+                        Text("Show how far each putt is, and how far it will roll as you pull back, big over the game.")
+                    }
+                }
                 if session.sport == "tennis" {
                     Section("Tennis") {
                         Button("Point at the TV again") { session.menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true; session.beginAxisCapture(); dismiss() }

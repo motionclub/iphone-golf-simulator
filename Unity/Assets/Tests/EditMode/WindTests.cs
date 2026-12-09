@@ -109,9 +109,10 @@ namespace GolfArcade.Tests
                 if (w.SpeedMPH >= Wind.ModerateMPH) moderateUp++;
                 if (w.SpeedMPH <= 2) calm++;
             }
-            Assert.That(strong / (double)n, Is.InRange(0.17, 0.23), "one hole in five blows 15 mph or more");
-            Assert.That(moderateUp / (double)n, Is.InRange(0.55, 0.65), "most holes are 10 mph or more");
-            Assert.That(calm / (double)n, Is.InRange(0.03, 0.07), "a still hole is the rare one");
+            // 12-08: the calmer draw (about half the 11-19 wind)
+            Assert.AreEqual(0, strong, "an ordinary hole never blows 15 mph or more");
+            Assert.That(moderateUp / (double)n, Is.InRange(0.12, 0.22), "a 10 mph+ hole is the exception");
+            Assert.That(calm / (double)n, Is.InRange(0.12, 0.18), "about one hole in seven is near still");
             Assert.AreEqual("Strong", new Wind(18, 0).Strength);
             Assert.AreEqual("Moderate", new Wind(12, 0).Strength);
             Assert.AreEqual("Light", new Wind(5, 0).Strength);

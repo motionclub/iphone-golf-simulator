@@ -759,7 +759,7 @@ namespace GolfArcade.Game
             StartRound();
         }
 
-        void OnDestroy() { Haptics.Release(); Swing?.Stop(); Time.timeScale = 1f; ListenToRoom(null); GolferStyle.Unwear(); GolfArcade.Tennis.TennisQuality.SetGolfShadows(false); }
+        void OnDestroy() { Haptics.Release(); Swing?.Stop(); Time.timeScale = 1f; ListenToRoom(null); GolferStyle.Unwear(); GolfArcade.Tennis.TennisQuality.SetGolfShadows(false); HolePreload.Stop(); }
 
         void ListenToRoom(OnlineRoom room)
         {
@@ -2105,6 +2105,7 @@ namespace GolfArcade.Game
         /// instead of freezing it; errors.log keeps the details (ErrorGuard).
         void Update()
         {
+            HolePreload.Tick();
             IntroMusic.Drive(chosenCourse, Current == State.Intro);
             if (Current == State.Intro) GameVoice.WelcomeOnce(chosenCourse);
             if (sounds) sounds.Atmosphere(chosenCourse, Current is State.Intro or State.Aim or State.Flight or State.Result or State.HoleDone,

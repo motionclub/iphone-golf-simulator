@@ -81,6 +81,7 @@ namespace GolfArcade.Game
             yield return null;
             holeOutCard?.Hide();   // the last hole's result stays up until the cover is over it
 
+            HolePreload.Stop();   // (whatever is still loading finishes on the spot as the build reads it)
             var steps = StartHoleSteps(index);
             double previous = watch.Elapsed.TotalMilliseconds;
             while (true)
@@ -111,6 +112,15 @@ namespace GolfArcade.Game
             while (loadingCover.ShownFor < LoadCoverMinimum) yield return null;
             loadingHole = false;
             loadingCover.Hide();
+            PreloadNextHole();
+        }
+
+        /// 12-07: the next hole's models start loading now, in the background, while this one is played (Course/HolePreload.cs).
+        void PreloadNextHole()
+        {
+            int next = holeIndex + 1;
+            if (course?.Holes == null || next >= course.Holes.Length) { HolePreload.Stop(); return; }
+            HolePreload.Start(course.Holes[next]);
         }
     }
 }

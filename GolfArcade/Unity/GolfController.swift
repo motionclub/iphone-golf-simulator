@@ -45,6 +45,8 @@ struct GolfControllerReading: Codable {
     static let reference = Self(hole: 21, name: "Obsidian Slab", par: 3, yards: 166, wind: 7, windDegrees: 90,
                                 clubIndex: 7, clubName: "Lob Wedge", clubYards: 50, aimDegrees: -3)
     #endif
+    /// A putt's feet to the cup.
+    var puttFeet: Double { yards * 3 }
     var aimLabel: String {
         abs(aimDegrees) < 0.5 ? "STRAIGHT" : "\(Int(abs(aimDegrees).rounded()))° \(aimDegrees < 0 ? "LEFT" : "RIGHT")"
     }
@@ -144,11 +146,14 @@ enum GolfAimStick {
     /// How far one point of thumb travel moves the aim's unit direction: about 0.2° per point (the trackpad's 11-16 gain).
     static let pointerGain: CGFloat = 0.0035
     /// Each drag is sorted once, after this much travel: mostly vertical is a look slide, anything else aims, for the rest of it.
-    static let decideAfter: CGFloat = 12
+    /// (12-08, "make it easier to aim the joystick": 14 points and clearly vertical, 1.8× the sideways travel, so a diagonal aim
+    /// drag no longer flies the camera up instead of turning the shot; it was 12 points and 1.15×)
+    static let decideAfter: CGFloat = 14
+    static let lookSteepness: CGFloat = 1.8
     enum Axis { case aim, look }
     static func axis(translation t: CGSize) -> Axis? {
         guard hypot(t.width, t.height) >= decideAfter else { return nil }
-        return abs(t.height) > abs(t.width) * 1.15 ? .look : .aim
+        return abs(t.height) > abs(t.width) * lookSteepness ? .look : .aim
     }
     /// A whole climb, golfer to full aerial view, in points of slide (the trackpad's 11-24 values).
     static let panelLookRange: CGFloat = 110
@@ -163,9 +168,16 @@ enum GolfAimStick {
               (v.height < 0) == (t.height < 0) else { return nil }
         return t.height < 0
     }
-    /// The aim direction `aim` (unit, +dx across right, +dy up the course) nudged by a thumb move of (`dx`, `dy`) screen points.
-    static func nudged(_ aim: CGVector, dx: CGFloat, dy: CGFloat) -> CGVector {
-        let x = aim.dx + dx * pointerGain, y = aim.dy - dy * pointerGain
+    /// Pointer acceleration (12-08, easier aiming): a thumb moving at `speed` points a second turns the aim this many times the
+    /// 0.2°-per-point gain. A slow, careful move is finer (0.6×, about 0.12° a point); an ordinary move is the 12-02 feel; a quick
+    /// swipe turns up to 3× as far, so a big change of aim no longer takes several swipes.
+    static let accelerationSpeed: CGFloat = 300
+    static func acceleration(speed: CGFloat) -> CGFloat { min(3, max(0.6, speed / accelerationSpeed)) }
+    /// The aim direction `aim` (unit, +dx across right, +dy up the course) nudged by a thumb move of (`dx`, `dy`) screen points,
+    /// moving at `speed` points a second (nil: an ordinary move, gain 1×).
+    static func nudged(_ aim: CGVector, dx: CGFloat, dy: CGFloat, speed: CGFloat? = nil) -> CGVector {
+        let gain = pointerGain * (speed.map(acceleration) ?? 1)
+        let x = aim.dx + dx * gain, y = aim.dy - dy * gain
         let n = max(0.001, hypot(x, y))
         return CGVector(dx: x / n, dy: y / n)
     }
@@ -195,6 +207,8 @@ struct GolfPhoneController: View {
     @State private var dragStartAim: CGVector?
     @State private var lookAtDragStart: Double = 0
     @State private var lastLookSent = -Double.infinity
+    /// The aim's angle (degrees) at the last haptic tick: a light tick every 2° the drag turns it, so the turn can be felt.
+    @State private var aimTickDegrees: Double?
     /// The last aim sent and when: a new drag soon after starts from it, not from the game's reading (4 a second, so it lags).
     @State private var lastPointer: CGVector?
     @State private var lastPointerAt = -Double.infinity
@@ -640,7 +654,19 @@ struct GolfPhoneController: View {
             }
         }
         if dragAxis == .look { slideLook(drag, range: lookRange, final: final); return }
-        if let last = lastDrag, let p = pointer { pointer = GolfAimStick.nudged(p, dx: drag.location.x - last.x, dy: drag.location.y - last.y) }
+        if let last = lastDrag, let p = pointer {
+            pointer = GolfAimStick.nudged(p, dx: drag.location.x - last.x, dy: drag.location.y - last.y,
+                                          speed: hypot(drag.velocity.width, drag.velocity.height))
+        }
+        if let p = pointer {
+            let degrees = atan2(Double(p.dx), Double(p.dy)) * 180 / .pi
+            if let tick = aimTickDegrees {
+                if abs(degrees - tick) >= 2 {
+                    aimTickDegrees = degrees
+                    if session.haptics { UISelectionFeedbackGenerator().selectionChanged() }
+                }
+            } else { aimTickDegrees = degrees }
+        }
         lastDrag = final ? nil : drag.location
         let now = ProcessInfo.processInfo.systemUptime
         // (every 1/60 s: at 1/30 the aim line, marker and golfer on the TV turned in steps while the stick moved)
@@ -665,7 +691,7 @@ struct GolfPhoneController: View {
         // (the TV's menu ring re-arms when the stick comes back to the middle)
         if canMenu { session.aimGolf(across: 0, forward: 0) }
         draggingAim = false; stickOffset = .zero
-        dragAxis = nil; lastDrag = nil; pointer = nil; dragStartAim = nil
+        dragAxis = nil; lastDrag = nil; pointer = nil; dragStartAim = nil; aimTickDegrees = nil
     }
     private func toggleAerial() {
         guard canAim && !canMenu else { return }
@@ -734,7 +760,41 @@ extension GolfPhoneController {
                     if session.golfControllerMap != nil || isDesignPreview { miniMap }
                 }.padding(12)
             }
+            if showsShotDistance {
+                shotDistanceCard.padding(.top, 18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity).allowsHitTesting(false)
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: showsShotDistance)
+    }
+
+    /// Phone-only play, lining up your own putt, with Putt distance on (pause menu).
+    private var showsShotDistance: Bool {
+        session.golfShotDistance && session.ready && session.loading.finished && session.golfPhase == "Aim"
+            && !session.paused && (reading.party?.myTurn ?? true) && !(reading.targets ?? []).isEmpty
+    }
+
+    /// The big see-through card over the game on a putt (12-08, "its hard to see" on a phone; putts only). At rest: the feet to
+    /// the cup. Pulling back (12-08, "say how many feet it will go as ur pulling back"): the feet this putt would roll on the flat,
+    /// counting up with the putter. No more than that (12-09, "cant make it so easy though"): no swing %, no short/past verdict,
+    /// no bar against the cup, and the cup's number goes while pulling; slope and break are still the player's to read.
+    private var shotDistanceCard: some View {
+        let live = session.golfPuttLoadFeet
+        let pulling = live > 0.05
+        let feet = Int((pulling ? live : reading.puttFeet).rounded())
+        return VStack(spacing: 2) {
+            Text(pulling ? "ROLLS" : "TO THE CUP").font(MapFont.semi(14)).tracking(1).foregroundStyle(skin.line)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                GolfControllerText(text: "\(feet)", size: 64, stroke: 3)
+                GolfControllerText(text: "FT", size: 26, stroke: 2)
+            }.fixedSize().contentTransition(.numericText()).animation(.easeOut(duration: 0.08), value: feet)
+        }
+        .padding(.horizontal, 26).padding(.vertical, 12)
+        .background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.55), lineWidth: 2))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(pulling ? "Putt rolls \(feet) feet" : "\(feet) feet to the cup")
+        .accessibilityIdentifier("golf-shot-distance")
     }
 
     private var miniMap: some View {

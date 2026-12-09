@@ -2,6 +2,14 @@ import XCTest
 @testable import GolfArcade
 
 @MainActor final class AnalyticsTests: XCTestCase {
+    /// 12-07: the game's stall count (NativeSportsSession "stalls") becomes match_performance fields; junk pairs are dropped.
+    func testStallLineBecomesPerformanceFields() {
+        let f = SportsSession.stallFields("unity_stalls=12;stall_render=4;stall_at=Flight:7,Address:2;broken;=x;gc_per_min=1.5")
+        XCTAssertEqual(f["unity_stalls"], "12"); XCTAssertEqual(f["stall_render"], "4")
+        XCTAssertEqual(f["stall_at"], "Flight:7,Address:2"); XCTAssertEqual(f["gc_per_min"], "1.5")
+        XCTAssertEqual(f.count, 4)
+        XCTAssertTrue(SportsSession.stallFields("").isEmpty)
+    }
     func testEventWritesExactlyOneLocalDiagnosticsLine() async throws {
         let event = "analytics_test_\(UUID().uuidString)"
         Analytics.clearEvents(); Analytics.track(event, ["step": "account", "result": "guest"])

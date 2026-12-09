@@ -142,6 +142,20 @@ final class GolfStickTrackpadTests: XCTestCase {
         XCTAssertEqual(GolfAimStick.axis(translation: CGSize(width: 6, height: -20)), .look, "a thumb's slide up drifts sideways a bit")
         XCTAssertEqual(GolfAimStick.axis(translation: CGSize(width: 20, height: -10)), .aim)
     }
+    /// 12-08, "make it easier to aim the joystick".
+    func testADiagonalAimDragStaysAim() {
+        XCTAssertEqual(GolfAimStick.axis(translation: CGSize(width: 12, height: -18)), .aim, "a diagonal drag turns the shot, not the camera")
+        XCTAssertNil(GolfAimStick.axis(translation: CGSize(width: 2, height: -12)), "not decided before 14 points")
+    }
+    func testQuickSwipesTurnFartherAndSlowMovesFiner() {
+        func degrees(_ speed: CGFloat?) -> Double {
+            let v = GolfAimStick.nudged(CGVector(dx: 0, dy: 1), dx: 10, dy: 0, speed: speed)
+            return atan2(Double(v.dx), Double(v.dy)) * 180 / .pi
+        }
+        XCTAssertEqual(degrees(GolfAimStick.accelerationSpeed), degrees(nil), accuracy: 1e-9, "an ordinary move keeps the 12-02 feel")
+        XCTAssertEqual(degrees(50), degrees(nil) * 0.6, accuracy: 0.05, "slow and careful is finer")
+        XCTAssertEqual(degrees(2000), degrees(nil) * 3, accuracy: 0.2, "a quick swipe turns up to 3x as far")
+    }
     func testSlidingUpClimbsAndDownComesBack() {
         XCTAssertEqual(GolfAimStick.look(start: 0, dy: -GolfAimStick.padLookRange / 2, range: GolfAimStick.padLookRange), 0.5, accuracy: 1e-9)
         XCTAssertEqual(GolfAimStick.look(start: 0, dy: -500, range: GolfAimStick.panelLookRange), 1, "stops at the full aerial view")

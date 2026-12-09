@@ -71,6 +71,10 @@ final class SportsSession {
     var bigText = UserDefaults.standard.bool(forKey:"sports.bigText") {
         didSet { UserDefaults.standard.set(bigText,forKey:"sports.bigText") }
     }
+    /// Golf played on the phone alone: a big see-through card over the game with a putt's feet and roughly how hard to swing it.
+    var golfShotDistance = UserDefaults.standard.object(forKey: "golf.shotDistance") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(golfShotDistance, forKey: "golf.shotDistance") }
+    }
     var reduceMotion = UserDefaults.standard.bool(forKey:"sports.reduceMotion") {
         didSet { UserDefaults.standard.set(reduceMotion,forKey:"sports.reduceMotion") }
     }
@@ -118,8 +122,9 @@ final class SportsSession {
     var tennisVenue = UserDefaults.standard.string(forKey: "sports.tennisVenue") ?? "resort" {
         didSet { UserDefaults.standard.set(tennisVenue, forKey: "sports.tennisVenue") }
     }
-    /// The golf course: "cliffside", "wildisles" or "magma". A saved "postcards" (retired) loads as "cliffside".
-    var golfCourse = MultiplayerLobby.currentGolfVenue(UserDefaults.standard.string(forKey: "sports.golfCourse") ?? "cliffside") {
+    /// The golf course: "wildisles", "cliffside" or "magma" (a new player starts on Wild Isles, the easiest, 12-08). A saved
+    /// "postcards" (retired) loads as "cliffside".
+    var golfCourse = MultiplayerLobby.currentGolfVenue(UserDefaults.standard.string(forKey: "sports.golfCourse") ?? "wildisles") {
         didSet { UserDefaults.standard.set(golfCourse, forKey: "sports.golfCourse") }
     }
     /// The course the golf being played wears: `golfCourse`, but Cliffside during the golf lesson, whose Practice Tee is built on
@@ -1589,6 +1594,7 @@ final class SportsSession {
         if !matchLoaded {
             matchLoaded = true; playCheckpoint = ProcessInfo.processInfo.systemUptime
             FrameMeter.shared.start()
+            lastStalls = [:]; command("stallsReset")   // (12-07: the game counts why frames stall from here, as the meter does)
             Analytics.track("match_loaded", analyticsMatch(["seconds": matchSeconds]))
         }
         // Play safe (PLAN_Onboarding_v3): the first game of each sport this run waits on its loading screen for the phone's card
@@ -1793,6 +1799,18 @@ final class SportsSession {
     // MARK: analytics (Analytics.swift)
     private var matchBegan: TimeInterval = 0
     private var matchLoaded = false
+    /// 12-07: the game's latest count of why frames stalled this match (NativeSportsSession.Stalls.cs), sent with match_performance.
+    @ObservationIgnored private var lastStalls: [String: String] = [:]
+    /// "unity_stalls=12;stall_render=4;stall_at=Flight:7,Address:2" → its fields (at most 20, short values only).
+    nonisolated static func stallFields(_ line: String) -> [String: String] {
+        var fields: [String: String] = [:]
+        for pair in line.split(separator: ";").prefix(20) {
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            guard parts.count == 2, !parts[0].isEmpty, parts[0].count <= 32, parts[1].count <= 120 else { continue }
+            fields[parts[0]] = parts[1]
+        }
+        return fields
+    }
     /// Play time (Analytics "play_time"): counted from the end of loading, in pieces that end when the app goes to the background
     /// or the match ends, so time is kept even when the app is closed from the background.
     private var playCheckpoint: TimeInterval?
@@ -1855,6 +1873,8 @@ final class SportsSession {
     /// The phone's side of tap to swing: the tap, and what Unity has said about it.
     var golfTap = GolfTapSwing()
     var golfController = GolfControllerReading.waiting
+    /// A putt being pulled back: the feet it would roll now, from Unity's "puttLoad" at 30 Hz (0 at rest), for the putt card.
+    var golfPuttLoadFeet: Double = 0
     var golfControllerMap: UIImage?
     var golfPhase = ""
     var golfHasNextHole = false
@@ -1907,7 +1927,8 @@ final class SportsSession {
     func end() {
         if active {
             recordPlayTime(ending: true)
-            if let perf = FrameMeter.shared.stop() { Analytics.track("match_performance", analyticsMatch(perf)) }
+            if let perf = FrameMeter.shared.stop() { Analytics.track("match_performance", analyticsMatch(perf.merging(lastStalls) { mine, _ in mine })) }
+            lastStalls = [:]
             Analytics.track("match_end", analyticsMatch(["finished": String(finishedMatch != nil), "loaded": String(matchLoaded), "seconds": matchSeconds]))
         }
         // 12-01: a game played to its end (not a lesson, calibration or quit): the review prompt after it, and the notification plan anew
@@ -2037,6 +2058,8 @@ final class SportsSession {
             case "sceneReady": loading.markSceneReady(now: Date(timeIntervalSince1970: event["clock"] as? Double ?? ProcessInfo.processInfo.systemUptime))
             case "loadProgress":
                 if let p=Double(event["message"] as? String ?? "") { loading.reach(p) }
+            case "puttLoad":
+                golfPuttLoadFeet = Double(event["message"] as? String ?? "") ?? 0
             case "golfController":
                 if let object = event["golfController"], let data = try? JSONSerialization.data(withJSONObject: object),
                    var reading = try? JSONDecoder().decode(GolfControllerReading.self, from: data) {
@@ -2078,6 +2101,7 @@ final class SportsSession {
                 status="Display reconnected. Tap Ready to set your center and play."
             case "recording": pointClips.receive(event)
             case "perf": SportsDiagnostics.write("perf \(event["message"] as? String ?? "")")
+            case "stalls": lastStalls = Self.stallFields(event["message"] as? String ?? "")
             case "stroke": SportsDiagnostics.write("stroke \(event["message"] as? String ?? "")")
             case "score":
                 score = TennisScore(line: event["message"] as? String ?? "")

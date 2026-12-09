@@ -336,6 +336,14 @@ struct SportsHome: View {
                 session.golfController = GolfControllerReading(hole: 1, name: "Cliffside", par: 4, yards: 416, wind: 6, windDegrees: 40,
                                                                clubIndex: 0, clubName: "Driver", clubYards: 240, aimDegrees: 0)
                 if let m = args.firstIndex(of: "-handheldMap"), let path = args[safe: m + 1] { session.golfControllerMap = UIImage(contentsOfFile: path) }
+                // -handheldPutt: an 18 ft putt with the meter's marks (the Putt distance card)
+                if args.contains("-handheldPutt") {
+                    session.golfController.yards = 6; session.golfController.clubName = "Putter"; session.golfController.clubYards = 13
+                    session.golfController.targets = (1...4).map { .init(x: 0.5, y: 0.5 - Double($0) * 0.08) }
+                    session.golfController.targetLabels = ["8 ft", "17 ft", "28 ft", "40 ft"]
+                    // -handheldPuttPull <feet>: the putter part way back, rolling that far
+                    if let p = args.firstIndex(of: "-handheldPuttPull"), let feet = Double(args[safe: p + 1] ?? "") { session.golfPuttLoadFeet = feet }
+                }
             } else {
                 session.bowlingState = "Setup|Adnan|4|1|20|Early|16.4|3|280|1,2,3,4,5,6,7,8,9,10|1|0|0"
             }

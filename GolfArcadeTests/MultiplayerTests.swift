@@ -985,7 +985,7 @@ final class MultiplayerTests: XCTestCase {
             try p.host.configure(.golf, venue: venue)
             XCTAssertTrue(p.host.lobby!.valid()); XCTAssertEqual(p.services[1].lobby?.venue, MultiplayerLobby.golfRound(venue, holes: 9, link: true))
         }
-        XCTAssertEqual(MultiplayerLobby.golfVenues, ["cliffside", "wildisles", "magma"])
+        XCTAssertEqual(MultiplayerLobby.golfVenues, ["wildisles", "cliffside", "magma"], "easiest first (12-08)")
         XCTAssertEqual(GolfCourseChoice.allCases.map(\.rawValue), MultiplayerLobby.golfVenues)
         for venue in MultiplayerLobby.golfVenues { XCTAssertThrowsError(try p.host.configure(.tennis, venue: venue)) }
         XCTAssertThrowsError(try p.host.configure(.golf, venue: "../../invalid"))
@@ -2438,6 +2438,23 @@ final class PartyBotsLobbyTests: XCTestCase {
         let golf = QuickSearchPlan.make(.golf, region: east, flexible: MultiplayerService.quickSearchSeconds)
         XCTAssertEqual(golf.stages.compactMap(\.seconds).reduce(0, +), MultiplayerService.quickSearchSeconds, accuracy: 0.001, "golf and bowling still fill with bots on time")
         XCTAssertEqual(golf.stages.first?.group, east.group(.golf, near: true))
+        // 12-07: tennis singles from the hub searches on a clock too (then a CPU), the whole window spent in the player's country
+        let singles = QuickSearchPlan.make(.tennis, region: east, flexible: MultiplayerService.quickSinglesSearchSeconds)
+        XCTAssertEqual(singles.stages.compactMap(\.seconds).reduce(0, +), MultiplayerService.quickSinglesSearchSeconds, accuracy: 0.001)
+        XCTAssertLessThan(MultiplayerService.quickSearchSeconds, 14, "bots come before players gave up on the App Store (about 14 s)")
+    }
+
+    /// 12-07: what the party shows while it carries on is logged as `party_notice`; only failures are `multiplayer_error`.
+    @MainActor func testPartyNoticesAreNotErrors() {
+        for notice in ["\(MultiplayerService.waitingGamePrefix)Sam's game…", "Reconnecting to your party…", "Sam closed the game.",
+                       "Sam left, so the game ended.", "Sam's game restarted, so the match ended.", "You're the party leader now.",
+                       "Sam left the match.", "The host left. You are the host now."] {
+            XCTAssertTrue(MultiplayerService.isPartyNotice(notice), notice)
+        }
+        for failure in ["Couldn't find a match. Try again.", "Couldn't join Sam. Ask them to invite you again.", "No internet right now. Try again.",
+                        "Lost the connection to Sam, so the game ended. Keep the phones close together, with Wi-Fi on."] {
+            XCTAssertFalse(MultiplayerService.isPartyNotice(failure), failure)
+        }
     }
 
     /// Adnan 12-02: "make sure no one is playing on an unbearable delay unless they are specifically inviting ppl".
