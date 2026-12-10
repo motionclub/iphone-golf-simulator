@@ -42,6 +42,7 @@ namespace GolfArcade.Game
         static string[] phaseNames = new string[0];
         static double[] phaseStart = new double[0], phaseMs = new double[0];
         static double frameStart = -1;
+        static int gcAtFrame;
         static void InstallPhaseTimers()
         {
             try
@@ -67,6 +68,13 @@ namespace GolfArcade.Game
             double now = clock.Elapsed.TotalMilliseconds;
             if (idx == 0)
             {
+                // 12-07: every frame into the match's stall count (StallLedger), whose stages these timers measured
+                if (frameStart >= 0)
+                {
+                    int gcNow = System.GC.CollectionCount(0);
+                    StallLedger.Frame(now - frameStart, phaseNames, phaseMs, gcNow != gcAtFrame);
+                    gcAtFrame = gcNow;
+                }
                 if (frameStart >= 0 && now - frameStart > 250)
                 {
                     double inside = 0; var sb = new System.Text.StringBuilder();
@@ -105,7 +113,8 @@ namespace GolfArcade.Game
                 try { System.IO.File.AppendAllText(System.IO.Path.Combine(Application.persistentDataPath, "perf_probe.txt"), hit + "\n"); } catch { }
             }
             FrameTimingManager.CaptureFrameTimings();
-            if (FrameTimingManager.GetLatestTimings(1, timings) > 0) { cpu += timings[0].cpuMainThreadFrameTime; gpu += timings[0].gpuFrameTime; timed++; }
+            if (FrameTimingManager.GetLatestTimings(1, timings) > 0) { cpu += timings[0].cpuMainThreadFrameTime; gpu += timings[0].gpuFrameTime; timed++; StallLedger.Timing(timings[0].cpuMainThreadFrameTime, timings[0].gpuFrameTime); }
+            if (Time.frameCount % 60 == 0) StallLedger.Memory(PhoneMemory.FootprintBytes / 1048576);   // (the app's whole footprint, what iOS judges)
             if (Time.realtimeSinceStartup - start < 10f) return;
             var s = new List<float>(ms); s.Sort();
             float sum = 0, over = 0; foreach (var m in s) { sum += m; if (m > 20f) over++; }

@@ -798,16 +798,20 @@ final class HubSession {
     func useDoublesBench() { benchDoublesPick = true; useStation("bay-tennis-online") }
     /// Nobody was searching doubles online (12-05: real people first, for the whole search window): doubles against CPUs right here,
     /// you and a CPU partner against two (the exhibition's doubles, with its own rival and length).
-    func playDoublesWithCPUs() {
+    func playDoublesWithCPUs() { playTennisWithCPUs(doubles: true) }
+    /// 12-07: the same for singles: nobody was searching singles online in `MultiplayerService.quickSinglesSearchSeconds`, so a CPU
+    /// opponent right here (before, the search went on until the player gave up).
+    func playSinglesWithCPU() { playTennisWithCPUs(doubles: false) }
+    private func playTennisWithCPUs(doubles: Bool) {
         searchTask?.cancel(); searchTask = nil; searching = false; onlineBench = nil; onlineDoubles = false
-        if !partyService.isParty, partyService.lobby != nil { partyService.leave("no doubles players online: doubles against CPUs") }
-        Analytics.track("quick_doubles_cpu")
+        if !partyService.isParty, partyService.lobby != nil { partyService.leave("no \(doubles ? "doubles" : "singles") players online: against CPUs") }
+        Analytics.track(doubles ? "quick_doubles_cpu" : "quick_singles_cpu")
         notice = ""   // (12-06: no "CPU" toast: the match just starts, as one found online would)
         startFromMenu("bay-tennis-exhibition") {
             var match = MenuLaunch(mode: .exhibition, round: menu.quickOpponent)
             match.difficulty = TennisMenu.trainingLevels[menu.quickDifficulty].difficulty
             let length = TennisMenu.matchLength(menu.quickLength); match.sets = length.sets; match.games = length.games
-            match.doubles = true
+            match.doubles = doubles
             menu.openFromPlaza(.exhibition); menu.begin(match, skipMap: true)
         }
     }
@@ -826,11 +830,11 @@ final class HubSession {
             }
             if self.partyService.isParty { ClubHub.shared.leaveParty() } else if self.partyService.lobby != nil { self.partyService.leave() }
             let doubles = self.onlineDoubles && sport == .tennis
-            do { try await self.partyService.quickMatch(sport, doubles: doubles) }
+            do { try await self.partyService.quickMatch(sport, doubles: doubles, cpuFallback: sport == .tennis) }
             catch is CancellationError {}
-            catch MultiplayerError.nobodyFound where doubles {
+            catch MultiplayerError.nobodyFound where sport == .tennis {
                 guard self.searching, self.onlineBench == sport else { return }
-                self.playDoublesWithCPUs()
+                if doubles { self.playDoublesWithCPUs() } else { self.playSinglesWithCPU() }
             }
             catch {
                 guard self.searching, self.onlineBench == sport else { return }

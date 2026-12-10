@@ -150,7 +150,8 @@ namespace GolfArcade.Game
             TennisGame.MatchFinished+=(won,score)=>Emit("matchOver",(won?"won|":"lost|")+score);
             TennisGame.MatchStatsReady+=line=>Emit("matchStats",line);
             TennisGame.ScoreChanged+=line=>Emit("score",line);
-            TennisGame.PhaseChanged+=phase=>Emit("phase",phase);
+            TennisGame.PhaseChanged+=phase=>{ tennisPhase=phase; Emit("phase",phase); };
+            StallLedger.Moment=StallMoment;   // (NativeSportsSession.Stalls.cs)
             // The timing check's result, milliseconds, or "failed".
             TennisGame.TimingChecked+=lag=>Emit("timing",lag<0 ? "failed" : (lag*1000).ToString("0",System.Globalization.CultureInfo.InvariantCulture));
             // when the timing check's countdown ends, on the clock both sides share, and each swing it counted (the app draws the drill)
@@ -296,6 +297,7 @@ namespace GolfArcade.Game
                     case "serveAim": if(tennis) tennis.SetServeAim(m.value,m.value2); break;
                     case "nudge": if(tennis) tennis.ServeNudge=Mathf.Clamp(m.value,-1,1); break;
                     case "flash": if(!flashing) StartCoroutine(Flash(m.value)); break;
+                    case "stallsReset": StallsReset(); break;   // the app: the match is on screen, its stall count starts now
                 }
             } catch(Exception e) { Emit("error",e.Message); }
         }
@@ -542,6 +544,7 @@ namespace GolfArcade.Game
             if(!Active || loading) return;
             TVLink.Tick();
             if(hubMode) { HubUpdate(); return; }
+            StallsTick();
             // Rotation settles after scene loading; do not freeze the initial portrait aspect.
             if(gameplayCamera && outputDisplay==0 && Screen.height>0)
                 gameplayCamera.aspect=Screen.width*gameplayCamera.rect.width/(Screen.height*gameplayCamera.rect.height);
@@ -618,12 +621,23 @@ namespace GolfArcade.Game
             // While the aim is being turned the phone's map follows at 30 Hz, not the 4 Hz above: its landing mark, path and
             // aim ring were a quarter-second behind the thumb. One frame after the aim moved (the landing is worked out in
             // the game's frame), and it carries the map picture only when the map was re-framed (GolfGame freezes the framing while turning).
+            EmitPuttLoad();
             if(golf && aimDirtyFrame>=0 && Time.frameCount>aimDirtyFrame && Time.unscaledTime>=nextAimEmit) {
                 aimDirtyFrame=-1; nextAimEmit=Time.unscaledTime+AimEmitSeconds; nextGolfController=Time.unscaledTime+.25f;
                 Emit("golfController","");
             }
         }
         const float AimEmitSeconds=1f/30;
+        // A putt's backswing (12-08): its live feet to the phone at 30 Hz while it changes, a small event of its own (not the
+        // whole controller reading), and a 0 when it is let go or struck.
+        float nextPuttEmit; double puttFeetSent=-1;
+        void EmitPuttLoad() {
+            if(!golf || Time.unscaledTime<nextPuttEmit) return;
+            double feet=System.Math.Round(golf.NativePuttLoadFeet,1);
+            if(System.Math.Abs(feet-puttFeetSent)<.2 && !(feet==0 && puttFeetSent!=0)) return;
+            puttFeetSent=feet; nextPuttEmit=Time.unscaledTime+AimEmitSeconds;
+            Emit("puttLoad",feet.ToString("0.0",System.Globalization.CultureInfo.InvariantCulture));
+        }
         float sharedLag=-1, learnedLagSent=-1;
         TennisRules.OnsetStrength onsetStrength; int provenOnset;
         int aimDirtyFrame=-1; float nextAimEmit;

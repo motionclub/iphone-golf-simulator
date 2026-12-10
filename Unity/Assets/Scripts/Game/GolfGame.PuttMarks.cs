@@ -17,6 +17,9 @@ namespace GolfArcade.Game
         double puttLoad;
 
         /// Feet a putt with this much meter rolls on the flat here.
+        /// The feet the putt being pulled back would roll now (the map's live dot), 0 at rest or off the green: the phone's putt
+        /// card counts it up as the putter goes back (12-08, Andrew: "say how many feet it will go as ur pulling back").
+        public double NativePuttLoadFeet => hud != null && hud.Map.Putt && puttLoad > 0.01 ? PuttFeet(puttLoad) : 0;
         double PuttFeet(double load) => GolfClub.Putter.DistanceYards(load) * 3 * hole.Rules.CarryFactor(GolfClub.Putter);
 
         /// Where a putt of `feet` along the aim stops on the flat.

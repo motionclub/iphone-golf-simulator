@@ -39,7 +39,7 @@ dashboard in claude.ai reads that table.
 | Matches | `match_start`, `match_loaded`, `match_finish`, `match_end` (`finished`/`loaded` tell a quit from a finish), `match_exit_tapped`, `play_time` (seconds, per sport, paused in the background) |
 | Results | `golf_round_done`, `bowling_game_done`, `tennis_stats`, `hole_in_one_done` |
 | Setup | `tv_required`, `setup_stage` (scan / timing / ready / playing), `timing_check`, `first_play` |
-| Performance | `match_performance` (avg_fps, hitches_per_min = frames over 50 ms, thermal_max), `thermal_state`, `memory_warning`, `daily_metrics` |
+| Performance | `match_performance` (avg_fps, hitches_per_min = frames over 50 ms, thermal_max; from 12-07 also the game's own count of why: unity_stalls, stall_scripts/physics/animation/render/gpu_wait/other/outside, stall_gc, stall_worst_ms, stall_at = game moments, gc_per_min, cpu_ms, gpu_ms, mem_peak_mb), `thermal_state`, `memory_warning`, `daily_metrics` |
 | Online | `quick_match_search/found/failed`, `party_lobby_created`, `party_joined`, `party_leave`, `party_peer_dropped/back`, `invite_sent/accepted`, `invite_friends_opened` |
 | Errors | `TelemetryDeck.Error.occurred` with `id` = `match_load_failed`, `unity_error`, `multiplayer_error`, `app_crash`, `app_hang`, … |
 | Menus and progress | `TelemetryDeck.Navigation.pathChanged`, `gear_equipped`, `xp_awarded`, `level_up` |

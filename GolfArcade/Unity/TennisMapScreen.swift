@@ -75,7 +75,9 @@ enum BowlingOpponent: Int, CaseIterable {
 /// Keys match Unity's Course.All(); every listed course has modelled playable holes.
 /// The old "postcards" key is retired: MultiplayerLobby.currentGolfVenue maps it to Cliffside.
 enum GolfCourseChoice: String, CaseIterable {
-    case cliffside, wildisles, magma
+    /// Easiest first (12-08, Andrew: "make it so the easiest course is the first one in the row to pick"): Wild Isles' fairways
+    /// run about 41 yards wide with no lava, where Cliffside has 16-yard clifftop fairways and island carries.
+    case wildisles, cliffside, magma
     var title: String {
         switch self { case .cliffside: "Cliffside"; case .wildisles: "Wild Isles"; case .magma: "Magma Open" }
     }

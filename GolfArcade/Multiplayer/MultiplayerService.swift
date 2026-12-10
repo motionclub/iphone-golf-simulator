@@ -9,7 +9,21 @@ final class MultiplayerService {
     static let shared = MultiplayerService()
     private(set) var lobby: MultiplayerLobby?
     private(set) var lastError: String? {
-        didSet { if let lastError, lastError != oldValue { Analytics.error("multiplayer_error", message: lastError, ["kind": partyKind]) } }
+        didSet {
+            guard let lastError, lastError != oldValue else { return }
+            // 12-07: what the party is doing (waiting, reconnecting, someone left) is not a failure: its own event, so
+            // `multiplayer_error` counts only what went wrong
+            if Self.isPartyNotice(lastError) { Analytics.track("party_notice", ["message": lastError, "kind": partyKind]) }
+            else { Analytics.error("multiplayer_error", message: lastError, ["kind": partyKind]) }
+        }
+    }
+    /// A status line the party shows while it carries on (someone waited for, reconnecting, a player or the leader left, a new
+    /// leader), as opposed to something that failed.
+    static func isPartyNotice(_ text: String) -> Bool {
+        let starts = [waitingGamePrefix, slowSetupNoticePrefix, "Reconnecting", "You're the party leader now", "The host left. You are the host now"]
+        let contains = [" closed the game.", " left, so the game ended.", " left the match.", " left the party, so the game ended.",
+                        "'s game restarted, so the match ended.", " took you out of the party."]
+        return starts.contains { text.hasPrefix($0) } || contains.contains { text.contains($0) }
     }
     /// For analytics: what kind of lobby this is.
     private var partyKind: String {
@@ -566,7 +580,11 @@ final class MultiplayerService {
         return lobby.participants.filter { $0.seat >= 0 && !$0.isBot }.count < min(PartyLimits.maxPlayers, lobby.capacity)
     }
     /// How long quick play looks for other people before it plays with whoever it found, or with bots alone.
-    static var quickSearchSeconds: Double = 20
+    /// (12-07: 10 s, was 20. Players on the App Store gave up after about 14 s, almost always before the bots came.)
+    static var quickSearchSeconds: Double = 10
+    /// 12-07: tennis singles quick play from the hub (`cpuFallback`) looks this long, then the caller plays a CPU opponent on this
+    /// phone, as doubles does. Before, singles searched until the player gave up (one waited 236 s).
+    static var quickSinglesSearchSeconds: Double = 20
     /// The size quick play is filling to (golf and bowling), while it searches and in its lobby until the match starts.
     @ObservationIgnored private(set) var quickBotTarget: Int?
     /// 12-05 (Adnan: "online prioritizes finding real ppl before auto filling"): tennis doubles quick play, two a side. It looks for
@@ -579,8 +597,10 @@ final class MultiplayerService {
     /// When the search for people gives up (doubles: then CPUs play), for the panel's countdown. Nil: not searching on a clock.
     @ObservationIgnored private(set) var quickSearchUntil: Double?
     var quickSearchSecondsLeft: Double? { quickSearchUntil.map { max(0, $0 - now) } }
-    func quickMatch(_ sport: MultiplayerSport, golfPlayers: Int? = nil, doubles: Bool = false) async throws {
+    /// `cpuFallback` (12-07, tennis singles): search on a clock and throw `nobodyFound` when nobody came, so the caller plays a CPU.
+    func quickMatch(_ sport: MultiplayerSport, golfPlayers: Int? = nil, doubles: Bool = false, cpuFallback: Bool = false) async throws {
         let doubles = doubles && sport == .tennis
+        let singlesCPU = cpuFallback && sport == .tennis && !doubles
         let golfPlayers = golfPlayers ?? Self.quickTable(sport)
         guard transport == nil, !searching else { throw MultiplayerError.invalidOperation("Leave the current lobby first.") }
         guard gameCenter?.joining != true else { throw MultiplayerError.invalidOperation("Finish joining your friend first.") }
@@ -594,8 +614,8 @@ final class MultiplayerService {
         let began = now
         let bots = MultiplayerLobby.botSports.contains(sport)
         // (golf and bowling fill with bots, tennis doubles with CPU partners: both search on a clock; tennis singles until found)
-        let fills = bots || doubles
-        let searchSeconds = doubles ? Self.quickDoublesSearchSeconds : Self.quickSearchSeconds
+        let fills = bots || doubles || singlesCPU
+        let searchSeconds = doubles ? Self.quickDoublesSearchSeconds : singlesCPU ? Self.quickSinglesSearchSeconds : Self.quickSearchSeconds
         quickBotTarget = bots ? min(PartyLimits.maxPlayers, max(2, golfPlayers)) : nil
         quickSearchUntil = fills ? began + searchSeconds : nil
         do {
@@ -629,9 +649,20 @@ final class MultiplayerService {
             searching = false; quickSport = nil; quickDoubles = false
             throw MultiplayerError.nobodyFound
         }
+        catch MultiplayerError.nobodyFound where singlesCPU && operation == searchGeneration {
+            // 12-07: nobody searching singles right now: the caller (HubSession) plays a CPU opponent on this phone
+            Analytics.track("quick_match_cpu_singles", ["seconds": String(Int(now - began))])
+            searching = false; quickSport = nil
+            throw MultiplayerError.nobodyFound
+        }
         catch {
-            Analytics.track("quick_match_failed", ["sport": sport.rawValue, "seconds": String(Int(now - began)), "cancelled": String(error is CancellationError)])
-            if operation == searchGeneration { quickSport = nil; quickDoubles = false; lastError = error.localizedDescription }; throw error
+            var props = ["sport": sport.rawValue, "seconds": String(Int(now - began)), "cancelled": String(error is CancellationError)]
+            // 12-07: Game Center's own error behind "Couldn't find a match" (domain and code), so the cause can be read
+            if let cause = gameCenter?.lastMatchmakingError { props["gc_error"] = cause }
+            Analytics.track("quick_match_failed", props)
+            // (12-07: a cancelled search is no error to show: players saw "Swift.CancellationError error 1")
+            if operation == searchGeneration { quickSport = nil; quickDoubles = false; if !(error is CancellationError) { lastError = error.localizedDescription } }
+            throw error
         }
     }
     // MARK: quick play's connection check (12-02, QuickDelayGate)

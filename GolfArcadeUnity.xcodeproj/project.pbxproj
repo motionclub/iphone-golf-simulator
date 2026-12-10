@@ -7,6 +7,24 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E881F0D44DF6A8DC8AB49C97 /* DailyQuests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C448A629D32DB43572F4141 /* DailyQuests.swift */; };
+		DF7A908E72266A8416C783B5 /* FlairCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACC3AA1F9500B0798B5A6197 /* FlairCatalog.swift */; };
+		E8DF1B9807B210805BDBEFB1 /* GolfGuideLessons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 110B16C0C35AEE6C6DC1937B /* GolfGuideLessons.swift */; };
+		417715096506C0AB68FF3C9B /* Leaderboards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6970C91D7DB0ABC62BD49A99 /* Leaderboards.swift */; };
+		213153E03F1BC54E9F4716AD /* MatchPause.swift in Sources */ = {isa = PBXBuildFile; fileRef = C66E90926FC51930D26AA999 /* MatchPause.swift */; };
+		9239DB34E69AD2F7E85E5584 /* NearbyPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6638F166D32F231196C47B8A /* NearbyPresence.swift */; };
+		44A9C7E540B8296F909DA38E /* NotificationSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41B66205FF6ACC27BD8634EA /* NotificationSettingsSection.swift */; };
+		6EABFD6738D1E514C39A938C /* PartyModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C78B3E784E97FDFBA2A4688 /* PartyModes.swift */; };
+		50BD73B7F1DEB4CDD07ED34B /* ProfileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 093D54A43768CBDC5792A601 /* ProfileStore.swift */; };
+		3464D17CDE27176888B0CF12 /* ProgressionMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4367B3D3D581231ACBEE3036 /* ProgressionMenu.swift */; };
+		4A5C32BF76E74F5ABAC3228D /* RetentionNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF823EA95891A3F3A76B1E47 /* RetentionNotifications.swift */; };
+		9287A28F641BA6F7B40A2D98 /* RetentionPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEF2268AFF1841FFC3AAABE5 /* RetentionPlan.swift */; };
+		D4299AB4CCD02344106C8A27 /* ReviewPrompter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C1E9A30143558B5FA50471F /* ReviewPrompter.swift */; };
+		116B17DBC2C3F61574D3DC46 /* Rivals.swift in Sources */ = {isa = PBXBuildFile; fileRef = C864BD5882061A915999685E /* Rivals.swift */; };
+		563365022609ACD870E37DA2 /* SeasonCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50264DC2A3202D7BAA704D77 /* SeasonCalendar.swift */; };
+		7072A947F24E322E3D414006 /* SeasonProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87A8D9397DD8631BEF53E116 /* SeasonProfile.swift */; };
+		6251CF1E9C29DD630DD2E9D3 /* TennisBracketScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D5686B77455707F51B4EB9D /* TennisBracketScreen.swift */; };
+		E6B78013DAE033FC43F52731 /* TennisTournament.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA9A8DE991B08BD7EFF3A189 /* TennisTournament.swift */; };
 		024ACD3FFD46949BDBD67B2D /* MatchHero_KitV2_Golf_Female_ShoeR_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 207135C1A8F238D7E079735E /* MatchHero_KitV2_Golf_Female_ShoeR_N.ktx */; };
 		02D8ABEC083565C4FC6627A8 /* GraphicsSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC06670580FBD2A598247A9 /* GraphicsSettingsTests.swift */; };
 		0460F705B3E7CBF49005851B /* MatchHero_KitV2_Tennis_Female_ShoeL_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = AD279257EBD7682E461A2A50 /* MatchHero_KitV2_Tennis_Female_ShoeL_M.ktx */; };
@@ -441,6 +459,24 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0C448A629D32DB43572F4141 /* DailyQuests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DailyQuests.swift; path = GolfArcade/Progress/DailyQuests.swift; sourceTree = SOURCE_ROOT; };
+		ACC3AA1F9500B0798B5A6197 /* FlairCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FlairCatalog.swift; path = GolfArcade/Progress/FlairCatalog.swift; sourceTree = SOURCE_ROOT; };
+		110B16C0C35AEE6C6DC1937B /* GolfGuideLessons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GolfGuideLessons.swift; path = GolfArcade/Unity/GolfGuideLessons.swift; sourceTree = SOURCE_ROOT; };
+		6970C91D7DB0ABC62BD49A99 /* Leaderboards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Leaderboards.swift; path = GolfArcade/Progress/Leaderboards.swift; sourceTree = SOURCE_ROOT; };
+		C66E90926FC51930D26AA999 /* MatchPause.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MatchPause.swift; path = GolfArcade/Unity/MatchPause.swift; sourceTree = SOURCE_ROOT; };
+		6638F166D32F231196C47B8A /* NearbyPresence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NearbyPresence.swift; path = GolfArcade/Multiplayer/NearbyPresence.swift; sourceTree = SOURCE_ROOT; };
+		41B66205FF6ACC27BD8634EA /* NotificationSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NotificationSettingsSection.swift; path = GolfArcade/Retention/NotificationSettingsSection.swift; sourceTree = SOURCE_ROOT; };
+		2C78B3E784E97FDFBA2A4688 /* PartyModes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PartyModes.swift; path = GolfArcade/Multiplayer/PartyModes.swift; sourceTree = SOURCE_ROOT; };
+		093D54A43768CBDC5792A601 /* ProfileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProfileStore.swift; path = GolfArcade/Progress/ProfileStore.swift; sourceTree = SOURCE_ROOT; };
+		4367B3D3D581231ACBEE3036 /* ProgressionMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProgressionMenu.swift; path = GolfArcade/Progress/ProgressionMenu.swift; sourceTree = SOURCE_ROOT; };
+		FF823EA95891A3F3A76B1E47 /* RetentionNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RetentionNotifications.swift; path = GolfArcade/Retention/RetentionNotifications.swift; sourceTree = SOURCE_ROOT; };
+		FEF2268AFF1841FFC3AAABE5 /* RetentionPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RetentionPlan.swift; path = GolfArcade/Retention/RetentionPlan.swift; sourceTree = SOURCE_ROOT; };
+		1C1E9A30143558B5FA50471F /* ReviewPrompter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReviewPrompter.swift; path = GolfArcade/Retention/ReviewPrompter.swift; sourceTree = SOURCE_ROOT; };
+		C864BD5882061A915999685E /* Rivals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Rivals.swift; path = GolfArcade/Progress/Rivals.swift; sourceTree = SOURCE_ROOT; };
+		50264DC2A3202D7BAA704D77 /* SeasonCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SeasonCalendar.swift; path = GolfArcade/Progress/SeasonCalendar.swift; sourceTree = SOURCE_ROOT; };
+		87A8D9397DD8631BEF53E116 /* SeasonProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SeasonProfile.swift; path = GolfArcade/Progress/SeasonProfile.swift; sourceTree = SOURCE_ROOT; };
+		8D5686B77455707F51B4EB9D /* TennisBracketScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TennisBracketScreen.swift; path = GolfArcade/Unity/TennisBracketScreen.swift; sourceTree = SOURCE_ROOT; };
+		CA9A8DE991B08BD7EFF3A189 /* TennisTournament.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TennisTournament.swift; path = GolfArcade/Unity/TennisTournament.swift; sourceTree = SOURCE_ROOT; };
 		0105827A87699E80DEAF398E /* PartyChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyChatView.swift; sourceTree = "<group>"; };
 		02628B39CD499F3EF88C3B4B /* Kanit-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Kanit-Medium.ttf"; sourceTree = "<group>"; };
 		037084952D5C75BF40C16882 /* MenuBetaUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBetaUITests.swift; sourceTree = "<group>"; };
@@ -1307,6 +1343,24 @@
 		B386E674AD160E6A9DD0EEFE = {
 			isa = PBXGroup;
 			children = (
+				0C448A629D32DB43572F4141 /* DailyQuests.swift */,
+				ACC3AA1F9500B0798B5A6197 /* FlairCatalog.swift */,
+				110B16C0C35AEE6C6DC1937B /* GolfGuideLessons.swift */,
+				6970C91D7DB0ABC62BD49A99 /* Leaderboards.swift */,
+				C66E90926FC51930D26AA999 /* MatchPause.swift */,
+				6638F166D32F231196C47B8A /* NearbyPresence.swift */,
+				41B66205FF6ACC27BD8634EA /* NotificationSettingsSection.swift */,
+				2C78B3E784E97FDFBA2A4688 /* PartyModes.swift */,
+				093D54A43768CBDC5792A601 /* ProfileStore.swift */,
+				4367B3D3D581231ACBEE3036 /* ProgressionMenu.swift */,
+				FF823EA95891A3F3A76B1E47 /* RetentionNotifications.swift */,
+				FEF2268AFF1841FFC3AAABE5 /* RetentionPlan.swift */,
+				1C1E9A30143558B5FA50471F /* ReviewPrompter.swift */,
+				C864BD5882061A915999685E /* Rivals.swift */,
+				50264DC2A3202D7BAA704D77 /* SeasonCalendar.swift */,
+				87A8D9397DD8631BEF53E116 /* SeasonProfile.swift */,
+				8D5686B77455707F51B4EB9D /* TennisBracketScreen.swift */,
+				CA9A8DE991B08BD7EFF3A189 /* TennisTournament.swift */,
 				89B6B217B84BC8A0EBB5277D /* GolfArcade */,
 				5EB3BE865D13AD9CA60A5D40 /* GolfArcadeTests */,
 				DD3F1A4D03683966BACD81D4 /* GolfArcadeUITests */,
@@ -1796,6 +1850,24 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E881F0D44DF6A8DC8AB49C97 /* DailyQuests.swift in Sources */,
+				DF7A908E72266A8416C783B5 /* FlairCatalog.swift in Sources */,
+				E8DF1B9807B210805BDBEFB1 /* GolfGuideLessons.swift in Sources */,
+				417715096506C0AB68FF3C9B /* Leaderboards.swift in Sources */,
+				213153E03F1BC54E9F4716AD /* MatchPause.swift in Sources */,
+				9239DB34E69AD2F7E85E5584 /* NearbyPresence.swift in Sources */,
+				44A9C7E540B8296F909DA38E /* NotificationSettingsSection.swift in Sources */,
+				6EABFD6738D1E514C39A938C /* PartyModes.swift in Sources */,
+				50BD73B7F1DEB4CDD07ED34B /* ProfileStore.swift in Sources */,
+				3464D17CDE27176888B0CF12 /* ProgressionMenu.swift in Sources */,
+				4A5C32BF76E74F5ABAC3228D /* RetentionNotifications.swift in Sources */,
+				9287A28F641BA6F7B40A2D98 /* RetentionPlan.swift in Sources */,
+				D4299AB4CCD02344106C8A27 /* ReviewPrompter.swift in Sources */,
+				116B17DBC2C3F61574D3DC46 /* Rivals.swift in Sources */,
+				563365022609ACD870E37DA2 /* SeasonCalendar.swift in Sources */,
+				7072A947F24E322E3D414006 /* SeasonProfile.swift in Sources */,
+				6251CF1E9C29DD630DD2E9D3 /* TennisBracketScreen.swift in Sources */,
+				E6B78013DAE033FC43F52731 /* TennisTournament.swift in Sources */,
 				E1B6D4FAC495442CC5099982 /* Analytics.swift in Sources */,
 				5F6BE33B9CAB57B913706F81 /* ArcadeScreens.swift in Sources */,
 				9D1E027D4BDFD31EB5F9E016 /* AwayPolicy.swift in Sources */,

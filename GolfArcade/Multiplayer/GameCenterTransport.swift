@@ -154,6 +154,8 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     private var quickTimedOut = 0
     /// The group a quick match gathers more players from (findMore): its country's (12-02; the delay check keeps them near).
     private(set) var quickGroup: UInt32?
+    /// 12-07: Game Center's error behind the last quick search that failed ("GKErrorDomain 3"), for analytics; nil when none did.
+    private(set) var lastMatchmakingError: String?
     private var tickets = 0
     private var registered = false
     private var disconnected: Set<String> = []
@@ -1000,6 +1002,7 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
     /// `doubles` (12-05, tennis): the 2 v 2 queue, up to four, anyone found from two up (`flexible` set: the caller fills with CPUs).
     func quickMatch(sport: MultiplayerSport, count: Int = 2, flexible: Double? = nil, doubles: Bool = false) async throws {
         let doubles = doubles && sport == .tennis
+        lastMatchmakingError = nil
         // (a party remembered from before a relaunch, not back yet, gives way to the quick match)
         if party != nil, partyInLobby?() != true, match == nil { disconnect(because: "a quick match instead of the party from before") }
         guard match == nil, party == nil else { throw MultiplayerError.invalidOperation("Already connected to a lobby.") }
@@ -1030,7 +1033,16 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
                 let timedOut = quickTimedOut == token
                 if timedOut, token == quickToken, index + 1 < plan.stages.count { continue }   // nobody near: the whole country next
                 if timedOut { if token == quickToken { quickToken = 0; runLink() }; throw MultiplayerError.nobodyFound }
-                if token == quickToken { quickToken = 0; runLink() }; throw Self.friendly(error, "Couldn't find a match. Try again.")
+                if token == quickToken { quickToken = 0; runLink() }
+                let shown = Self.friendly(error, "Couldn't find a match. Try again.")
+                if !(shown is CancellationError) {
+                    let e = error as NSError; lastMatchmakingError = "\(e.domain) \(e.code)"
+                    SportsDiagnostics.write("quick match: Game Center refused the search (\(e.domain) \(e.code): \(e.localizedDescription))")
+                    // 12-07: a search on a clock (golf, bowling, doubles, singles with a CPU) plays as nobody found: bots or CPUs on this
+                    // phone, never a dead end (App Store golf players got "Couldn't find a match" 3 s in, three times running)
+                    if flexible != nil { throw MultiplayerError.nobodyFound }
+                }
+                throw shown
             }
         }
         guard let found else { if token == quickToken { quickToken = 0; runLink() }; throw MultiplayerError.nobodyFound }
