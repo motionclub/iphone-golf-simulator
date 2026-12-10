@@ -157,7 +157,10 @@ enum SportsGlowReader {
             let a = scores[peak - 1], b = scores[peak], c = scores[peak + 1], bend = a - 2 * b + c
             if bend < 0 { delay += fineStep * max(-0.5, min(0.5, 0.5 * (a - c) / bend)) }
         }
-        let at = SIMD2((Double(xs.reduce(0, +)) / Double(patch.count) + 0.5) / Double(pc), (Double(ys.reduce(0, +)) / Double(patch.count) + 0.5) / Double(pr))
+        // (in parts: as one expression the CI compiler gave up type-checking it)
+        let count = Double(patch.count)
+        let meanX: Double = Double(xs.reduce(0, +)) / count, meanY: Double = Double(ys.reduce(0, +)) / count
+        let at = SIMD2<Double>((meanX + 0.5) / Double(pc), (meanY + 0.5) / Double(pr))
         return Reading(at: at, delay: max(0, delay), match: scores[peak], share: share)
     }
 
