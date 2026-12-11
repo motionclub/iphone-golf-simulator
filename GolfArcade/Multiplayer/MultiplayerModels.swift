@@ -1,7 +1,13 @@
 import Foundation
 
 /// Bowling: one lane, 2-8 players taking turns; every phone runs the whole game and shows it itself (no TV needed; BowlingGame.Network).
-enum MultiplayerSport: String, Codable, CaseIterable, Sendable { case tennis, golf, bowling }
+enum MultiplayerSport: String, Codable, CaseIterable, Sendable {
+    case tennis, golf, bowling, baseball
+    /// Baseball: one against one (the visitors and the home team).
+    var headToHead: Bool { self == .tennis || self == .baseball }
+    /// The Plaza bench (pointer-menu row) for this sport's online games.
+    var onlineBay: String { "bay-\(rawValue)-online" }
+}
 /// How many people a lobby holds (12-02, Adnan: "up to 8 ppl in lobbies"). Game Center's own real-time limit is 16 (it reports it at
 /// runtime; the app once capped it at 4 itself). Golf and bowling seat everyone; tennis seats two and the rest watch.
 enum PartyLimits {
@@ -202,7 +208,7 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     var canPlayPartyModes: Bool { !competitors.isEmpty && competitors.filter { !$0.isBot && !$0.isGuest }.allSatisfy { $0.partyModesOK == true } }
     var competitors: [MultiplayerParticipant] { participants.filter { $0.seat >= 0 && $0.connected }.sorted { $0.seat < $1.seat } }
     /// Tennis: two, or four in doubles (12-03: two people a side).
-    var capacity: Int { sport == .tennis ? (doubles == true ? 4 : 2) : PartyLimits.maxPlayers }
+    var capacity: Int { sport == .tennis ? (doubles == true ? 4 : 2) : sport == .baseball ? 2 : PartyLimits.maxPlayers }
     /// Phone casting: the phone that is the screen (it hosts, holds no seat and plays no one). Golf and bowling only.
     var castScreen: MultiplayerParticipant? { participants.first(where: \.isCastScreen) }
     var hasCastScreen: Bool { castScreen != nil }
@@ -212,13 +218,15 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     var minimumCompetitors: Int { hasCastScreen ? 1 : 2 }
     var canStart: Bool {
         phase == .lobby && competitors.count >= minimumCompetitors
-        && (sport != .tennis || competitors.count == 2 && (competitors.contains { $0.seat % 2 == 1 } || playsCpuTeam) || playsDoubles && canPlayTeams)
+        && (sport != .baseball || competitors.count == 2) && (sport != .tennis || competitors.count == 2 && (competitors.contains { $0.seat % 2 == 1 } || playsCpuTeam) || playsDoubles && canPlayTeams)
         && participants.filter { $0.seat >= 0 }.allSatisfy(\.connected)
         && competitors.allSatisfy(\.ready)
         && hasScreenForSport
     }
     var hasScreenForSport: Bool {
-        sport != .tennis || (sharedScreen == true ? competitors.contains(where: \.hasScreen) : competitors.allSatisfy(\.hasScreen))
+        // baseball needs a TV on every phone (each draws its own game); tennis can share one
+        sport == .baseball ? competitors.allSatisfy(\.hasScreen)
+            : sport != .tennis || (sharedScreen == true ? competitors.contains(where: \.hasScreen) : competitors.allSatisfy(\.hasScreen))
     }
     /// Tennis players in one room set up their rackets one after the other, not at once: the court scan points at the TV, and the
     /// flashes and the timing ball are on it. The phone with the TV goes first, then the others in seat order. Returns who `id` is
@@ -389,6 +397,7 @@ struct MultiplayerLobby: Codable, Equatable, Sendable {
     private static let legacyGolfVenues = ["resort", "meadow"]
     static func validVenue(_ venue: String, sport: MultiplayerSport) -> Bool {
         if sport == .bowling { return BowlingVenueChoice.resolve(venue) != nil }
+        if sport == .baseball { return venue == "harbor" }
         guard sport == .golf else { return ["resort", "skyscraper", "volcano"].contains(venue) }
         let round = golfRoundParts(venue)
         return round.holes == 0 ? (golfVenues + legacyGolfVenues).contains(round.course) : golfVenues.contains(round.course) && (1...36).contains(round.holes)

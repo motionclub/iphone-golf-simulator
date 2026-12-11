@@ -95,3 +95,5 @@ blender/cmugolf/
 /CLEANUP_AUDIT_2026-10-10/
 /docs/ui-mockups/phase0_1_proof/
 *.pyc
+blender/cmubaseball/
+blender/tripobaseball/

@@ -395,8 +395,9 @@ final class TennisMenu {
             openGuide(deck)
         case let s where s.hasPrefix("sport-"):
             guard let sport = Sport(rawValue: String(s.dropFirst(6))) else { return }
-            // Golf and bowling have one way to play solo: straight on to their courses / venues.
+            // Golf and bowling have one way to play solo: straight on to their courses / venues. Baseball has one park.
             if sport == .golf || sport == .bowling { begin(MenuLaunch(sport: sport, mode: .round)); return }
+            if sport == .baseball { begin(MenuLaunch(sport: .baseball, mode: .exhibition), skipMap: true); return }
             guard sport.playable else { return }   // (rows(.gameSelect) lists playable sports only; the "Coming soon" screen left 2026-11-15)
             show(.hub(sport))
         case let t where t.hasPrefix("tab-"):
@@ -697,7 +698,13 @@ final class TennisMenu {
             return
         }
         show(.loading)
-        if launch.sport == .bowling {
+        if launch.sport == .baseball {
+            // one park, no map: you against the computer, or two people passing the phone (each bats their half)
+            let pass = pendingBaseballPass; pendingBaseballPass = nil
+            // (a rematch plays the same side: replay begins the launch again without startBaseball)
+            let home = pendingBaseballHome ?? lastBaseballHome; pendingBaseballHome = nil; lastBaseballHome = home
+            session.startBaseball(passNames: pass, home: home)
+        } else if launch.sport == .bowling {
             let count = pendingBowlers ?? 1; pendingBowlers = nil
             // exhibition: you against the computer bowler picked on the venue screen
             let names = launch.mode == .exhibition ? bowlerNames(1) + [session.bowlingOpponent.launchName] : bowlerNames(count)
@@ -764,6 +771,26 @@ final class TennisMenu {
         var dailyFirst = false, streak = 0
         if stats.daily > 0 { (dailyFirst, streak) = DailyGolf.shared.record(day: stats.daily, toPar: stats.toPar) }
         postMatch = Progression.shared.awardGolf(player: session.players[session.playerIndex].id, stats: stats, dailyFirst: dailyFirst, streak: streak)
+    }
+
+    /// Baseball pass the phone: the two players' names, held while the game launches.
+    var pendingBaseballPass: [String]?
+    /// Solo baseball as the home team (pitch first, bat last) instead of the visitors.
+    var pendingBaseballHome: Bool?
+    private var lastBaseballHome = false
+    /// Baseball from the Plaza: straight to the park (one venue), with a TV; pass the phone takes this phone's two first profiles.
+    func startBaseball(pass: Bool, home: Bool = false) {
+        pendingBaseballPass = pass ? bowlerNames(2) : nil
+        pendingBaseballHome = !pass && home
+        openFromPlaza(.main)
+        begin(MenuLaunch(sport: .baseball, mode: pass ? .round : .exhibition), skipMap: true)
+    }
+    /// A baseball game is over (Unity's "baseballGame"): count it and bank its XP; the rewards screen shows it once the phone's
+    /// Finish is tapped.
+    func baseballFinished(_ stats: BaseballGameStats) {
+        guard session.active, let launch, launch.sport == .baseball, session.players.indices.contains(session.playerIndex) else { return }
+        progress.recordMatch(won: stats.won)
+        postMatch = Progression.shared.awardBaseball(player: session.players[session.playerIndex].id, stats: stats)
     }
 
     /// A bowling game is over (Unity's "bowlingGame"): count it and bank its XP; the rewards screen shows it once the phone's

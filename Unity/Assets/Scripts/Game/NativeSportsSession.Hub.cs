@@ -286,11 +286,11 @@ namespace GolfArcade.Game
             for (int i = 0; i < SceneManager.sceneCount; i++)
             {
                 var s = SceneManager.GetSceneAt(i);
-                if (s.isLoaded && (!plaza || s != plaza.gameObject.scene) && (s.name == "Tennis" || s.name == "Golf" || s.name == "Bowling")) SceneManager.UnloadSceneAsync(s);
+                if (s.isLoaded && (!plaza || s != plaza.gameObject.scene) && (s.name == "Tennis" || s.name == "Golf" || s.name == "Bowling" || s.name == "Baseball")) SceneManager.UnloadSceneAsync(s);
             }
             if (hidden) hidden.Abandon();
             TennisGame.SliceInit = false; Application.backgroundLoadingPriority = ThreadPriority.Normal;
-            preloads.Clear(); behindOp = null; behindPlaza = false; tennis = null; golf = null; bowling = null;
+            preloads.Clear(); behindOp = null; behindPlaza = false; tennis = null; golf = null; bowling = null; baseball = null;
             if (plaza) plaza.MatchLoading(-1);
         }
 

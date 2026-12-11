@@ -837,7 +837,7 @@ final class MultiplayerService {
         // golf: the course, played as long as this host last chose (its own holes, 9 or 18, linked on or round again)
         let session = SportsSession.shared
         let venue = sport == .golf ? MultiplayerLobby.golfRound(MultiplayerLobby.golfRoundParts(venue ?? "cliffside").course, holes: session.golfHoles, link: session.golfLinkCourses)
-            : sport == .bowling ? (venue.flatMap { BowlingVenueChoice.resolve($0)?.rawValue } ?? session.bowlingVenue) : (venue ?? "resort")
+            : sport == .bowling ? (venue.flatMap { BowlingVenueChoice.resolve($0)?.rawValue } ?? session.bowlingVenue) : sport == .baseball ? "harbor" : (venue ?? "resort")
         guard MultiplayerLobby.validVenue(venue, sport: sport), (1...3).contains(sets), [1,3,6].contains(games) else { throw MultiplayerError.invalidOperation("Invalid match settings.") }
         if lobby?.hasCastScreen == true, !MultiplayerLobby.castSports.contains(sport) { throw MultiplayerError.invalidOperation("Tennis needs a TV or Mac, not a phone screen.") }
         // (pass-the-phone guests are golf's; bots play golf and bowling)
@@ -1341,7 +1341,7 @@ final class MultiplayerService {
         lobby = MultiplayerLobby(ownerID: owner, participants: [me])
         lobby?.sharedScreen = isNearby
         for p in hello.values.sorted(by: { $0.id < $1.id }) { try? lobby?.add(p) }
-        if let sport = quickSport ?? castScreenSport { lobby?.configure(sport: sport, venue: sport == .golf ? "cliffside" : sport == .bowling ? SportsSession.shared.bowlingVenue : "resort") }
+        if let sport = quickSport ?? castScreenSport { lobby?.configure(sport: sport, venue: sport == .golf ? "cliffside" : sport == .bowling ? SportsSession.shared.bowlingVenue : sport == .baseball ? "harbor" : "resort") }
         // 12-05 tennis doubles quick play: four seats, team = seat % 2, in the order people came (a missing seat is a CPU partner)
         if quickSport == .tennis, quickDoubles { lobby?.setDoubles(true) }
         applyOnlineRules()
@@ -2075,7 +2075,7 @@ final class MultiplayerService {
         }
     }
     /// An online match goes on while a player is away (AwayPolicy); only a match on one shared phone has nobody to go on with.
-    var continuesWhileAway: Bool { !sharedPhoneHost && (lobby?.sport == .tennis || lobby?.sport == .golf || lobby?.sport == .bowling) }
+    var continuesWhileAway: Bool { !sharedPhoneHost && lobby != nil }
     /// How long a competitor who went quiet or left the app keeps their place in the match.
     private func dropAfter(_ id: String) -> Double {
         // 12-01 (Adnan: "even if its laggy, it should not disconnect someone locally, never do that"): phones in the same room keep

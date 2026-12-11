@@ -73,10 +73,11 @@ namespace GolfArcade.Game
             panelLines <= 0 ? 1f : Mathf.Min(1f, Mathf.Min(panelLines, Lines(quality)) / (float)panelLines);
 
         /// Pure (tests): the TV's drawing size for `quality` on a screen of `screenW` x `screenH` (4K is drawn at 1080 at most).
-        public static Vector2Int TVSize(GraphicsQuality quality, int screenW, int screenH)
+        /// `streamLines`: the most the TV link carries (720 over AirPlay since 12-10, 1080 on a cable).
+        public static Vector2Int TVSize(GraphicsQuality quality, int screenW, int screenH, int streamLines = 1080)
         {
             screenW = Mathf.Max(2, screenW); screenH = Mathf.Max(2, screenH);
-            int lines = Mathf.Min(screenH, Mathf.Min(1080, Lines(quality)));
+            int lines = Mathf.Min(screenH, Mathf.Min(Mathf.Clamp(streamLines, 720, 1080), Lines(quality)));
             int width = Mathf.RoundToInt(lines * (float)screenW / screenH);
             return new Vector2Int(width & ~1, lines & ~1);
         }

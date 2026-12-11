@@ -20,5 +20,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Bowling.unity
     guid: a222f5064483c4bfaa4d68d8ad9c2599
+  - enabled: 1
+    path: Assets/Scenes/Baseball.unity
+    guid: ad22e56e4d98b4fa1954f01eca3cb5fb
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

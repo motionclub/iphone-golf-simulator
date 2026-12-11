@@ -47,7 +47,7 @@ struct GameTip: Equatable {
 /// and tennis shot quality is mostly timing.
 enum GameTips {
     static func tips(for sport: Sport) -> [GameTip] {
-        switch sport { case .golf: golf; case .bowling: bowling; default: tennis }
+        switch sport { case .golf: golf; case .bowling: bowling; case .baseball: baseball; default: tennis }
     }
     /// Any index; it wraps, so a caller can keep counting.
     static func tip(_ sport: Sport, at index: Int) -> GameTip {
@@ -95,6 +95,22 @@ enum GameTips {
         t(.party, "Who plays next", "In party golf, everyone tees off first. After that, whoever is farthest from the hole plays next."),
         t(.party, "Stay ready", "A party turn left idle for 60 seconds costs a stroke, so keep the phone ready."),
         t(.party, "React with emotes", "Waiting for your turn? Tap an emote to react while a friend's shot is in the air."),
+    ]
+
+    /// Baseball (PLAN_Baseball.md §3): The Show's pitching (pick, aim, the meter) with a real throw, Wii's batting (timing pulls or
+    /// slices it, bat speed is power, the swing plane lifts or chops it).
+    static let baseball: [GameTip] = [
+        t(.technique, "Pick, aim, throw", "Pitching: pick a pitch, drag the ring where you want it, then hold THROW."),
+        t(.technique, "Hit the yellow line", "The meter rises, tops out and falls. Throw your arm through as it reaches the yellow line: PERFECT puts it on your spot."),
+        t(.technique, "Throw hard, but not too hard", "Arm speed is velocity. Past the top of the meter is max effort: a little faster, a lot wilder."),
+        t(.technique, "Swing like a bat", "Batting: hold the bottom of your phone like the knob of a bat and swing when the pitch gets to the plate."),
+        t(.technique, "Timing is direction", "Early pulls the ball, late pushes it the other way. Too early or too late and it goes foul."),
+        t(.technique, "Lift it", "Swing up through the ball for fly balls and home runs. Chop down and you hit it on the ground."),
+        t(.strategy, "Lay off the junk", "Pitches off the plate are hard to hit hard. Four balls is a walk."),
+        t(.strategy, "Change speeds", "A changeup after fastballs gets batters swinging early. Curves and sliders off the plate get chases with two strikes."),
+        t(.strategy, "Work the corners", "Hitters do damage over the middle. Paint the edges of the zone and expand when you're ahead."),
+        t(.setup, "Give yourself room", "Swinging and throwing take space: clear the area and keep a firm grip on the phone."),
+        t(.party, "Pass the phone", "Pass the phone at every half inning: each player bats while the computer pitches for the other side."),
     ]
 
     /// Bowling (PLAN_PhonePlay §5, bowling V2): the bowler walks up at a steady pace and you swing with them; the swing makes power,

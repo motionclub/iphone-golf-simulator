@@ -15,7 +15,9 @@ namespace GolfArcade.Game
 #if UNITY_IOS && !UNITY_EDITOR
         [DllImport("__Internal")] static extern int SportsTVLinkRead(float[] values, int count);
         [DllImport("__Internal")] static extern string SportsTVLinkName(out int kind);
+        [DllImport("__Internal")] static extern int SportsTVStreamLines();
 #else
+        static int SportsTVStreamLines() => 1080;
         static int SportsTVLinkRead(float[] values, int count) => 0;
         static string SportsTVLinkName(out int kind) { kind = 0; return "Editor"; }
 #endif
@@ -52,7 +54,9 @@ namespace GolfArcade.Game
         static void Apply(string reason)
         {
             var d = Display.displays[display];
-            var size = GameGraphics.TVSize(GameGraphics.Quality, d.systemWidth, d.systemHeight);
+            // 12-10: over AirPlay the stream is 720 lines (SportsUnityAppController.mm); drawn at the stream's size even if the receiver
+            // offered no 720 mode, so the GPU is not drawing lines the stream throws away.
+            var size = GameGraphics.TVSize(GameGraphics.Quality, d.systemWidth, d.systemHeight, SportsTVStreamLines());
             if (d.renderingWidth != size.x || d.renderingHeight != size.y) d.SetRenderingResolution(size.x, size.y);
             Application.targetFrameRate = GameGraphics.Fps;
             DrawnLines = size.y;
@@ -69,7 +73,10 @@ namespace GolfArcade.Game
             if ((elapsed += Time.unscaledDeltaTime) < SummarySeconds) return;
             elapsed = 0;
             if (SportsTVLinkRead(native, native.Length) < 19) return;
-            Debug.Log($"[TVLink] {GameGraphics.Quality} {DrawnLines} lines {GameGraphics.Fps} fps: TV frames {native[0]:0}, waits >8 ms {native[1]:0}, >25 ms {native[2]:0} (max {native[3]:0} ms), shown {native[4]:0}, thrown {native[5]:0}, TV max {native[16]:0} fps, heat {native[17]:0}");
+            string stats = $"{GameGraphics.Quality} {DrawnLines} lines {GameGraphics.Fps} fps: TV frames {native[0]:0}, waits >8 ms {native[1]:0}, >25 ms {native[2]:0} (max {native[3]:0} ms), shown {native[4]:0}, thrown {native[5]:0}, gap {native[7]:0.0} ms [<12 {native[8]:0}, 12-20 {native[9]:0}, 20-28 {native[10]:0}, 28-40 {native[11]:0}, 40-70 {native[12]:0}, 70+ {native[13]:0}], in flight {native[15]:0}, TV max {native[16]:0} fps, heat {native[17]:0}";
+            Debug.Log("[TVLink] " + stats);
+            // 12-10: also in the phone's SportsDiagnostics.log (TVLinkMonitor), so a TV playtest leaves the stream's frame gaps behind.
+            OnReport?.Invoke("stats " + stats);
         }
     }
 }

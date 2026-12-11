@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C848497EDD590007C696ACA9 /* map-baseball-harbor.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 6562EEA36C8C656B426D874A /* map-baseball-harbor.jpg */; };
+		5B011E9B580A16453C74197E /* club-baseball.png in Resources */ = {isa = PBXBuildFile; fileRef = 68CD927646E21E87783BDA98 /* club-baseball.png */; };
+		A10798ABB924F4A89FBCFB05 /* BaseballController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EA634DDF24D862C72090B36 /* BaseballController.swift */; };
 		024ACD3FFD46949BDBD67B2D /* MatchHero_KitV2_Golf_Female_ShoeR_N.ktx in Resources */ = {isa = PBXBuildFile; fileRef = 207135C1A8F238D7E079735E /* MatchHero_KitV2_Golf_Female_ShoeR_N.ktx */; };
 		02D8ABEC083565C4FC6627A8 /* GraphicsSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC06670580FBD2A598247A9 /* GraphicsSettingsTests.swift */; };
 		0460F705B3E7CBF49005851B /* MatchHero_KitV2_Tennis_Female_ShoeL_M.ktx in Resources */ = {isa = PBXBuildFile; fileRef = AD279257EBD7682E461A2A50 /* MatchHero_KitV2_Tennis_Female_ShoeL_M.ktx */; };
@@ -441,6 +444,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		6562EEA36C8C656B426D874A /* map-baseball-harbor.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "map-baseball-harbor.jpg"; sourceTree = "<group>"; };
+		68CD927646E21E87783BDA98 /* club-baseball.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "club-baseball.png"; sourceTree = "<group>"; };
+		7EA634DDF24D862C72090B36 /* BaseballController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaseballController.swift; sourceTree = "<group>"; };
 		0105827A87699E80DEAF398E /* PartyChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyChatView.swift; sourceTree = "<group>"; };
 		02628B39CD499F3EF88C3B4B /* Kanit-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Kanit-Medium.ttf"; sourceTree = "<group>"; };
 		037084952D5C75BF40C16882 /* MenuBetaUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBetaUITests.swift; sourceTree = "<group>"; };
@@ -858,6 +864,7 @@
 				44C5C7C1CC0F444573D1FE5B /* MenuSounds */,
 				FAB0CE671E61F305CE2128FC /* ArcadeScreens.swift */,
 				95E39CF9561904362F86D79D /* BowlingController.swift */,
+				7EA634DDF24D862C72090B36 /* BaseballController.swift */,
 				927566ABEA010BDFB932F092 /* CharacterModelPreview.swift */,
 				EF30D4D51DCBB42A5E69593A /* ClubDesign.swift */,
 				831C56B77CC85E63B8890F0F /* ClubEnvironmentView.swift */,
@@ -1293,6 +1300,8 @@
 				CFD6E48F5BE2CECA7506E641 /* map-bowling-beachcourt.jpg */,
 				16643C4399FF7F5E74AB4AA0 /* map-bowling-crater.jpg */,
 				AC6910C08CD913E4640307B4 /* map-bowling-rooftop.jpg */,
+				6562EEA36C8C656B426D874A /* map-baseball-harbor.jpg */,
+				68CD927646E21E87783BDA98 /* club-baseball.png */,
 				E1E066E6F04588C5FB0F0A70 /* map-golf-cliffside.jpg */,
 				54777E63CA30CC5B3B2D207A /* map-golf-magma.jpg */,
 				D0B6FE6F4EFCE8FA6277804E /* map-golf-wildisles.jpg */,
@@ -1751,6 +1760,8 @@
 				48F0462DAFB688E5860FE37C /* map-bowling-beachcourt.jpg in Resources */,
 				C0FA27FD9A84F05ABD5184ED /* map-bowling-crater.jpg in Resources */,
 				FD6D88A3AF47AA3C663C04A0 /* map-bowling-rooftop.jpg in Resources */,
+				C848497EDD590007C696ACA9 /* map-baseball-harbor.jpg in Resources */,
+				5B011E9B580A16453C74197E /* club-baseball.png in Resources */,
 				E7D5A7386ECF07B566C1424F /* map-golf-cliffside.jpg in Resources */,
 				0EC648E316DF4FD3301CDF63 /* map-golf-magma.jpg in Resources */,
 				7510954D48DE5A7286AE24C1 /* map-golf-wildisles.jpg in Resources */,
@@ -1800,6 +1811,7 @@
 				5F6BE33B9CAB57B913706F81 /* ArcadeScreens.swift in Sources */,
 				9D1E027D4BDFD31EB5F9E016 /* AwayPolicy.swift in Sources */,
 				C89013EC8C005798A47DCD6D /* BowlingController.swift in Sources */,
+				A10798ABB924F4A89FBCFB05 /* BaseballController.swift in Sources */,
 				EA634A3467EA1E29696AC682 /* CharacterModelPreview.swift in Sources */,
 				B0DFCBB67021DC8CF44D293E /* ClubCloud.swift in Sources */,
 				3A5DE6444926181F3C96F368 /* ClubDesign.swift in Sources */,

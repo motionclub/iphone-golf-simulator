@@ -196,8 +196,8 @@ final class HubSession {
     var menuLaunchLabel: String {
         switch station ?? returnBay ?? "" {
         case "bay-tennis-exhibition": "Exhibition"; case "bay-tennis-campaign": "Campaign"; case "bay-tennis-training": "Training"; case "bay-tennis-calibration": "Calibration"
-        case "bay-golf-round": "Round"; case "bay-golf-daily": "Daily Hole in One"; case "bay-golf-pass", "bay-bowling-pass": "Pass the phone"; case "bay-tennis-online", "bay-golf-online", "bay-bowling-online": "Online"
-        case "bay-bowling-play": "10 frames"; case "bay-bowling-exhibition": "Exhibition"
+        case "bay-golf-round": "Round"; case "bay-golf-daily": "Daily Hole in One"; case "bay-golf-pass", "bay-bowling-pass", "bay-baseball-pass": "Pass the phone"; case "bay-tennis-online", "bay-golf-online", "bay-bowling-online", "bay-baseball-online": "Online"
+        case "bay-bowling-play": "10 frames"; case "bay-bowling-exhibition": "Exhibition"; case "bay-baseball-play": "Exhibition"; case "bay-baseball-home": "Exhibition (home)"
         default: ""
         }
     }
@@ -699,6 +699,11 @@ final class HubSession {
         case "bay-tennis-online": Route(action: { let hub = HubSession.shared; hub.useOnlineBench(.tennis, doubles: hub.benchDoublesPick); hub.benchDoublesPick = false })
         case "bay-golf-online": Route(action: { HubSession.shared.useOnlineBench(.golf) })
         case "bay-bowling-online": Route(action: { HubSession.shared.useOnlineBench(.bowling) })
+        // baseball: one park; you against the computer, or two people passing the phone (each bats their half)
+        case "bay-baseball-play": Route(action: { TennisMenu.shared.startBaseball(pass: false) })
+        case "bay-baseball-home": Route(action: { TennisMenu.shared.startBaseball(pass: false, home: true) })
+        case "bay-baseball-pass": Route(action: { TennisMenu.shared.startBaseball(pass: true) })
+        case "bay-baseball-online": Route(action: { HubSession.shared.useOnlineBench(.baseball) })
         // two phones in one room, one TV (a menu entry, not a place to walk to): hosts a nearby tennis game; the friend's phone offers "Join …?"
         case "bay-tennis-nearby": Route(action: { HubSession.shared.useNearbyBench() })
         // phone casting (PLAN_PhoneCasting_GolfBowling.md): this phone is the screen; friends' phones nearby join as the players
@@ -719,7 +724,7 @@ final class HubSession {
     /// The single-player stations: locked while friends are in your party.
     static let soloStations: Set<String> = ["bay-tennis-exhibition", "bay-tennis-campaign", "bay-tennis-training", "bay-tennis-calibration", "bay-golf-round", "bay-golf-pass", "bay-golf-daily", "shelf-trophies", "bay-tennis-nearby",
                                              "bay-golf-cast", "bay-bowling-cast",
-                                             "bay-bowling-play", "bay-bowling-exhibition", "bay-bowling-pass"]
+                                             "bay-bowling-play", "bay-bowling-exhibition", "bay-bowling-pass", "bay-baseball-play", "bay-baseball-home", "bay-baseball-pass"]
     /// (friends who joined this phone's own LOCAL PLAY golf or bowling game are playing it with you: that is not a party)
     var soloLocked: Bool { partyService.hasFriendsInLobby && localPlaySport == nil }
     static let soloLockMessage = "Single-player is locked while friends are in your party. Choose Party game to play together."
@@ -764,7 +769,7 @@ final class HubSession {
             // settings and taps Start, and everyone taps Ready on their own phone
             station = id
             let sport = Self.benchSport(id)
-            if partyService.isOwner, party.sport != sport { try? partyService.configure(sport, venue: sport == .golf ? session.golfCourse : sport == .bowling ? session.bowlingVenue : session.tennisVenue) }
+            if partyService.isOwner, party.sport != sport { try? partyService.configure(sport, venue: sport == .golf ? session.golfCourse : sport == .bowling ? session.bowlingVenue : sport == .baseball ? "harbor" : session.tennisVenue) }
             haptic(); evaluate(); return
         }
         if id == Self.nearbyBay { station = id; useNearbyBench(); evaluate(); return }
@@ -1002,9 +1007,9 @@ final class HubSession {
 
     // MARK: party (friends in your line-up, the party's game, the ready check)
 
-    static let partyBays: Set<String> = ["bay-tennis-online", "bay-golf-online", "bay-bowling-online"]
+    static let partyBays: Set<String> = ["bay-tennis-online", "bay-golf-online", "bay-bowling-online", "bay-baseball-online"]
     /// The sport a bench is for, by its id.
-    static func benchSport(_ bay: String) -> MultiplayerSport { bay.contains("golf") ? .golf : bay.contains("bowling") ? .bowling : .tennis }
+    static func benchSport(_ bay: String) -> MultiplayerSport { bay.contains("golf") ? .golf : bay.contains("bowling") ? .bowling : bay.contains("baseball") ? .baseball : .tennis }
     /// The lobby the party lives in (tests inject their own service).
     @ObservationIgnored var partyService: MultiplayerService = .shared { didSet { installParty() } }
     /// Game Center, Local Network and camera, asked in context (PermissionGate; tests give a hub its own).
@@ -1097,14 +1102,14 @@ final class HubSession {
         guard partyService.isOwner, let lobby = party, lobby.sport != sport else { return }
         // (tennis needs a bigger screen than a phone: this phone plays again)
         if lobby.hasCastScreen, !MultiplayerLobby.castSports.contains(sport) { try? partyService.setCastScreen(false) }
-        do { try partyService.configure(sport, venue: sport == .golf ? session.golfCourse : sport == .bowling ? session.bowlingVenue : session.tennisVenue) } catch { notice = error.localizedDescription }
-        station = sport == .golf ? "bay-golf-online" : sport == .bowling ? "bay-bowling-online" : "bay-tennis-online"
+        do { try partyService.configure(sport, venue: sport == .golf ? session.golfCourse : sport == .bowling ? session.bowlingVenue : sport == .baseball ? "harbor" : session.tennisVenue) } catch { notice = error.localizedDescription }
+        station = sport == .golf ? "bay-golf-online" : sport == .bowling ? "bay-bowling-online" : sport == .baseball ? "bay-baseball-online" : "bay-tennis-online"
         haptic()
     }
     /// The leader's Party game button (the phone, not the TV menu): the party panel for the party's sport.
     func openPartyGame() {
         guard let lobby = party else { inviteFriends(); return }
-        useStation(lobby.sport == .golf ? "bay-golf-online" : lobby.sport == .bowling ? "bay-bowling-online" : "bay-tennis-online")
+        useStation(lobby.sport.onlineBay)
         syncMenuPhone(force: true); updatePointer()
     }
     func configureParty(venue: String? = nil, sets: Int? = nil, games: Int? = nil) {
@@ -1130,7 +1135,7 @@ final class HubSession {
         if check != readyCheckSeen {
             readyCheckSeen = check
             if check, !partyService.isOwner, let lobby = party {
-                let game = lobby.sport == .golf ? "golf" : lobby.sport == .bowling ? "bowling" : "tennis"
+                let game = lobby.sport.rawValue
                 toast("\(menuLeaderName) started \(game) · tap READY on your phone")
                 if session.haptics { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
             }

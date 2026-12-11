@@ -1,18 +1,18 @@
 import SwiftUI
 
-/// Every sport on the game-select screen. Golf, tennis and bowling play; the rest are shown, with
+/// Every sport on the game-select screen. Golf, tennis, bowling and baseball play; the rest are shown, with
 /// their b-roll, as coming soon.
 enum Sport: String, CaseIterable, Identifiable, Hashable {
-    case golf, tennis, bowling, football, boxing
+    case golf, tennis, bowling, baseball, football, boxing
     var id: String { rawValue }
 
     var title: String { rawValue.uppercased() }
-    var playable: Bool { self == .golf || self == .tennis || self == .bowling }
+    var playable: Bool { self == .golf || self == .tennis || self == .bowling || self == .baseball }
     /// Golf and bowling play on the phone itself when there is no TV (handheld play); tennis needs one.
     var playsOnPhone: Bool { self == .golf || self == .bowling }
     var icon: String {
         switch self {
-        case .golf: "figure.golf"; case .tennis: "figure.tennis"; case .bowling: "figure.bowling"
+        case .golf: "figure.golf"; case .tennis: "figure.tennis"; case .bowling: "figure.bowling"; case .baseball: "figure.baseball"
         case .football: "figure.soccer"; case .boxing: "figure.boxing"
         }
     }
@@ -21,6 +21,7 @@ enum Sport: String, CaseIterable, Identifiable, Hashable {
         case .golf: (Arcade.lime, Color(red: 0.10, green: 0.45, blue: 0.20))
         case .tennis: (Arcade.sky, Arcade.skyDeep)
         case .bowling: (Color(red: 0.95, green: 0.35, blue: 0.85), Color(red: 0.35, green: 0.08, blue: 0.50))
+        case .baseball: (Color(red: 0.98, green: 0.55, blue: 0.24), Color(red: 0.55, green: 0.18, blue: 0.08))
         case .football: (Arcade.sun, Arcade.sunDeep)
         case .boxing: (Arcade.crimson, Arcade.crimsonDeep)
         }

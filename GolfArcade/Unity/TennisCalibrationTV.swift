@@ -63,7 +63,7 @@ struct TennisSetupTVView: View {
     /// What the TV shows now.
     enum Screen: Equatable { case none, explain, scan, warning, latency, drill, ready, starting(Int) }
     var screen: Screen {
-        guard session.active, session.sport == "tennis", session.loading.finished, session.finishedMatch == nil,
+        guard session.active, session.pointsAtTV, session.loading.finished, session.finishedMatch == nil,
               !session.menuPauseVisible, !session.tvFlashing else { return .none }
         if session.multiplayerMatchID != nil, let count = service.startCountdown { return .starting(count) }
         if session.calibrationExplain { return .explain }

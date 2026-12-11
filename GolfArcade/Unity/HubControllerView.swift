@@ -244,12 +244,13 @@ struct HubPartyBayPanel: View {
     private var searching: Bool { leader && hub.partyService.searching && !checking }
     private var golf: Bool { party?.sport == .golf }
     private var bowling: Bool { party?.sport == .bowling }
+    private var baseball: Bool { party?.sport == .baseball }
     private var mine: MultiplayerParticipant? { party?.participants.first { $0.id == me } }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("PARTY GAME · \(golf ? "GOLF" : bowling ? "BOWLING" : "TENNIS")").font(IslandUI.font(13, bold: true)).tracking(1.4).foregroundStyle(IslandUI.lime)
+                    Text("PARTY GAME · \((party?.sport ?? .tennis).rawValue.uppercased())").font(IslandUI.font(13, bold: true)).tracking(1.4).foregroundStyle(IslandUI.lime)
                     Spacer()
                     if leader && !checking {
                         Button { hub.leaveStation() } label: { Text("Close").font(IslandUI.font(15, bold: true)).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 8).background(.white.opacity(0.12), in: Capsule()) }
@@ -259,7 +260,7 @@ struct HubPartyBayPanel: View {
                 Text(headline).font(IslandUI.font(26, bold: true)).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("hub-party-waiting")
                 if leader && !checking && !searching, let lobby = party { settings(lobby) }
                 if !leader || checking, let lobby = party {
-                    Text(golf ? GolfCourseChoice.venueTitle(lobby.venue) : bowling ? (BowlingVenueChoice.resolve(lobby.venue)?.title ?? lobby.venue.capitalized) + " · 10 frames" : "\(lobby.venue.capitalized) · \(lobby.sets) \(lobby.sets == 1 ? "set" : "sets") · \(lobby.games) games")
+                    Text(golf ? GolfCourseChoice.venueTitle(lobby.venue) : bowling ? (BowlingVenueChoice.resolve(lobby.venue)?.title ?? lobby.venue.capitalized) + " · 10 frames" : baseball ? "Harbor Park · 3 innings" : "\(lobby.venue.capitalized) · \(lobby.sets) \(lobby.sets == 1 ? "set" : "sets") · \(lobby.games) games")
                         .font(IslandUI.font(16, bold: true)).foregroundStyle(.white.opacity(0.75))
                 }
                 VStack(spacing: 8) {
@@ -323,15 +324,17 @@ struct HubPartyBayPanel: View {
     private func settings(_ lobby: MultiplayerLobby) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker("Game", selection: Binding(get: { lobby.sport }, set: { hub.setPartySport($0) })) {
-                Text("Tennis").tag(MultiplayerSport.tennis); Text("Golf").tag(MultiplayerSport.golf); Text("Bowling").tag(MultiplayerSport.bowling)
+                Text("Tennis").tag(MultiplayerSport.tennis); Text("Golf").tag(MultiplayerSport.golf); Text("Bowling").tag(MultiplayerSport.bowling); Text("Baseball").tag(MultiplayerSport.baseball)
             }.pickerStyle(.segmented).accessibilityIdentifier("hub-party-sport")
             HStack {
-                Text(golf ? "Course" : bowling ? "Lanes" : "Court"); Spacer()
+                Text(golf ? "Course" : bowling ? "Lanes" : baseball ? "Park" : "Court"); Spacer()
                 Picker("Map", selection: Binding(get: { golf ? MultiplayerLobby.golfRoundParts(lobby.venue).course : lobby.venue }, set: { hub.configureParty(venue: $0) })) {
                     if golf {
                         ForEach(GolfCourseChoice.allCases, id: \.rawValue) { course in Text(course.title).tag(course.rawValue) }
                     } else if bowling {
                         ForEach(BowlingVenueChoice.allCases, id: \.rawValue) { venue in Text(venue.title).tag(venue.rawValue) }
+                    } else if baseball {
+                        Text("Harbor Park").tag("harbor")
                     } else {
                         Text("Resort").tag("resort"); Text("Skyscraper").tag("skyscraper"); Text("Volcano").tag("volcano")
                     }
@@ -349,6 +352,8 @@ struct HubPartyBayPanel: View {
             }
             if bowling {
                 Text(lobby.hasCastScreen ? "One lane, 10 frames, taking turns." : "One lane, 10 frames, taking turns. Every phone shows the game: no TV needed.").font(.footnote).foregroundStyle(.white.opacity(0.7))
+            } else if baseball {
+                Text("Visitors against home, 3 innings: you pitch to each other and bat. Each player needs a TV.").font(.footnote).foregroundStyle(.white.opacity(0.7))
             } else if golf {
                 Text("\(MultiplayerService.onlineGolfHoles) holes. A tie for the lowest card: one random ball drop, one hit each, closest to the hole wins.").font(.footnote).foregroundStyle(.white.opacity(0.7))
             } else if !golf {
@@ -407,7 +412,7 @@ struct HubPartyBayPanel: View {
         if !checking, !leader, lobby.publicAdmission { return "\(hub.menuLeaderName) is finding players online…" }
         if !checking { return leader ? "Pick a game, then Start" : "\(hub.menuLeaderName) is picking a game" }
         if !leader, (mine?.seat ?? -1) < 0 { return "You're watching this one" }
-        if !leader, mine?.ready != true { return "\(hub.menuLeaderName) started \(golf ? "golf" : bowling ? "bowling" : "tennis")! Tap Ready" }
+        if !leader, mine?.ready != true { return "\(hub.menuLeaderName) started \((party?.sport ?? .tennis).rawValue)! Tap Ready" }
         let waiting = lobby.participants.filter { $0.seat >= 0 && !$0.isGuest && !$0.ready }.map(\.name)
         return waiting.isEmpty ? "Everyone's ready · starting…" : "Waiting for " + waiting.joined(separator: ", ")
     }
@@ -431,7 +436,7 @@ struct HubPartyBayPanel: View {
 struct HubOnlineBenchPanel: View {
     let hub: HubSession
     var body: some View {
-        let sport = hub.onlineBench == .golf ? "Golf" : hub.onlineBench == .bowling ? "Bowling" : "Tennis"
+        let sport = hub.onlineBench == .golf ? "Golf" : hub.onlineBench == .bowling ? "Bowling" : hub.onlineBench == .baseball ? "Baseball" : "Tennis"
         let service = hub.partyService
         let found = service.lobby != nil && !service.isParty && !service.checkingConnection
         // 12-02: the search goes on by itself after a match turned down for its delay (MultiplayerService.connectionBearable)

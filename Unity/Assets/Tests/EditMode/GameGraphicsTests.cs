@@ -75,6 +75,8 @@ namespace GolfArcade.Tests
             Assert.AreEqual(new Vector2Int(1600, 900), GameGraphics.TVSize(GraphicsQuality.Medium, 1920, 1080));
             Assert.AreEqual(new Vector2Int(1280, 720), GameGraphics.TVSize(GraphicsQuality.Low, 1920, 1080));
             Assert.AreEqual(new Vector2Int(1280, 720), GameGraphics.TVSize(GraphicsQuality.Ultra, 1280, 720), "a 720 screen");
+            Assert.AreEqual(new Vector2Int(1280, 720), GameGraphics.TVSize(GraphicsQuality.Ultra, 1920, 1080, 720), "AirPlay: a 720-line stream");
+            Assert.AreEqual(new Vector2Int(1920, 1080), GameGraphics.TVSize(GraphicsQuality.Ultra, 1920, 1080, 1080), "cable: 1080");
         }
 
         [Test]

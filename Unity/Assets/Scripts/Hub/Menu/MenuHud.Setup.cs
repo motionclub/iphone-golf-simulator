@@ -194,7 +194,7 @@ namespace GolfArcade.Hub.Menu
             if (!string.IsNullOrEmpty(mode) && ModeInfo.ContainsKey(mode)) { id = mode; title = ModeInfo[mode].title; }
             else if (!string.IsNullOrEmpty(mode) && mode.StartsWith("bay-")) { id = mode; title = Title(mode.Substring(mode.LastIndexOf('-') + 1)); }
             else if (!string.IsNullOrEmpty(mode)) title = mode;
-            else title = sport == "golf" ? "Golf" : sport == "bowling" ? "Bowling" : "Tennis";
+            else title = sport == "golf" ? "Golf" : sport == "bowling" ? "Bowling" : sport == "baseball" ? "Baseball" : "Tennis";
             if (id == null) foreach (var kv in ModeInfo) if (kv.Key.Contains("-" + sport + "-") && kv.Value.title == title) { id = kv.Key; break; }
             string map = LastMap.TryGetValue(sport, out var m) ? m : "", line = id != null && ModeInfo.TryGetValue(id, out var info) ? info.line : "";
             string mapTitle = null, mapLine = null;
