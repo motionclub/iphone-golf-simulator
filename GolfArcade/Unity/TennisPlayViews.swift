@@ -1011,7 +1011,7 @@ struct GlowHoldButton: View {
                         Image(systemName: "checkmark").font(.system(size: 50, weight: .heavy)).foregroundStyle(skin.accentInk)
                     } else {
                         VStack(spacing: 0) {
-                            Text("HOLD").font(MapFont.bold(32))
+                            Text(session.handsFreePoint ? "HOLD\nSTILL" : "HOLD").font(MapFont.bold(session.handsFreePoint ? 26 : 32)).multilineTextAlignment(.center)
                             if progress > 0.005 { Text("\(Int((progress * 100).rounded()))%").font(MapFont.bold(17)).monospacedDigit() }
                         }.foregroundStyle(skin.accentInk)
                     }

@@ -230,13 +230,14 @@ namespace GolfArcade.Game
                 if(m.action=="start") {
                     if(m.sport=="hub") { StartHub(m); return; }
                     if(loading || (Active && m.session==session)) return;
-                    if(m.sport!="golf" && m.sport!="tennis" && m.sport!="bowling") return;
+                    if(m.sport!="golf" && m.sport!="tennis" && m.sport!="bowling" && m.sport!="baseball") return;
                     LeaveHub(); StartCoroutine(Load(m)); return;
                 }
                 if(MenuDuringLoad(m)) return;
                 if(m.session!=session || !Active) return;
                 if(HubIntercept(m)) return;
                 if(BowlingReceive(m)) return;   // NativeSportsSession.Bowling.cs
+                if(BaseballReceive(m)) return;  // NativeSportsSession.Baseball.cs
                 if(LessonReceive(m)) return;    // NativeSportsSession.Lesson.cs
                 if(HoleInOneReceive(m)) return; // NativeSportsSession.HoleInOne.cs
                 if (m.action=="partyHold") { PartyHold = m.value > 0 && SportsMultiplayer.Active; ApplyPause(PartyHold ? m.reason : null); return; }
@@ -368,11 +369,12 @@ namespace GolfArcade.Game
             }
             Emit("loadProgress","1"); Emit("sceneReady","Scene loaded");
             Application.targetFrameRate=rate;   // (60: whatever a scene's Awake asked for)
-            tennis=FindFirstObjectByType<TennisGame>(); golf=FindFirstObjectByType<GolfGame>(); bowling=FindFirstObjectByType<GolfArcade.Bowling.BowlingGame>();
+            tennis=FindFirstObjectByType<TennisGame>(); golf=FindFirstObjectByType<GolfGame>(); bowling=FindFirstObjectByType<GolfArcade.Bowling.BowlingGame>(); baseball=FindFirstObjectByType<GolfArcade.Baseball.BaseballGame>();
             float deadline=Time.realtimeSinceStartup+15;
             while(m.sport=="tennis" && tennis && !tennis.Initialized && Time.realtimeSinceStartup<deadline) yield return null;
             while(m.sport=="bowling" && bowling && !bowling.Initialized && Time.realtimeSinceStartup<deadline) yield return null;
-            if((m.sport=="tennis" && (!tennis || !tennis.Initialized)) || (m.sport=="golf" && !golf) || (m.sport=="bowling" && (!bowling || !bowling.Initialized))) {
+            while(m.sport=="baseball" && baseball && !baseball.Initialized && Time.realtimeSinceStartup<deadline) yield return null;
+            if((m.sport=="tennis" && (!tennis || !tennis.Initialized)) || (m.sport=="golf" && !golf) || (m.sport=="bowling" && (!bowling || !bowling.Initialized)) || (m.sport=="baseball" && (!baseball || !baseball.Initialized))) {
                 loading=false; SetPaused(true); Emit("error","The sport did not initialize its gameplay scene."); yield break;
             }
             if(tennis) { tennis.ElevatedCamera=m.tennisCamera=="elevated"; tennis.NativeControlled=true; tennis.AutoPlay=m.bench; if(m.difficulty>=0) tennis.OpponentDifficulty=Mathf.Clamp01(m.difficulty); tennis.SelectCharacter(m.female,true);
@@ -395,6 +397,7 @@ namespace GolfArcade.Game
             // turns it off when play starts
             if(tennis) { tennis.EquipEmotes(m.emotes); tennis.SetControllerSetup(!m.bench); }
             if(bowling) BowlingLoaded(m);
+            if(baseball) BaseballLoaded(m);
             if(m.bench && !GetComponent<FrameProbe>()) gameObject.AddComponent<FrameProbe>().Report=r=>Emit("perf",r);
             if(golf) { golf.EquipResultEmotes(m.emotes); golf.SetRoundEvents(!m.noTwists,true,!m.noChallenges); golf.SetDailyRound(m.daily); golf.SetHoleInOne(m.holeInOne);
                 // behind the plaza the first hole builds a slice a frame (the plaza keeps drawing); otherwise at once, under the TV's cover
@@ -413,7 +416,7 @@ namespace GolfArcade.Game
                 catch(Exception e) { Debug.LogException(e); }
                 if(!configured) { loading=false; SetPaused(true); Emit("error","The multiplayer match could not be set up."); yield break; }
             }
-            gameplayCamera=tennis ? tennis.GameplayCamera : golf ? golf.GameplayCamera : bowling.GameplayCamera;
+            gameplayCamera=tennis ? tennis.GameplayCamera : golf ? golf.GameplayCamera : bowling ? bowling.GameplayCamera : baseball.GameplayCamera;
             if(golf && m.touch) golf.Swing.Armed=false;
             // First-use hitches, taken here under the loading cover: the announcer's takes (they loaded at the round's first line) and the
             // weather's shader variant (it switches on mid-round: its first frame compiled a dozen world shaders).
@@ -531,7 +534,8 @@ namespace GolfArcade.Game
         void ApplyPause(string reason=null) {
             bool value=selfPaused||PartyHold;
             if(!selfPaused&&PartyHold&&!string.IsNullOrEmpty(reason)) reason=reason.ToUpperInvariant();
-            paused=value; SportsRecorderPause(value); if(value && lowMemoryPending) UnloadUnused(); PauseReason=value ? (string.IsNullOrEmpty(reason) ? "PAUSED — tap Ready on your phone" : reason) : null;
+            paused=value; SportsRecorderPause(value); if(baseball) baseball.SetPaused(value);   // baseball runs on the phone's clock, not Time.timeScale
+            if(value && lowMemoryPending) UnloadUnused(); PauseReason=value ? (string.IsNullOrEmpty(reason) ? "PAUSED — tap Ready on your phone" : reason) : null;
             if(value) steeringTracked=false;
             if(value) TrackingWarning="";
             if(!value) { resumedAt=SportsClock(); if(tennis) tennis.LockLoadout(); if(golf) golf.TryNativePresentation(); }
@@ -555,6 +559,7 @@ namespace GolfArcade.Game
                 // Swing prediction reads every sample, not just the newest: the one that proves the stroke can be any of them.
                 if(tennis && sample.predicting && onsetStrength.Add(sample.swingStart,sample.onsetTime,sample.time,sample.rotation)) provenOnset=sample.swingStart;
                 if(bowling) BowlingSample(sample);   // the swing integrates every sample
+                if(baseball) BaseballSample(sample); // the bat swing and the throw too
                 // Golf integrates the gyro path; network play forwards its samples.
                 // Local tennis needs the latest position and cumulative stroke events,
                 // not an animation replay of every queued controller sample.
@@ -593,6 +598,7 @@ namespace GolfArcade.Game
                     nextGolfController=Time.unscaledTime+.25f;Emit("golfController","");
                 }
                 if(bowling) Emit("bowling",bowling.NativeState);
+                if(baseball) Emit("baseball",baseball.NativeState);
                 // One TV (this phone draws both players): the TV credit it gives its own player goes to the controller-only phone,
                 // whose player watches this same picture (MultiplayerService screenDelay → that phone's sharedLatency).
                 if(VersusTennis && SportsMultiplayer.Active && SportsMultiplayer.Instance.Configuration.LocalView==NetworkConfiguration.ViewSplit && Mathf.Abs(tennis.Lag-sharedLag)>=.01f) {

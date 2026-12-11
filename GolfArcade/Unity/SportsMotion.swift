@@ -113,6 +113,11 @@ final class SportsMotion: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     /// the axis locks). Grip and racket-face aim are read from these, never the camera.
     private var attitude: simd_quatd?
     private var tvHeading: Double?
+    /// The gyro rate (rad/s) at the last sample, for pointing(): a phone being swung or thrown is not pointing anywhere.
+    private var pointRate=0.0
+    /// How far up (degrees) the back of the phone pointed when the TV direction was taken: the middle of the TV, up and down.
+    private var tvUp=0.0
+    private static func elevation(_ lens: SIMD3<Double>) -> Double { asin(max(-1,min(1,lens.z/max(1e-6,simd_length(lens)))))*180 / .pi }
     /// Each player's habitual face angle per wing (forehand, backhand), learnt as they play.
     private var faceNeutral = [0.0, 0.0]
     private var aimProfile: TennisAimProfile?
@@ -181,6 +186,19 @@ final class SportsMotion: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     /// The last of idle() / stop() called (tests: was the court direction kept between matches?).
     private(set) var lastLifecycle = ""
     #endif
+    /// Where the back of the phone points against the middle of the TV (degrees, right + / up +) and how fast it turns (rad/s): baseball's aim and
+    /// fielding (12-09), from the same TV direction the tennis setup locks. Nil until the TV direction is set.
+    /// How fast the phone turns now (rad/s): baseball's setup fills its circle while the phone is held still.
+    var turnRate: Double { queue.sync { pointRate } }
+    func pointing() -> (across: Double, up: Double, rate: Double)? {
+        queue.sync {
+            guard gate.locked, let tv=tvHeading, let att=attitude else { return nil }
+            let lens=SportsMotionGeometry.rotate(SIMD3<Double>(0,0,-1),by:att)
+            guard let heading=SportsMotionGeometry.heading(lens) else { return nil }
+            let across = -SportsMotionGeometry.wrap(heading-tv)*180 / .pi
+            return (across, Self.elevation(lens)-tvUp, pointRate)
+        }
+    }
     var axisLocked: Bool {
         #if DEBUG
         if fixtureSensors { return true }
@@ -610,6 +628,7 @@ final class SportsMotion: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         sampleAt=time
         let rate=sample.rotationRate
         let speed=sqrt(rate.x*rate.x+rate.y*rate.y+rate.z*rate.z)
+        pointRate=speed
         lastRotation=speed
         let aq=sample.attitude.quaternion
         attitude=simd_quatd(ix:aq.x,iy:aq.y,iz:aq.z,r:aq.w)
@@ -753,6 +772,7 @@ final class SportsMotion: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
     private func captureTVHeading() {
         guard let attitude else { tvHeading=nil; return }
         tvHeading=SportsMotionGeometry.heading(SportsMotionGeometry.rotate(SIMD3<Double>(0,0,-1),by:attitude))
+        tvUp=Self.elevation(SportsMotionGeometry.rotate(SIMD3<Double>(0,0,-1),by:attitude))
         faceNeutral=[0,0]; faceAim=0; aimHistory.removeAll(); faceTrace.removeAll(); pathTrace.removeAll(); pathAngle=nil
     }
 

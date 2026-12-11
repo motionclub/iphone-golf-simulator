@@ -255,6 +255,8 @@ final class PlayFlow {
 
     static let partyLock = "Your party is here: play together"
     static let tennisLock = "Choose a TV, Mac, phone or iPad screen to play tennis"
+    /// Baseball is on the TV like tennis (the phone is the bat and the ball).
+    static let baseballLock = "Choose a TV, Mac, phone or iPad screen to play baseball"
     /// Online tennis singles is 1 v 1: a party (two or more of you) queues for doubles instead (12-05).
     static let tennisPartyQuickLock = "Singles online is 1 v 1: queue together in Quick Play Doubles"
     /// A party of four fills both doubles teams on its own.
@@ -270,6 +272,8 @@ final class PlayFlow {
                        icon: "figure.golf", action: .sport(.golf)),
             PlayOption(id: "sport-bowling", title: "Bowling", line: c.lessonFirst.contains(.bowling) ? "Lesson first, or skip it" : "Ten frames, one perfect 300",
                        icon: "figure.bowling", action: .sport(.bowling)),
+            PlayOption(id: "sport-baseball", title: "Baseball", line: "Three innings at Harbor Park",
+                       icon: "figure.baseball", action: .sport(.baseball), lock: device.playsTennis ? nil : baseballLock),
             PlayOption(id: "sport-training", title: "Training", line: "Lessons and the coach", icon: "graduationcap.fill", action: .training,
                        lock: c.hasParty ? partyLock : nil)
         ]
@@ -297,6 +301,19 @@ final class PlayFlow {
                            action: .tournament, lock: noScreen ?? (c.tournament ? nil : soon)),
                 PlayOption(id: "mode-tournament-2", title: "Tournament for 2", line: "You and a friend in an 8-player draw", icon: "person.2.circle.fill",
                            action: .tournamentPair, lock: noScreen ?? (c.hasParty ? partyLock : nil))
+            ]
+        }
+        if sport == .baseball {
+            let noScreen = device.playsTennis ? nil : baseballLock
+            return [
+                // 12-09: solo, pick your side: the visitors bat first, the home team pitches first and bats last
+                PlayOption(id: "mode-exhibition", title: "Exhibition · Away", line: "Solo vs the computer: you bat first", icon: "person.fill",
+                           action: .station("bay-baseball-play"), lock: noScreen ?? (c.hasParty ? partyLock : nil)),
+                PlayOption(id: "mode-exhibition-home", title: "Exhibition · Home", line: "Solo vs the computer: you pitch first, bat last", icon: "house.fill",
+                           action: .station("bay-baseball-home"), lock: noScreen ?? (c.hasParty ? partyLock : nil)),
+                quick(ms, c, line: c.hasParty ? "Your party against players online" : "One against one, visitors and home", lock: noScreen),
+                PlayOption(id: "mode-friends", title: "Play vs Friends", line: c.hasParty ? "Your party, one ballpark" : "Pass this phone each half inning",
+                           icon: "person.2.fill", action: c.hasParty ? .station("bay-baseball-online") : .station("bay-baseball-pass"), lock: noScreen)
             ]
         }
         let golf = sport == .golf

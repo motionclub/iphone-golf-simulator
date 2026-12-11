@@ -991,7 +991,7 @@ final class GameCenterTransport: NSObject, MultiplayerTransport, GKMatchDelegate
         let request = GKMatchRequest(); request.minPlayers = 2; request.maxPlayers = count; request.defaultNumberOfPlayers = count
         // Stable, versioned queues; private parties are sport-neutral. (12-02: new queues for golf and bowling, whose quick play now takes
         // up to 8 and fills with bots, which builds before it would refuse; tennis stays 1v1 and keeps its queue.)
-        request.playerGroup = sport == .tennis ? 0x4d500201 : sport == .golf ? 0x4d500212 : sport == .bowling ? 0x4d500213 : 0x4d500200
+        request.playerGroup = sport == .tennis ? 0x4d500201 : sport == .golf ? 0x4d500212 : sport == .bowling ? 0x4d500213 : sport == .baseball ? 0x4d500214 : 0x4d500200
         return request
     }
     // Quick match remains separate from friends' sport-neutral parties.

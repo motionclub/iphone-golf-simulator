@@ -410,8 +410,9 @@ struct LoadingScreen: View {
     private var service: MultiplayerService { menu.online.service }
     private var lobbyLoading: Bool { service.lobby?.phase == .loading }
     private var sport: Sport {
-        if lobbyLoading { return service.lobby?.sport == .golf ? .golf : .tennis }
+        if lobbyLoading, let s = service.lobby?.sport { return Sport(rawValue: s.rawValue) ?? .tennis }
         if session.sport == "bowling" { return .bowling }
+        if session.sport == "baseball" { return .baseball }
         return menu.launch?.sport ?? Sport(rawValue: session.sport) ?? .tennis
     }
     private var venueID: String { lobbyLoading ? service.lobby?.venue ?? (sport == .golf ? session.golfCourse : session.tennisVenue) : (sport == .golf ? session.shownGolfCourse : session.tennisVenue) }
@@ -427,6 +428,7 @@ struct LoadingScreen: View {
         switch sport {
         case .golf: return GolfCourseChoice(rawValue: golfCourse)?.title ?? "Cliffside"
         case .bowling: return skin.title
+        case .baseball: return "Harbor Park"
         default: return TennisVenueChoice(rawValue: venueID)?.title ?? "Tropical Resort"
         }
     }
@@ -444,11 +446,12 @@ struct LoadingScreen: View {
         if daily { return Self.dailyFacts }
         if sport == .golf { return "Golf · Stroke Play · \(GolfCourseChoice.venueTitle(lobbyLoading || menu.launch?.daily != nil ? venueID : MultiplayerLobby.golfRound(venueID, holes: session.golfHoles, link: session.golfLinkCourses)))" }
         if sport == .bowling { return "Bowling · 10 frames" }
+        if sport == .baseball { return "Baseball · \(session.baseballInnings) innings · Harbor Park" }
         if menu.launch?.mode == .training { return "Tennis · Practice · \(venueName)" }
         return "Tennis · Singles · \(venueName)"
     }
     /// The sport's colour on the bar and the percentage: tennis gold, golf green, bowling glow blue.
-    private var accent: Color { sport == .golf ? MSBrand.success : sport == .bowling ? MSBrand.glow : MSBrand.gold }
+    private var accent: Color { sport == .golf ? MSBrand.success : sport == .bowling ? MSBrand.glow : sport == .baseball ? Color(hex: "E8692E") : MSBrand.gold }
     /// What the bar says: the venue, or why it is waiting.
     private var line: String {
         let status = loading.statusText

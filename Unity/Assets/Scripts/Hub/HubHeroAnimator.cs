@@ -18,8 +18,13 @@ namespace GolfArcade.Hub
         /// Clips run on game time instead of unscaled time (bowling: its proof films step a fixed capture clock;
         /// the plaza keeps unscaled time because a match loading behind it pauses Time.timeScale).
         public bool GameTime;
+        /// Walk and run on one stride phase (baseball: runners and fielders speed up and slow down all the time).
+        public bool SyncGait;
+        float gaitPhase;
         /// Playback rate of the action clip (1 = as authored). Bowling time-warps its approach to the player's own swing.
         public float ActionRate = 1;
+        /// The fastest the run cycle may play (x its authored rate). Baseball's base runners sprint ~8 m/s on the OG jog (3.2 m/s): 1.45 skated.
+        public float MaxRunRate = 1.45f;
         /// Planted-foot speeds of the standard Walk / Run cycles at 1x (work/emote-standard/scripts/gait.py: 2 x 0.64 m per 1.067 s, 2 x 1.167 m per 0.667 s).
         public const float StandardWalkSpeed = 1.2f, StandardRunSpeed = 3.5f;
         /// Ground speeds where the legs hand over from the walk to the run (both clips at their matched rate in between).
@@ -988,9 +993,20 @@ namespace GolfArcade.Hub
             wIdle = Mathf.Lerp(wIdle, targetIdle, k); wWalk = Mathf.Lerp(wWalk, targetWalk, k); wRun = Mathf.Lerp(wRun, targetRun, k);
             // clip clocks: idle at 1x; walk and run at the rate that keeps the planted foot still at this speed
             idleT = (idleT + dt) % idleLen;
-            float walkRate = Mathf.Clamp(speed / walkClipSpeed, .45f, 1.6f), runRate = Mathf.Clamp(speed / runClipSpeed, .6f, 1.45f);
-            walkT = (walkT + dt * walkRate) % walkLen;
-            runT = (runT + dt * runRate) % runLen;
+            float walkRate = Mathf.Clamp(speed / walkClipSpeed, .45f, 1.6f), runRate = Mathf.Clamp(speed / runClipSpeed, .6f, MaxRunRate);
+            if (SyncGait && walkLen > 0 && runLen > 0)
+            {
+                // (12-11 c, baseball) one stride phase for both clips: blending walk into run the feet stay in step (two clocks
+                // drifting apart shuffle the feet while a runner speeds up or slows down)
+                float ww = wWalk + wRun > 1e-4f ? wWalk / (wWalk + wRun) : 1;
+                gaitPhase = (gaitPhase + dt * (ww * walkRate / walkLen + (1 - ww) * runRate / runLen)) % 1f;
+                walkT = gaitPhase * walkLen; runT = gaitPhase * runLen;
+            }
+            else
+            {
+                walkT = (walkT + dt * walkRate) % walkLen;
+                runT = (runT + dt * runRate) % runLen;
+            }
             // one-shot action on top (full body: emotes own the feet)
             actionFade = Mathf.MoveTowards(actionFade, playing != null ? 1 : 0, dt / (playing != null ? .15f : actionEnd > 0 ? EmoteEnds.FadeOut : .2f));
             if (playing != null && !held)

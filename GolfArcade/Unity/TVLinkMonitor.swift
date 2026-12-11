@@ -23,6 +23,8 @@ final class TVLinkMonitor {
 
     /// "quality|reason|fps|drawn lines|kind|tv name" (TVLink.cs Apply).
     func receive(_ message: String) {
+        // Unity's 10 s summary of the TV's frames (TVLink.Tick): shown, thrown away and the gaps between shown frames.
+        if message.hasPrefix("stats ") { SportsDiagnostics.write("tvlink \(message)"); return }
         let parts = message.split(separator: "|", maxSplits: 5, omittingEmptySubsequences: false).map(String.init)
         guard parts.count >= 6 else { SportsDiagnostics.write("tvlink ? \(message)"); return }
         quality = parts[0]; reason = parts[1]; fps = Int(parts[2]) ?? fps; drawnLines = Int(parts[3]) ?? drawnLines

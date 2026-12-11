@@ -151,6 +151,34 @@ struct BowlingGameStats: Equatable {
     }
 }
 
+/// What Unity reports when a baseball game ends (the "baseballGame" event: "key=value;...", BaseballGame.Summary) for the
+/// phone's own player: their team's runs and the other's, and what they did at the plate and on the mound.
+struct BaseballGameStats: Equatable {
+    var runs = 0, allowed = 0, hits = 0, homers = 0, rbi = 0, atBats = 0, strikeouts = 0, innings = 0
+    var won = false, tie = false, walkOff = false
+    var team = "", opponent = ""
+
+    init() {}
+    init(line: String) {
+        for pair in line.split(separator: ";") {
+            let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            guard kv.count == 2 else { continue }
+            switch kv[0] {
+            case "team": team = kv[1]; continue
+            case "opponent": opponent = kv[1]; continue
+            default: break
+            }
+            guard let v = Int(kv[1]) else { continue }
+            switch kv[0] {
+            case "runs": runs = v; case "allowed": allowed = v; case "hits": hits = v; case "homers": homers = v; case "rbi": rbi = v
+            case "atbats": atBats = v; case "strikeouts": strikeouts = v; case "innings": innings = v
+            case "won": won = v != 0; case "tie": tie = v != 0; case "walkoff": walkOff = v != 0
+            default: break
+            }
+        }
+    }
+    var scoreText: String { "\(runs)\u{2013}\(allowed)" }
+}
 
 @MainActor @Observable
 final class Progression {
@@ -162,6 +190,28 @@ final class Progression {
     init(store: ProfileStore) {
         self.store = store
         if store === ProfileStore.shared { store.start(); Rivals.shared.install() }
+    }
+
+    /// How a baseball game went, in XP: the game, the result, every hit and home run, runs driven in, strikeouts thrown.
+    static func baseballBreakdown(_ b: BaseballGameStats) -> [XPLine] {
+        var rows: [(String, String, Int)] = []
+        rows.append(("Game played", "\(b.innings) inning\(b.innings == 1 ? "" : "s")", 60))
+        if b.won { rows.append((b.walkOff ? "Walk-off win" : "Win", b.scoreText, b.walkOff ? 120 : 80)) }
+        else if b.tie { rows.append(("Tie game", b.scoreText, 30)) }
+        if b.hits > 0 { rows.append(("Hits", "\u{00D7} \(b.hits)", 12 * b.hits)) }
+        if b.homers > 0 { rows.append(("Home runs", "\u{00D7} \(b.homers)", 40 * b.homers)) }
+        if b.rbi > 0 { rows.append(("Runs batted in", "\u{00D7} \(b.rbi)", 10 * b.rbi)) }
+        if b.strikeouts > 0 { rows.append(("Strikeouts thrown", "\u{00D7} \(b.strikeouts)", 10 * b.strikeouts)) }
+        if b.allowed == 0 && b.innings > 0 { rows.append(("Shutout", "No runs allowed", 90)) }
+        return rows.filter { $0.2 > 0 }.enumerated().map { XPLine(id: $0.offset, title: $0.element.0, detail: $0.element.1, xp: $0.element.2) }
+    }
+
+    func awardBaseball(player: UUID, stats: BaseballGameStats) -> PostMatchSummary {
+        let r = bank(base: Self.baseballBreakdown(stats), event: nil, won: stats.won)
+        track(r.total, won: stats.won, sport: "baseball", start: r.start, end: r.end)
+        return PostMatchSummary(won: stats.won, score: "\(stats.scoreText)  \u{00B7}  \(stats.hits) hit\(stats.hits == 1 ? "" : "s")", opponent: stats.opponent.isEmpty ? "Harbor Park" : stats.opponent,
+                                stats: MatchStats(won: stats.won), lines: r.lines, total: r.total, practice: false,
+                                startLevel: r.start.level, startXP: r.start.into, endLevel: r.end.level, endXP: r.end.into)
     }
 
     /// How a bowling game went, in XP: the game, the score's band, every strike and spare, the best strike run, splits picked up,

@@ -20,6 +20,8 @@ namespace GolfArcade.Multiplayer {
         public bool TennisVersus=>Configuration?.sport=="tennis"&&versusMatch;
         /// Bowling (BowlingGame.Network): like versus, every phone runs the whole game and only the balls travel ("peer").
         public bool Bowling=>Configuration?.sport=="bowling";
+        /// Baseball (BaseballGame.Network): the same, every phone runs the game and only the pitches and swings travel ("peer").
+        public bool Baseball=>Configuration?.sport=="baseball";
         bool versusMatch;
         /// A player has paused (their phone's pause or a dropped link): versus play holds on both phones until they are back.
         public bool Suspended=>suspended.Count>0;
@@ -48,7 +50,7 @@ namespace GolfArcade.Multiplayer {
         }
         NetworkTennisMatch tennis;NetworkGolfRound golf;
         long sentMark;
-        TennisGame tennisView;GolfGame golfView;GolfArcade.Bowling.BowlingGame bowlingView;
+        TennisGame tennisView;GolfGame golfView;GolfArcade.Bowling.BowlingGame bowlingView;GolfArcade.Baseball.BaseballGame baseballView;
         string pendingResult; double resultDue;
         double scheduledStart = double.PositiveInfinity; bool startScheduled;
         public double SharedClock => Clock + (IsHost ? 0 : clockOffset);
@@ -78,12 +80,17 @@ namespace GolfArcade.Multiplayer {
             GolfArcade.EnvironmentArt.DreamEnvironment.StartSession(c.seed,c.environmentUtc);
             pendingResult=null; startScheduled=false; scheduledStart=double.PositiveInfinity;
             PresentationPolicy.Multiplayer=true; Configuration=c;Running=false;LocalTarget=0;lastSwing=lastStart=lastAbort=0;eventID=0;lastTick=lastRevision=-1;nextSnapshot=lastMove=0;nextStats=maxSnapshotGap=0;lastSnapshot=packetAt=Clock;clockOffset=0;suspended.Clear();EmitFailures=0;GolfShot=null;GolfShots.Clear();TennisState=null;GolfState=null;compactSnapshots=false;
-            tennisView=FindFirstObjectByType<TennisGame>();golfView=FindFirstObjectByType<GolfGame>();bowlingView=FindFirstObjectByType<GolfArcade.Bowling.BowlingGame>();
-            versusMatch=c.sport=="tennis"&&TennisVersusEnabled || c.sport=="bowling"; lastPeer=Clock;
+            tennisView=FindFirstObjectByType<TennisGame>();golfView=FindFirstObjectByType<GolfGame>();bowlingView=FindFirstObjectByType<GolfArcade.Bowling.BowlingGame>();baseballView=FindFirstObjectByType<GolfArcade.Baseball.BaseballGame>();
+            versusMatch=c.sport=="tennis"&&TennisVersusEnabled || c.sport=="bowling" || c.sport=="baseball"; lastPeer=Clock;
             if(c.sport=="bowling") {
                 // every phone runs the whole game (turns, scoring); only the balls travel
                 PresentationPolicy.Multiplayer=false; tennis=null; golf=null; TennisState=null; GolfState=null;
                 bowlingView?.ConfigureNetwork(c);
+                Time.timeScale=1; return;
+            }
+            if(c.sport=="baseball") {
+                PresentationPolicy.Multiplayer=false; tennis=null; golf=null; TennisState=null; GolfState=null;
+                baseballView?.ConfigureNetwork(c);
                 Time.timeScale=1; return;
             }
             if(versusMatch) {
@@ -162,7 +169,7 @@ namespace GolfArcade.Multiplayer {
                 case "peer":
                     // (phone casting: the screen phone holds no seat but is the host, and bowls for a player who left)
                     if(p.sender==Configuration.localID||Configuration.Seat(p.sender)<0&&!(p.sender==Configuration.hostID&&Configuration.HasCastScreen))return;
-                    lastPeer=Clock;if(Bowling)bowlingView?.ReceiveNetwork(p.payload);else tennisView?.ReceiveVersus(p.payload);break;
+                    lastPeer=Clock;if(Bowling)bowlingView?.ReceiveNetwork(p.payload);else if(Baseball)baseballView?.ReceiveNetwork(p.payload);else tennisView?.ReceiveVersus(p.payload);break;
                 case "clock":if(double.TryParse(p.payload,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var offset))clockOffset=offset;break;
                 case "input":
                     if(!IsHost||!Running)return;var seat=Configuration.Seat(p.sender);if(seat<0)return;
@@ -187,7 +194,7 @@ namespace GolfArcade.Multiplayer {
                     if(p.sender!=Configuration.hostID)return;KeepShot(JsonUtility.FromJson<NetworkGolfShot>(p.payload));break;
                 case "suspend":suspended.Add(p.payload);if(TennisState!=null)TennisState.paused=true;if(GolfState!=null)GolfState.paused=true;break;
                 case "resumePeer":suspended.Remove(p.payload);break;
-                case "drop":suspended.Remove(p.payload);if(Bowling){bowlingView?.NetworkDrop(Configuration.Seat(p.payload));break;}if(IsHost){tennis?.Drop(Configuration.Seat(p.payload));foreach(var s in Configuration.SeatsOn(p.payload))golf?.Drop(s);SendSnapshot(true);}break;
+                case "drop":suspended.Remove(p.payload);if(Bowling){bowlingView?.NetworkDrop(Configuration.Seat(p.payload));break;}if(Baseball){baseballView?.NetworkDrop(Configuration.Seat(p.payload));break;}if(IsHost){tennis?.Drop(Configuration.Seat(p.payload));foreach(var s in Configuration.SeatsOn(p.payload))golf?.Drop(s);SendSnapshot(true);}break;
                 case "snapshotRequest":if(IsHost)SendSnapshot(true);break;
                 case "result":Running=false;break;
                 case "stop":Shutdown();break;
@@ -218,7 +225,7 @@ namespace GolfArcade.Multiplayer {
             // Golf's aim and club belong to the phone with the player up, as in single player; it tells the host (GolfGame.Network).
             if(Instance.Configuration.sport=="golf" && (m.action=="aim" || m.action=="club")) return false;
             // Versus tennis and bowling: every control is single player's (NativeSportsSession's own handling); only pause is the lobby's.
-            if(Instance.TennisVersus || Instance.Bowling) {
+            if(Instance.TennisVersus || Instance.Bowling || Instance.Baseball) {
                 if(m.action=="pause") {Instance.Send("availability","false");return true;}
                 if(m.action=="resume") {Instance.Send("availability","true");Time.timeScale=1;return true;}
                 return false;
@@ -249,7 +256,7 @@ namespace GolfArcade.Multiplayer {
             }
         }
         public static void Sample(in NativeSportsSession.Sample s,bool touch) {
-            if(!Active||Instance.LocalSeat<0||!s.valid||Instance.TennisVersus||Instance.Bowling)return;
+            if(!Active||Instance.LocalSeat<0||!s.valid||Instance.TennisVersus||Instance.Bowling||Instance.Baseball)return;
             var self=Instance;
             float aim=touch&&self.TennisState!=null?self.TennisState.players[self.LocalSeat].aim*(self.LocalSeat==1?-1:1):s.aim;
             if(self.Configuration.sport=="tennis"&&Clock-self.lastMove>=1.0/30) {
@@ -338,6 +345,12 @@ namespace GolfArcade.Multiplayer {
         public void BowlingResult(int winnerSeat,string score) {
             if(!IsHost||pendingResult!=null)return;
             var r=new MatchResult {sport="bowling",reason="complete",score=score,winner=winnerSeat};
+            pendingResult=JsonUtility.ToJson(r); resultDue=SharedClock+6;
+        }
+        /// A baseball game ended (every phone knows it from its own game): the host reports it to the lobby, after the result beat.
+        public void BaseballResult(int winnerSeat,string score) {
+            if(!IsHost||pendingResult!=null)return;
+            var r=new MatchResult {sport="baseball",reason="complete",score=score,winner=winnerSeat};
             pendingResult=JsonUtility.ToJson(r); resultDue=SharedClock+6;
         }
         [Serializable] public sealed class MatchResult {public string sport,reason,score;public int winner=-1;public NetworkGolfer[] golfers;}

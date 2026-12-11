@@ -69,6 +69,8 @@ struct SportsHome: View {
             GolfPhoneController(session: session)
         }
         else if session.active && session.sport == "bowling" { BowlingPhoneController(session: session) }
+        // (12-09: baseball sets up as tennis does, pointing at the TV: the racket controller has that setup)
+        else if session.active && session.sport == "baseball" && session.setupStage == .playing { BaseballPhoneController(session: session) }
         else { TennisRacketController(session: session) }
     }
 

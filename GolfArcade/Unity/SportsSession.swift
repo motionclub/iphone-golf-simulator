@@ -13,6 +13,11 @@ final class SportsSession {
     var sport = "golf"
     /// Unity's bowling state line (BowlingControllerState), 4 a second while bowling.
     var bowlingState = ""
+    /// Unity's baseball state line (BaseballControllerState), 4 a second while playing baseball.
+    var baseballState = ""
+    /// Unity's last baseball cue (bbCue) and a count that ticks with every one, so the controller reacts at once (the DIVE prompt).
+    private(set) var baseballCue = ""
+    private(set) var baseballCueCount = 0
     /// Bowling on this phone with no TV: the lane fills the screen under the controls (PLAN_PhonePlay_NoTV_GolfBowling.md).
     private(set) var phonePlay = false
     /// Phone casting (PLAN_PhoneCasting_GolfBowling.md): this phone is the match's screen. The game fills it sideways, like a TV, under
@@ -333,6 +338,7 @@ final class SportsSession {
     }
     /// The line under the circle on the phone.
     var glowMessage: String {
+        if handsFreePoint { return glowProgress > 0.02 ? "Hold still…" : "Point the phone at the TV and hold it still." }
         guard glowHolding else { return glowProgress > 0 ? "Hold the button again to finish." : "Point at the TV, then hold the button." }
         return glowSeesTV ? "Keep holding…" : "Keep holding. Roughly at the TV is fine."
     }
@@ -342,11 +348,14 @@ final class SportsSession {
     }
     /// The hold button went down / came up. The circle moves on at the next tick (a tenth of a second at most).
     func pressGlow() {
-        guard active, sport == "tennis", setupStage == .scan, glowActive, !glowHolding else { return }
+        guard active, pointsAtTV, setupStage == .scan, glowActive, !glowHolding else { return }
         glowHolding = true
         if haptics { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
     }
-    func releaseGlow() { glowHolding = false }
+    func releaseGlow() { if !handsFreePoint { glowHolding = false } }
+    /// Baseball's setup fills by holding the phone still, no button (tickGlow).
+    var handsFreePoint: Bool { sport == "baseball" && multiplayerMatchID == nil }
+    static let handsFreeSeconds = 1.5
 
     /// The circle goes up: the TV starts to glow (TennisSetupTVView) and the camera reads it.
     private func beginGlow() {
@@ -394,7 +403,7 @@ final class SportsSession {
     }
     /// A look from the camera (ten a second): whether it sees the TV, the TV's delay and the direction through it.
     func receiveGlow(_ sighting: SportsGlowSighting) {
-        guard active, sport == "tennis", setupStage == .scan, glowActive else { return }
+        guard active, pointsAtTV, setupStage == .scan, glowActive else { return }
         glowSeeing = sighting.seeing
         if sighting.seeing { glowLastSeenAt = sighting.time; glowFill.add(delay: sighting.delay, heading: sighting.heading) }
         let offset = glowClockOffset
@@ -403,7 +412,7 @@ final class SportsSession {
     }
     /// The circle moves on to host time `now` (from the camera's sightings and from glowTimer, so it runs with the camera off too).
     private func tickGlow(at now: Double) {
-        guard active, sport == "tennis", setupStage == .scan, glowActive, now.isFinite else { return }
+        guard active, pointsAtTV, setupStage == .scan, glowActive, now.isFinite else { return }
         let dt = glowLastTick.map { max(0, min(0.25, now - $0)) } ?? 0
         if glowLastTick.map({ now > $0 }) ?? true { glowLastTick = now }
         // 11-26 (Adnan: "it requires us both to sit there and hold the button"; "the local tennis glitch should not be a thing"): every
@@ -411,7 +420,14 @@ final class SportsSession {
         // same time. The TV phone's circle times the TV; each phone's circle gives its direction through the TV. The match starts once
         // every player is set (the lobby's calibration), and a phone without the TV that finishes first waits for the TV phone's timing
         // (advanceCalibration: "Waiting for the TV.").
-        glowFill.step(dt, holding: glowHolding, seeing: glowSeesTV)
+        if handsFreePoint {
+            // (12-10, "make the calibration easier") baseball: no button and no camera needed. Point roughly at the TV and hold the
+            // phone still: the circle fills in about a second and a half (the camera still times the TV if it happens to see it).
+            glowHolding = motion.turnRate < 0.7
+            glowFill.step(dt * SportsGlowFill.seconds / Self.handsFreeSeconds, holding: glowHolding, seeing: true)
+        } else {
+            glowFill.step(dt, holding: glowHolding, seeing: glowSeesTV)
+        }
         glowProgress = glowFill.progress
         shareGlowStep(holding: glowHolding, progress: ownsTV && sharesTV ? Int(glowFill.progress * 10) * 10 : nil)
         if glowFill.done { finishGlow() }
@@ -556,10 +572,10 @@ final class SportsSession {
         }
         motion.onGlow = { [weak self] sighting in self?.receiveGlow(sighting) }
         motion.onGate = { [weak self] gate in
-            guard let self, self.active, self.sport == "tennis", self.setupStage == .scan else { return }
+            guard let self, self.active, self.pointsAtTV, self.setupStage == .scan else { return }
             self.axisGate=gate
             if gate.locked {
-                self.motion.start(tennis:true,travel:self.travel)
+                self.motion.start(tennis:self.sport == "tennis",travel:self.travel)
                 if self.haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
                 self.scanFinished()
             }
@@ -595,7 +611,7 @@ final class SportsSession {
     /// Time the TV: flash it black-then-white a few times while the camera still looks at it,
     /// and take the median delay. Unity then judges swings against what the player saw.
     func measureTVDelay() {
-        guard active, ready, displayConnected, sport == "tennis", setupStage == .timing,
+        guard active, ready, displayConnected, pointsAtTV, setupStage == .timing,
               !measuringDelay, !checkingTiming else { return }
         measuringDelay = true; timingPrompt = false; flashDelays = []; flashProbeID = UUID(); tvFlashing = false
         let probeID = flashProbeID, launched = sessionID
@@ -745,6 +761,23 @@ final class SportsSession {
         let names = names.isEmpty ? [players[min(playerIndex, players.count - 1)].name] : names
         launchExtras = ["mode": names.prefix(4).joined(separator: "|")]
         start(preview: preview)
+        launchExtras = [:]
+    }
+    /// Baseball's game length (innings) and the computer team's skill, the ones last picked.
+    var baseballInnings = max(1, UserDefaults.standard.integer(forKey: "sports.baseballInnings") == 0 ? 3 : UserDefaults.standard.integer(forKey: "sports.baseballInnings")) {
+        didSet { UserDefaults.standard.set(baseballInnings, forKey: "sports.baseballInnings") }
+    }
+    var baseballSkill = UserDefaults.standard.object(forKey: "sports.baseballSkill") as? Double ?? 0.5 {
+        didSet { UserDefaults.standard.set(baseballSkill, forKey: "sports.baseballSkill") }
+    }
+    /// Start baseball (PLAN_Baseball.md): you against the computer, or pass the phone (`passNames`: the visitors' and the home
+    /// team's players, each bats their half while the computer pitches for the other).
+    func startBaseball(passNames: [String]? = nil, home: Bool = false) {
+        sport = "baseball"; opponentName = ""; baseballState = ""
+        var mode = home ? "exhibition-home" : "exhibition"
+        if let names = passNames, names.count >= 2 { mode = "pass:" + names.prefix(2).joined(separator: "|") }
+        launchExtras = ["mode": mode, "games": baseballInnings, "difficulty": baseballSkill]
+        start(preview: false)
         launchExtras = [:]
     }
     /// Settings → Controls: run the timing check at the start of the next match.
@@ -1060,7 +1093,7 @@ final class SportsSession {
     }
     /// Court scanning finishes before timing. The match remains held until Ready.
     func offerTimingCalibration() {
-        guard active, ready, loading.finished, sport == "tennis" else { return }
+        guard active, ready, loading.finished, pointsAtTV else { return }
         // Online tennis sets up exactly as solo does before its first serve: the court scan, the TV's delay and the timing check, then
         // Ready (versus tennis runs the timing drill on this phone's own court; the match only starts once everyone is ready). A player
         // coming back into a match already being played goes from the scan straight to Ready: the other player is waiting for them.
@@ -1098,7 +1131,7 @@ final class SportsSession {
     /// Quick start (T3): a TV whose whole chain is known needs no flashes and no timing check, so pointing was the whole setup. The
     /// phone without the TV (one TV for two phones) follows the TV phone: it plays against that same picture (the lobby's screenDelay).
     @discardableResult private func quickStart() -> Bool {
-        guard active, sport == "tennis", setupStage == .timing, !(multiplayerMatchID != nil && onlineComeback) else { return false }
+        guard active, pointsAtTV, setupStage == .timing, !(multiplayerMatchID != nil && onlineComeback) else { return false }
         let quick = ownsTV ? quickStartAvailable
             : !forceFullCalibration && !checkTimingOnResume && sharesTV && tvPhone?.setupStep == "quick"
         guard quick else { return false }
@@ -1155,6 +1188,14 @@ final class SportsSession {
         partyHoldNames = names
         guard active else { return }
         sendJSON(["version":1,"session":sessionID,"action":"partyHold","value":names.isEmpty ? 0 : 1,"reason":partyHoldText])
+    }
+    /// Baseball's motion lesson (BaseballLesson) holds the game while it runs: Unity pauses, and the TV says why, but the phone's own
+    /// pause stays off so its controller (and the lesson over it) stays on screen.
+    func holdForBaseballLesson(_ on: Bool) {
+        guard active, sport == "baseball", !paused else { return }
+        sendJSON(on ? ["version":1,"session":sessionID,"action":"pause","reason":"LEARNING THE MOVES ON THE PHONE"]
+                    : ["version":1,"session":sessionID,"action":"resume"])
+        SportsDiagnostics.write("baseball lesson \(on ? "on" : "off")")
     }
     func pause(reason:String="Paused on phone — tap Ready to continue") {
         guard active else { return }
@@ -1215,7 +1256,7 @@ final class SportsSession {
         // word if the court direction or the sensors had gone while the app was away.
         let resuming = setupStage == .playing
         if multiplayerCalibrates, !resuming { finishMultiplayerCalibration(); return }
-        if sport == "tennis", setupStage == .scan || setupStage == .timing {
+        if pointsAtTV, setupStage == .scan || setupStage == .timing {
             menuPauseVisible = false; SportsDisplays.shared.external?.isHidden = true
             status = setupStage == .scan ? SportsMotion.pointPrompt : "Start the timing calibration to continue."
             return
@@ -1232,7 +1273,7 @@ final class SportsSession {
             SportsDiagnostics.write("resume: the court direction was gone; taken from the phone's pose")
         }
         // bowling reads its swing from the moment the ball is held, not from this centre: a phone that is not held still yet must not keep it paused
-        guard motion.calibrate() || sport == "bowling" else {
+        guard motion.calibrate() || sport == "bowling" || sport == "baseball" else {
             // the sensors stopped while the app was away: start them again and try once more in a moment
             if resuming, resumeRetries < 4 {
                 resumeRetries += 1
@@ -1300,11 +1341,11 @@ final class SportsSession {
         axisGate=SportsAxisGate(); axisGate.message = "Point the back of your phone at the TV."
         status = axisGate.message
         // point and fill (11-22): the circle on the TV, read by the camera, replaces the hold button, the flashes and the timing check
-        if sport == "tennis", !usesScreenCast, displayConnected || sharesTV { endGlow(); beginGlow() } else { motion.beginPointing(travel:travel) }
+        if pointsAtTV, !usesScreenCast, displayConnected || sharesTV { endGlow(); beginGlow() } else { motion.beginPointing(travel:travel) }
     }
     /// The hold button went down.
     func pressPoint() {
-        guard active, loading.finished ? ready : pointsWhileLoading, sport == "tennis", setupStage == .scan, !holdingPoint,
+        guard active, loading.finished ? ready : pointsWhileLoading, pointsAtTV, setupStage == .scan, !holdingPoint,
               !motion.axisLocked, !calibrationExplain else { return }
         holdingPoint = true; setupProblem = ""
         motion.beginPointHold(timeTV: false)
@@ -1328,7 +1369,7 @@ final class SportsSession {
     }
     /// The phone is pointed at the TV. Next the TV is calibrated (its flashes), then the timing check (CalibrationStep).
     private func tryFinishPoint() {
-        guard active, sport == "tennis", setupStage == .scan, motion.axisLocked else { return }
+        guard active, pointsAtTV, setupStage == .scan, motion.axisLocked else { return }
         holdingPoint = false
         if haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         // pointed while the court loads (T4): the rest of the setup needs the court on the TV, so it carries on at loadingFinished
@@ -1387,7 +1428,7 @@ final class SportsSession {
     }
     /// Moves this player on when what they wait for has happened. Called after pointing and from the lobby poll.
     func advanceCalibration() {
-        guard active, sport == "tennis", setupStage == .timing, !timingPrompt, !checkingTiming, !measuringDelay else {
+        guard active, pointsAtTV, setupStage == .timing, !timingPrompt, !checkingTiming, !measuringDelay else {
             if setupStage == .timing, timingGoAt != nil { startTimingIfEveryoneAsked() }
             return
         }
@@ -1443,7 +1484,7 @@ final class SportsSession {
     /// Escape hatch when the gate will not settle, so motion tennis is never unreachable.
     func useCurrentDirection() {
         guard motion.forceAxisFromCurrentPose() else { return }
-        motion.start(tennis:true,travel:travel)
+        motion.start(tennis:sport == "tennis",travel:travel)
         scanFinished()
     }
     func retryCourtDirection() {
@@ -1512,6 +1553,9 @@ final class SportsSession {
     // MARK: Online tennis setup
 
     /// An online or Nearby tennis player (not a spectator): their phone is set up before the match starts.
+    /// The sports set up by pointing the phone at the TV (the circle on the TV, read by the camera, which also times the TV): tennis,
+    /// and (12-09, "make sure it has the same calibration as tennis") baseball, whose aim and fielding read the phone's pointing.
+    var pointsAtTV: Bool { sport == "tennis" || sport == "baseball" }
     private var multiplayerCalibrates: Bool { multiplayerMatchID != nil && sport == "tennis" && multiplayerSeat >= 0 }
     /// A player whose match is already being played (they came back into it): the quick setup, so the others are not kept waiting.
     var onlineComeback: Bool { multiplayerMatchID != nil && MultiplayerService.shared.lobby?.phase == .playing }
@@ -1630,7 +1674,7 @@ final class SportsSession {
             status = "Automated device verification"
             return
         }
-        if sport == "tennis" {
+        if pointsAtTV {
             beginTennisSetup()
         } else {
             motion.start(tennis:false,travel:travel)
@@ -1650,7 +1694,7 @@ final class SportsSession {
             pointedWhileLoading = false
             command("cancelTimingCheck"); command("controllerSetup", value: 1)
             pause(reason: "Pointed at the TV.")
-            motion.start(tennis: true, travel: travel)
+            motion.start(tennis: sport == "tennis", travel: travel)
             tryFinishPoint()
             if setupStage != .scan { return }
         }
@@ -1679,7 +1723,7 @@ final class SportsSession {
         SportsDiagnostics.write("match finished: phone Next enabled; external=\(displayConnected)")
         // Tennis keeps the court direction for the next match (quick start T1: stopping the sensors here is what made every rematch
         // point and calibrate again); end() decides how long the sensors stay up.
-        if sport == "tennis" { motion.idle() } else { motion.stop() }
+        if pointsAtTV { motion.idle() } else { motion.stop() }
         saveLearnedLag()
         TennisMenu.shared.matchFinished(won: won, score: score)
         // Keep explicit phone actions visible until the player chooses one.
@@ -1937,7 +1981,7 @@ final class SportsSession {
         stayHandheldWithTV = false
         if unityControllerShown { unityControllerShown = false; SportsRuntime.shared().showUnity(onPhone: false) }
         command("end")
-        if sport == "tennis", retainCourtDirectionForRematch || motion.axisLocked {
+        if pointsAtTV, retainCourtDirectionForRematch || motion.axisLocked {
             let ended = sessionID
             // The next tennis match keeps the live tracking origin (no pointing again): a rematch, a new match from the menu, the
             // match after the lesson (quick start T1; 90 s and rematch-only before 11-21). If none comes, release the sensors.
@@ -2062,6 +2106,11 @@ final class SportsSession {
             case "golfUnlock":
                 let data = Data((event["message"] as? String ?? "").utf8)
                 golfUnlock = try? JSONDecoder().decode(GolfUnlockNotice.self, from: data)
+            case "baseball": baseballState = event["message"] as? String ?? ""
+            case "bbCue":
+                baseballCue = event["message"] as? String ?? ""; baseballCueCount &+= 1
+                BaseballHaptics.cue(baseballCue)
+            case "baseballGame": TennisMenu.shared.baseballFinished(BaseballGameStats(line: event["message"] as? String ?? ""))
             case "lesson": LessonCenter.shared.receive(event["message"] as? String ?? "")
             case "feedback":
                 receiveMatchSnapshot(event)

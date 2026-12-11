@@ -16,7 +16,7 @@ namespace GolfArcade.Game
     {
         BowlingGame bowling;
 
-        static string SceneFor(string sport) => sport == "tennis" ? "Tennis" : sport == "bowling" ? "Bowling" : "Golf";
+        static string SceneFor(string sport) => sport == "tennis" ? "Tennis" : sport == "bowling" ? "Bowling" : sport == "baseball" ? "Baseball" : "Golf";
 
         void BowlingLoaded(Message m)
         {

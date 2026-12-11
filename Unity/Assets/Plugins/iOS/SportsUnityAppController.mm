@@ -1,4 +1,5 @@
 #import "UnityAppController.h"
+#import <AVFoundation/AVFoundation.h>
 #import "Unity/DisplayManager.h"
 #import "Unity/UnityInterface.h"
 #import "UnityAppController+Rendering.h"
@@ -44,16 +45,31 @@ static __weak UIScreen *sportsTVScreen;   // the TV screen set up last (SportsPr
 static int sportsTVClockOn;              // the game loop runs on the TV's clock (`-sportsTVClock YES` only)
 
 // 11-30: always 1080 at most (the 11-26 720-line stream for a TV that struggled is gone with the rest of the automatic adaptation).
+// 12-10 (user: "lags a lot on the TV", all sports, "choppy / stutters"): the phone's own loop held a steady 60 (perf_probe p99 17 ms)
+// while the AirPlay picture stuttered and the link to the TV dropped mid-game, so the frames were lost in the stream, not drawn late.
+// Over AirPlay the TV is now streamed at 720 lines, still at 60 fps, every time (not adaptive): less than half the pixels to encode
+// and send over Wi-Fi. A cable (HDMI) keeps 1080. `-sportsTVLines 1080` brings the AirPlay stream back to 1080 to compare.
+static bool SportsTVOnCable() {
+    for (AVAudioSessionPortDescription *output in AVAudioSession.sharedInstance.currentRoute.outputs)
+        if ([output.portType isEqualToString:AVAudioSessionPortHDMI]) return true;
+    return false;
+}
+extern "C" int SportsTVStreamLines() {
+    NSInteger asked = [NSUserDefaults.standardUserDefaults integerForKey:@"sportsTVLines"];
+    if (asked >= 720 && asked <= 1080) return (int)asked;
+    return SportsTVOnCable() ? 1080 : 720;
+}
 static void SportsCapExternalMode(UIScreen *screen) {
     UIScreenMode *best = nil;
+    const CGFloat maxH = SportsTVStreamLines(), maxW = maxH * 16 / 9;
     // A screen already set up (the menu moving into a match) keeps its mode.
-    if (screen == sportsTVScreen && screen.currentMode.size.height <= 1080) return;
-    const CGFloat maxH = 1080, maxW = maxH * 16 / 9;
+    if (screen == sportsTVScreen && screen.currentMode.size.height <= maxH) return;
     for (UIScreenMode *mode in screen.availableModes) {
         CGSize size = mode.size;
         if (size.width > maxW || size.height > maxH) continue;
         if (!best || size.width * size.height > best.size.width * best.size.height) best = mode;
     }
+    NSLog(@"[SportsDisplay] external stream cap %.0f lines (%@), modes %lu", maxH, SportsTVOnCable() ? @"cable" : @"AirPlay", (unsigned long)screen.availableModes.count);
     if (!best || [screen.currentMode isEqual:best]) return;
     NSLog(@"[SportsDisplay] external mode %@ -> %@", NSStringFromCGSize(screen.currentMode.size), NSStringFromCGSize(best.size));
     screen.currentMode = best;

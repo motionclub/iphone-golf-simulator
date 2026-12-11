@@ -58,11 +58,11 @@ namespace GolfArcade.Multiplayer {
         public bool TeamsValid => sport!="tennis" || participants.Count(p=>p.seat>=2)==0
             || doubles && participants.Any(p=>p.seat==0) && (cpuTeam ? !participants.Any(p=>p.seat>=0 && p.seat%2==1) : participants.Any(p=>p.seat==1));   // (12-05: a CPU team has its side to itself)
         public bool Valid => double.IsFinite(environmentUtc) && environmentUtc>0 && environmentVersion==GolfArcade.Course.DreamConditions.Version && !string.IsNullOrEmpty(matchID) && !string.IsNullOrEmpty(lobbyID) && !string.IsNullOrEmpty(localID)
-            && (sport=="tennis" || sport=="golf" || sport=="bowling") && participants!=null && participants.Length>=2 && participants.Length<=NetworkLimits.MaxParticipants
+            && (sport=="tennis" || sport=="golf" || sport=="bowling" || sport=="baseball") && participants!=null && participants.Length>=2 && participants.Length<=NetworkLimits.MaxParticipants
             && participants.Any(p=>p.id==hostID) && participants.Any(p=>p.id==localID)
             && participants.Select(p=>p.id).Distinct().Count()==participants.Length
             && participants.All(p=>p.bot ? sport!="tennis" && p.controllerID==hostID : string.IsNullOrEmpty(p.controllerID) || (sport=="golf" && p.id!=p.controllerID && GuestPhone(p.controllerID)))
-            && participants.All(p=>p.seat>=-1 && p.seat<(sport=="tennis"?(doubles?4:2):NetworkLimits.MaxPlayers))
+            && participants.All(p=>p.seat>=-1 && p.seat<(sport=="tennis"?(doubles?4:2):sport=="baseball"?2:NetworkLimits.MaxPlayers))
             && TeamsValid
             && participants.All(p=>GolfArcade.Tennis.TennisEmotes.Valid(p.loadout?.emotes)) && ViewsValid
             && participants.Where(p=>p.seat>=0).Select(p=>p.seat).Distinct().Count()==participants.Count(p=>p.seat>=0)
